@@ -107,6 +107,7 @@ una revisión inline no es independiente.
 Commits, PRs, tickets, planes, revisiones, comentarios de código e informes de roles usan el idioma del
 proyecto resuelto arriba. Sigue [delivery.md](references/delivery.md): SHA, archivos, evidencia por
 criterio, checks reales y omitidos, riesgos, rondas y disposición de cada hallazgo. El coordinador verifica
-por su cuenta SHA, diff, estado del worktree y evidencia. Registra IDs, modelos solicitados/confirmados y
-aprobaciones sin secretos en estado privado, nunca en el repo público. Modo desatendido opcional y privado:
-[contrato y aprobaciones](references/unattended.md).
+por su cuenta SHA, diff, estado del worktree y evidencia, y siempre entrega un **PR abierto** (rama `feat/`,
+`fix/`, `chore/`…; base feature → desarrollo → main) o el commit directo que pida el usuario. Registra IDs,
+modelos solicitados/confirmados y aprobaciones sin secretos en estado privado, nunca en el repo público.
+Modo desatendido opcional y privado: [contrato y aprobaciones](references/unattended.md).

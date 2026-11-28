@@ -29,6 +29,34 @@ covers the corrected SHA. Outstanding required checks leave delivery in draft.
 If PR creation is authorised and checks/findings remain open, it must be a draft;
 do not create a PR or publish without applicable authorisation.
 
+## Delivery PR
+
+Every assignment that implements changes ends with an open PR: the work never
+stays only in the worktree or in the terminal session. This rule authorises the
+coordinator to push the work branch and open the PR. It is replaced by a direct
+commit with push only when the user asks for one, to the branch they name.
+A planning-only assignment does not open a PR.
+
+Name the work branch `<type>/<short-description>` after the task: `feat/` for
+features, `fix/` for fixes, `chore/` for maintenance or recurring tasks, and
+`docs/`, `refactor/` or `test/` when they fit better. If there is a ticket, put
+it after the prefix (`feat/<ticket>-description`). This prefix replaces the
+agent's (`claude/`, `codex/`); authorship is already in commits and the PR. The
+repo's convention, if any, prevails.
+
+The base is the least productive branch that applies, given the work in progress
+and how the repo is set up:
+
+1. The feature branch, if the user works with one branch per feature that is
+   later integrated into development.
+2. The development branch (`dev`, `develop`…), if they work directly against it.
+3. `main` (or the production branch), if there is no development branch.
+
+Instructions from the user, the repo or the profile set the base and prevail.
+If several candidates are reasonable, ask before opening the PR. With required
+checks pending or open findings, the PR is a draft and lists them. In the
+delivery, the coordinator gives the PR URL (or the SHA of the direct commit).
+
 ## State and human gates
 
 Use the private profile's state, or without a profile,
