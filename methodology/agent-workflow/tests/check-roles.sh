@@ -91,6 +91,20 @@ skill = root / "skills/agent-workflow/SKILL.md"
 if check(skill.is_file(), "SKILL.md present"):
     check(len(skill.read_text().splitlines()) <= 120, "SKILL.md at most 120 lines")
     check(bool(re.search(r"^description: Use when", skill.read_text(), re.M)), "discoverable description")
+    check("[question relay](references/herdr-hc.md#question-relay)" in skill.read_text(),
+          "SKILL.md points to the coordinator question relay")
+herdr = (root / "skills/agent-workflow/references/herdr-hc.md").read_text()
+relay_section = re.search(r"^## Question relay\n\n(.*?)(?=\n## |\Z)", herdr, re.M | re.S)
+coordinator_relay = " ".join(relay_section[1].split()) if relay_section else ""
+check(all(fragment in coordinator_relay for fragment in
+          ("brief/repo rules", "runtime's structured prompt", "role's options")),
+      "coordinator answers locally or relays the role's options through a structured prompt")
+check('Run `hc wait "$t"` until the role\'s Question turn ends before sending the answer '
+      'with `hc send "$t" "$answer"` to the same terminal; then run `hc wait "$t"` again.' in coordinator_relay,
+      "coordinator waits for the Question turn, sends the answer to the same terminal, then waits again")
+check('A role idle after a Question is not delivery: do not record it as delivered or run '
+      '`hc kill` / `hc rm` on it.' in coordinator_relay,
+      "idle Question roles are not delivered or cleaned up")
 paths = [skill, root / "skills/agent-workflow/references/delivery.md"] + [
     root / folder / name for role in roles for folder, name in (
         ("agents", role + ".md"),

@@ -97,6 +97,15 @@ notifications are suppressed; permission prompts still notify. Keep the coordina
    resend with `hc send "$t" "$task"` only if you confirm that the task did not
    arrive. These tabs are not children of the coordinator.
 
+## Question relay
+
+When a role sends `Question:`, answer from the brief/repo rules if possible;
+otherwise ask the user with the runtime's structured prompt and the role's options.
+Run `hc wait "$t"` until the role's Question turn ends before sending the answer
+with `hc send "$t" "$answer"` to the same terminal; then run `hc wait "$t"` again.
+A role idle after a Question is not delivery: do not record it as delivered or run
+`hc kill` / `hc rm` on it.
+
 ## Follow-up, verification and cleanup
 
 Follow [SKILL.md](../SKILL.md#default-assignment) for coordinator questions, waiting and final delivery.

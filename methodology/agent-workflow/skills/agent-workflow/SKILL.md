@@ -23,8 +23,8 @@ In Claude Code, the coordinator asks the user only with AskUserQuestion; plan ap
 Never end a turn with a plain-text question when a structured prompt exists. Wait for roles inside
 the turn: end it only to ask or deliver the final summary for the whole task. Roles report doubts
 and blockers only to the coordinator, never to the user.
-For a role's Question, answer from the brief/repo rules if possible; otherwise ask the user with the runtime's structured prompt and the role's options.
-Send the answer back to the same role terminal with `hc send`, then keep waiting.
+For a role's Question, follow the [question relay](references/herdr-hc.md#question-relay):
+answer locally or ask through the structured prompt; preserve the role's session until final delivery.
 
 ## Precedence and skill selection
 
