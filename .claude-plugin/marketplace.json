@@ -14,7 +14,7 @@
     {
       "name": "agent-workflow",
       "source": "./methodology/agent-workflow",
-      "description": "Metodología multiagente para desarrollo con Claude Code, Codex y Herdr Core."
+      "description": "Multi-agent development methodology for Claude Code, Codex and Herdr Core."
     }
   ]
 }

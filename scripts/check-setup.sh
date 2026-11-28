@@ -12,7 +12,7 @@ import sys
 
 home = Path.home()
 failed = False
-roles = ('planificador', 'implementador-simple', 'implementador', 'implementador-delicado', 'revisor')
+roles = ('planner', 'implementer-simple', 'implementer', 'implementer-sensitive', 'reviewer')
 def report(ready, label, action):
     global failed
     print(('✓ ' if ready else '✗ ') + label + ('' if ready else ' — ' + action), flush=True)
@@ -43,20 +43,19 @@ else:
 
 skill = home / '.codex/skills/agent-workflow'
 target = skill.resolve()
-base = target.parent.parent
-package = base.parent if base.name == 'en' else base
-checkout = package.parent.parent
-links = [(home / ('.' + runtime) / 'skills/agent-workflow', base / 'skills/agent-workflow') for runtime in ('claude', 'codex')]
+checkout = target.parents[3] if len(target.parents) > 3 else target
+package = checkout / 'methodology/agent-workflow'
+links = [(home / ('.' + runtime) / 'skills/agent-workflow', package / 'skills/agent-workflow') for runtime in ('claude', 'codex')]
 for destination, source, files in (
     ('.claude/agents', 'agents', [r + '.md' for r in roles]),
     ('.config/agent-workflow/.codex/agents', 'codex/agents', [r.replace('-', '_') + '.toml' for r in roles]),
     ('.config/herdr-core/templates', 'hc/templates', ['aw-' + r + '.md' for r in roles]),
 ):
-    links += [(home / destination / name, base / source / name) for name in files]
+    links += [(home / destination / name, package / source / name) for name in files]
 temporary = ('/tmp/', '/private/tmp/', '/var/tmp/', '/private/var/tmp/', '/var/folders/', '/private/var/folders/')
-stable = package == checkout / 'methodology/agent-workflow' and (checkout / '.git').is_dir() and not str(checkout).startswith(temporary)
+stable = (checkout / '.git').is_dir() and not str(checkout).startswith(temporary)
 linked = stable and all(link.is_symlink() and source.exists() and link.resolve() == source.resolve() for link, source in links)
-report(linked, 'Methodology links (17, same language and stable checkout)', 'Run the methodology installer from a stable clone, not /tmp or a worktree')
+report(linked, 'Methodology links (17, same stable checkout)', 'Run the methodology installer from a stable clone, not /tmp or a worktree')
 
 result = read_command('herdr-core', 'templates', '--json')
 try:
@@ -64,13 +63,17 @@ try:
 except (ValueError, KeyError, TypeError):
     names = set()
 report(all('aw-' + r in names for r in roles), 'Five aw-* templates visible', 'Run install.sh --only hc after reviewing its dry-run')
-line = 'Para trabajo de desarrollo usa la skill agent-workflow; su triaje decide qué skills de Superpowers aplican.'
+legacy_line = 'Para trabajo de desarrollo usa la skill agent-workflow; su triaje decide qué skills de Superpowers aplican.'
+line = 'For development work use the agent-workflow skill; its triage decides which Superpowers skills apply.'
 for name in ('.claude/CLAUDE.md', '.codex/AGENTS.md'):
     try:
-        present = line in (home / name).read_text().splitlines()
+        lines = (home / name).read_text().splitlines()
     except OSError:
-        present = False
-    report(present, 'Precedence in ~/' + name, 'Ask permission to add the line in INSTALL.md, step 5')
+        lines = []
+    outdated = legacy_line in lines
+    action = ('Outdated Spanish line: replace it with the English line in INSTALL.md, step 5'
+              if outdated else 'Ask permission to add the line in INSTALL.md, step 5')
+    report(line in lines and not outdated, 'Precedence in ~/' + name, action)
 result = read_command('herdr-core', 'server', 'status')
 report(result is not None and result.returncode == 0, 'Herdr Core server responding', 'Open Herdr Desktop; see INSTALL.md, step 6')
 result = read_command('herdr-app', 'ls')

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Symlinks locales; dry-run por defecto. Requiere Python 3.9+.
+# Local symlinks; dry-run by default. Requires Python 3.9+.
 set -euo pipefail
 root=$(cd "$(dirname "$0")" && pwd)
 exec python3 -B - "$root" "$@" <<'PY'
@@ -13,14 +13,12 @@ import subprocess
 import sys
 import uuid
 
-parser = argparse.ArgumentParser(description="Instala agent-workflow; dry-run por defecto.")
-parser.add_argument("--yes", action="store_true", help="aplica el plan")
-parser.add_argument("--uninstall", action="store_true", help="retira enlaces propios y restaura originales")
-parser.add_argument("--only", choices=("claude", "codex", "hc"), help="limita el runtime")
-parser.add_argument("--lang", choices=("es", "en"), default="es", help="idioma de las fuentes (defecto: es)")
+parser = argparse.ArgumentParser(description="Install agent-workflow; dry-run by default.")
+parser.add_argument("--yes", action="store_true", help="apply the plan")
+parser.add_argument("--uninstall", action="store_true", help="remove owned links and restore originals")
+parser.add_argument("--only", choices=("claude", "codex", "hc"), help="limit the runtime")
 root = Path(sys.argv[1]).resolve()
 args = parser.parse_args(sys.argv[2:])
-base = root / "en" if args.lang == "en" else root
 home = Path.home()
 state_dir = home / ".local/share/agent-workflow"
 state_path = state_dir / "install-manifest.json"
@@ -40,41 +38,44 @@ def save():
 try:
     state = json.loads(state_path.read_text()) if state_path.exists() else {"version": 1, "entries": {}}
     if not isinstance(state, dict) or type(state.get("version")) is not int or state["version"] != 1 or not isinstance(state.get("entries"), dict):
-        raise ValueError("versión o tipo no admitido")
+        raise ValueError("unsupported version or type")
     for entry in state["entries"].values():
         if (not isinstance(entry, dict) or not isinstance(entry.get("runtime"), str)
                 or not isinstance(entry.get("target"), str)
                 or not isinstance(entry.get("backup"), (str, type(None)))
                 or not isinstance(entry.get("pending", False), bool)):
-            raise ValueError("tipos de entrada inválidos")
+            raise ValueError("invalid entry types")
 except (OSError, ValueError) as error:
-    sys.exit(f"ERROR: manifiesto ilegible: {error}")
+    sys.exit(f"ERROR: unreadable manifest: {error}")
 entries = state["entries"]
 selected = (args.only,) if args.only else ("claude", "codex", "hc")
-if args.only and not args.uninstall:
-    for entry in entries.values():
-        target = Path(entry["target"])
-        depth = 2 if target.parent.name == "templates" or target.suffix == ".toml" else 1
-        installed_base = target.parents[depth] if len(target.parents) > depth else target
-        language = "en" if installed_base.name == "en" else "es"
-        if entry["runtime"] not in selected and language != args.lang:
-            print("AVISO: otros runtimes están instalados en otro idioma; repite sin --only para unificarlos.")
-            break
 mappings = []
 for runtime in selected:
     if runtime in ("claude", "codex"):
-        mappings.append((runtime, base / "skills/agent-workflow", home / f".{runtime}/skills/agent-workflow"))
+        mappings.append((runtime, root / "skills/agent-workflow", home / f".{runtime}/skills/agent-workflow"))
     folder, destination, pattern = {
         "claude": ("agents", ".claude/agents", "*.md"),
         "codex": ("codex/agents", ".config/agent-workflow/.codex/agents", "*.toml"),
         "hc": ("hc/templates", ".config/herdr-core/templates", "aw-*.md"),
     }[runtime]
-    mappings.extend((runtime, source, home / destination / source.name) for source in sorted((base / folder).glob(pattern)))
+    mappings.extend((runtime, source, home / destination / source.name) for source in sorted((root / folder).glob(pattern)))
+
+# Legacy role names are removed only through the existing ownership manifest.
+legacy_roles = ("planificador", "implementador-simple", "implementador",
+                "implementador-delicado", "revisor")
+legacy_paths = {
+    str(home / destination / (prefix + role.replace("-", separator) + suffix)): runtime
+    for runtime, destination, prefix, separator, suffix in (
+        ("claude", ".claude/agents", "", "-", ".md"),
+        ("codex", ".config/agent-workflow/.codex/agents", "", "_", ".toml"),
+        ("hc", ".config/herdr-core/templates", "aw-", "-", ".md"))
+    for role in legacy_roles
+}
 
 try:
     git = subprocess.run(["git", "-C", str(root), "rev-parse", "--git-common-dir", "--git-dir"], capture_output=True, text=True)
     if git.returncode == 0 and len(set(git.stdout.splitlines())) == 2:
-        print("AVISO: fuente en worktree; conserva esta ruta mientras uses sus enlaces.")
+        print("WARNING: source in worktree; keep this path while using its links.")
 except FileNotFoundError:
     pass
 settings = home / ".claude/settings.json"
@@ -82,40 +83,45 @@ if "claude" in selected and settings.exists():
     try:
         enabled = json.loads(settings.read_text()).get("enabledPlugins", {})
         if any(key.split("@", 1)[0] == "agent-workflow" and active for key, active in enabled.items()):
-            print("AVISO: plugin agent-workflow activo; evita duplicar la carga local y por plugin.")
+            print("WARNING: agent-workflow plugin active; avoid duplicate local and plugin loading.")
     except (OSError, ValueError, AttributeError):
-        print("AVISO: no se pudo inspeccionar settings; comprueba plugins duplicados.")
-print("APLICAR" if args.yes else "DRY-RUN: no se escribe nada (usa --yes).")
+        print("WARNING: could not inspect settings; check for duplicate plugins.")
+print("APPLY" if args.yes else "DRY-RUN: nothing is written (use --yes).")
 backup_dir = state_dir / "backups" / (datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S") + "-" + uuid.uuid4().hex[:8])
 actions, errors = [], []
-if args.uninstall:
-    for destination, entry in entries.items():
-        if entry["runtime"] not in selected:
-            continue
+for destination, entry in entries.items():
+    if entry["runtime"] not in selected:
+        continue
+    legacy = legacy_paths.get(destination) == entry["runtime"]
+    if args.uninstall or legacy:
         path = Path(destination)
         backup = Path(entry["backup"]) if entry.get("backup") else None
-        intact = entry.get("pending") and backup and not exists(backup) and exists(path) and not owned(path, entry)
+        intact = not legacy and entry.get("pending") and backup and not exists(backup) and exists(path) and not owned(path, entry)
         if exists(path) and not owned(path, entry) and not intact:
-            print(f"AVISO: destino ajeno, se conserva junto a su registro: {path}")
+            print(f"WARNING: foreign destination, preserved with its record: {path}")
             continue
-        if backup and not exists(backup) and not intact:
-            print(f"AVISO: backup ausente: {backup}; se retira solo el enlace propio y se conserva el registro de {path}")
+        if legacy:
+            print(f"REMOVE {path}; do not restore legacy backups")
+            if backup:
+                print(f"KEEP legacy backup at {backup}" if exists(backup) else f"WARNING: missing legacy backup: {backup}")
+        elif backup and not exists(backup) and not intact:
+            print(f"WARNING: missing backup: {backup}; only the owned link is removed and the record is kept for {path}")
         else:
-            print(f"RECUPERAR {path}" if intact else f"RETIRAR {path}; RESTAURAR su original si existe")
+            print(f"RECOVER {path}" if intact else f"REMOVE {path}; RESTORE its original if present")
         actions.append((path, dict(entry), None))
-else:
+if not args.uninstall:
     for runtime, source, path in mappings:
         entry = entries.get(str(path))
         if not source.exists():
-            errors.append(f"fuente ausente: {source}")
+            errors.append(f"missing source: {source}")
         elif entry and exists(path) and not owned(path, entry):
-            errors.append(f"destino ajeno, se conserva: {path}; revisa el conflicto antes de instalar")
+            errors.append(f"foreign destination, preserved: {path}; review the conflict before installing")
         elif owned(path, entry) and entry["target"] == str(source) and not entry.get("pending"):
-            print(f"SIN CAMBIOS {path}")
+            print(f"UNCHANGED {path}")
         else:
             entry = dict(entry) if entry else {"runtime": runtime, "target": str(source),
                     "backup": str(backup_dir / "files" / path.relative_to(home)) if exists(path) else None}
-            print(f"ENLAZAR {path} -> {source}")
+            print(f"LINK {path} -> {source}")
             actions.append((path, entry, source))
 if errors:
     sys.exit("ERROR: " + "\nERROR: ".join(errors))
@@ -126,27 +132,28 @@ try:
     for path, entry, source in actions:
         previous = entries.get(str(path))
         backup = Path(entry["backup"]) if entry.get("backup") else None
-        if source is None and backup and not exists(backup):
+        legacy = legacy_paths.get(str(path)) == entry["runtime"]
+        if source is None and not legacy and backup and not exists(backup):
             if entry.get("pending") and exists(path) and not owned(path, entry):
-                del entries[str(path)]  # Original intacto tras un movimiento fallido o una restauración.
+                del entries[str(path)]  # Original intact after a failed move or a restoration.
             elif owned(path, entry):
-                path.unlink()  # Backup ausente: retira solo el enlace propio; conserva el registro.
+                path.unlink()  # Missing backup: remove only the owned link; keep the record.
             save()
             continue
         entry["pending"] = True
         entries[str(path)] = entry
-        save()  # Siempre ANTES de mover el original o retirar el enlace.
+        save()  # Always BEFORE moving the original or removing the link.
         if exists(path):
             if owned(path, previous):
                 path.unlink()
             elif previous:
-                raise FileExistsError(f"destino ajeno, se conserva: {path}")
+                raise FileExistsError(f"foreign destination, preserved: {path}")
             else:
                 backup.parent.mkdir(parents=True, exist_ok=True)
-                path.rename(backup)  # Mueve el propio symlink, nunca su destino.
+                path.rename(backup)  # Move the symlink itself, never its target.
         path.parent.mkdir(parents=True, exist_ok=True)
         if source is None:
-            if backup:
+            if backup and not legacy:
                 backup.rename(path)
             del entries[str(path)]
         else:
@@ -156,7 +163,7 @@ try:
             entry.pop("pending", None)
         save()
 except OSError as error:
-    reason = f"EXDEV (volúmenes diferentes): {error}" if error.errno == errno.EXDEV else str(error)
-    sys.exit(f"ERROR: {reason}. Original y backup se conservan; usa --uninstall para recuperar.")
-print(f"Manifiesto: {state_path}")
+    reason = f"EXDEV (different volumes): {error}" if error.errno == errno.EXDEV else str(error)
+    sys.exit(f"ERROR: {reason}. Original and backup are preserved; use --uninstall to recover.")
+print(f"Manifest: {state_path}")
 PY

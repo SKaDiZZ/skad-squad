@@ -1,19 +1,21 @@
 #!/usr/bin/env bash
-# Solo HOME falso; nunca instala en la configuración real.
+# Fake HOME only; never installs into real configuration.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 python3 -B - "$root" <<'PY'
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import textwrap
 
 root = Path(sys.argv[1])
 count = 0
 with tempfile.TemporaryDirectory(prefix="aw-test-") as temporary:
-    home = Path(temporary) / "home con espacios"
+    home = Path(temporary) / "home with spaces"
     home.mkdir()
     env = dict(os.environ, HOME=str(home))
     def run(*args, ok=True, extra_env=None):
@@ -29,21 +31,19 @@ with tempfile.TemporaryDirectory(prefix="aw-test-") as temporary:
     state = home / ".local/share/agent-workflow/install-manifest.json"
     skill = home / ".claude/skills/agent-workflow"
     codex = home / ".codex/skills/agent-workflow"
-    agent = home / ".claude/agents/implementador.md"
+    agent = home / ".claude/agents/implementer.md"
     assert "DRY-RUN" in run() and snapshot() == []
-    assert "DRY-RUN" in run("--lang", "en") and snapshot() == []
-    assert "invalid choice" in run("--lang", "fr", ok=False) and snapshot() == []
     skill.mkdir(parents=True)
     (skill / "original.txt").write_text("original")
     agent.parent.mkdir(parents=True)
-    agent.symlink_to("original-inexistente")
+    agent.symlink_to("missing-original")
     before = snapshot()
     run("--only", "claude")
     assert snapshot() == before
     run("--yes", "--only", "claude")
     assert len(json.loads(state.read_text())["entries"]) == 6 and not codex.exists()
     assert skill.resolve() == root / "skills/agent-workflow"
-    assert not list((state.parent / "backups").rglob("manifest.json")), "Solo debe haber un manifiesto principal"
+    assert not list((state.parent / "backups").rglob("manifest.json")), "There must be only one main manifest"
     before, manifest = snapshot(), state.read_text()
     run("--yes", "--only", "claude")
     assert snapshot() == before and state.read_text() == manifest
@@ -52,86 +52,46 @@ with tempfile.TemporaryDirectory(prefix="aw-test-") as temporary:
     before, manifest = snapshot(), state.read_text()
     run("--uninstall")
     assert snapshot() == before and state.read_text() == manifest
-    # Alternar idiomas conserva destinos, formato y backups originales.
-    original_entries = json.loads(manifest)["entries"]
-    backups = sorted(str(p) for p in (state.parent / "backups").rglob("*"))
-    output = run("--lang", "en")
-    assert "DRY-RUN" in output and snapshot() == before and state.read_text() == manifest
-    run("--yes", "--lang", "en")
-    english = json.loads(state.read_text())
-    assert set(english) == {"version", "entries"} and english["version"] == 1
-    assert set(english["entries"]) == set(original_entries) and len(english["entries"]) == 17
-    for destination, entry in english["entries"].items():
-        expected = root / "en" / Path(original_entries[destination]["target"]).relative_to(root)
-        assert entry["target"] == str(expected) and Path(destination).resolve() == expected
-        assert entry["backup"] == original_entries[destination]["backup"]
-        assert set(entry) == set(original_entries[destination])
-    before, english_manifest = snapshot(), state.read_text()
-    assert run("--yes", "--lang", "en").count("SIN CAMBIOS") == 17
-    assert snapshot() == before and state.read_text() == english_manifest
-    assert sorted(str(p) for p in (state.parent / "backups").rglob("*")) == backups
-    for runtime in ("claude", "codex", "hc"):
-        output = run("--yes", "--only", runtime)  # es por defecto
-        assert "AVISO:" in output and "idioma" in output
-        entries = json.loads(state.read_text())["entries"]
-        for destination, entry in entries.items():
-            expected = original_entries[destination]["target"] if entry["runtime"] == runtime else english["entries"][destination]["target"]
-            assert entry["target"] == expected
-        run("--yes", "--lang", "en")
-    run("--yes", "--lang", "es")
-    assert json.loads(state.read_text())["entries"] == original_entries
-    assert sorted(str(p) for p in (state.parent / "backups").rglob("*")) == backups
-    run("--yes", "--uninstall")
-    assert (skill / "original.txt").read_text() == "original"
-    assert agent.is_symlink() and os.readlink(agent) == "original-inexistente"
-    assert json.loads(state.read_text())["entries"] == {}
-    run("--yes", "--lang", "en")
-    run("--yes", "--uninstall")  # no exige repetir --lang
-    assert (skill / "original.txt").read_text() == "original"
-    assert agent.is_symlink() and os.readlink(agent) == "original-inexistente"
-    assert json.loads(state.read_text())["entries"] == {}
-    run("--yes")
-    before, manifest = snapshot(), state.read_text()
-    # Un enlace reemplazado por el usuario nunca se sigue ni se borra.
-    foreign = home / "archivo-ajeno"
-    foreign.write_text("conservar")
+    # A link replaced by the user is never followed or deleted.
+    foreign = home / "foreign-file"
+    foreign.write_text("preserve")
     codex.unlink()
     codex.symlink_to(foreign)
-    replaced = agent  # También debe conservar el backup original de este destino.
+    replaced = agent  # Must also preserve the original backup for this destination.
     replaced.unlink()
-    replaced.write_text("archivo del usuario")
+    replaced.write_text("user file")
     assert "--uninstall" not in run("--yes", "--only", "codex", ok=False)
     output = run("--yes", "--uninstall")
-    assert "AVISO:" in output and "destino ajeno" in output
-    assert codex.is_symlink() and codex.resolve() == foreign.resolve() and foreign.read_text() == "conservar"
-    assert replaced.read_text() == "archivo del usuario"
-    assert (skill / "original.txt").read_text() == "original", "El resto debe desinstalarse"
+    assert "WARNING:" in output and "foreign destination" in output
+    assert codex.is_symlink() and codex.resolve() == foreign.resolve() and foreign.read_text() == "preserve"
+    assert replaced.read_text() == "user file"
+    assert (skill / "original.txt").read_text() == "original", "The rest must be uninstalled"
     assert set(json.loads(state.read_text())["entries"]) == {str(codex), str(replaced)}
-    for path in (codex, replaced):  # El fixture revierte los cambios ajenos.
+    for path in (codex, replaced):  # The fixture reverts foreign changes.
         path.unlink()
         path.symlink_to(json.loads(manifest)["entries"][str(path)]["target"])
     run("--yes", "--uninstall")
     assert (skill / "original.txt").read_text() == "original"
-    assert agent.is_symlink() and os.readlink(agent) == "original-inexistente"
+    assert agent.is_symlink() and os.readlink(agent) == "missing-original"
     assert json.loads(state.read_text())["entries"] == {}
-    # Backup ausente: avisa, retira el enlace propio y procesa los demás destinos.
+    # Missing backup: warn, remove the owned link and process other destinations.
     run("--yes", "--only", "claude")
     backup = Path(json.loads(state.read_text())["entries"][str(skill)]["backup"])
-    parked = backup.with_name("original-apartado")
+    parked = backup.with_name("parked-original")
     backup.rename(parked)
     before, manifest = snapshot(), state.read_text()
-    assert "backup ausente" in run("--uninstall")
+    assert "missing backup" in run("--uninstall")
     assert snapshot() == before and state.read_text() == manifest
     output = run("--yes", "--uninstall")
-    assert "AVISO:" in output and "backup ausente" in output
-    assert not os.path.lexists(skill), "El enlace propio sí debe retirarse"
+    assert "WARNING:" in output and "missing backup" in output
+    assert not os.path.lexists(skill), "The owned link must be removed"
     assert set(json.loads(state.read_text())["entries"]) == {str(skill)}
-    assert agent.is_symlink() and os.readlink(agent) == "original-inexistente"
+    assert agent.is_symlink() and os.readlink(agent) == "missing-original"
     parked.rename(backup)
     run("--yes", "--uninstall")
     assert (skill / "original.txt").read_text() == "original"
     assert json.loads(state.read_text())["entries"] == {}
-    # Fallos antes y después de mover el original: el único manifiesto basta.
+    # Failures before and after moving the original: the single manifest is enough.
     injection = Path(temporary) / "inject"
     injection.mkdir()
     (injection / "sitecustomize.py").write_text('''import errno
@@ -140,11 +100,11 @@ from pathlib import Path
 rename, symlink = Path.rename, Path.symlink_to
 def fail_rename(self, target):
     if str(self) == os.environ["AW_TEST_PATH"] and os.environ["AW_TEST_FAIL"] == "move":
-        raise OSError(errno.EXDEV, "EXDEV simulado")
+        raise OSError(errno.EXDEV, "simulated EXDEV")
     return rename(self, target)
 def fail_symlink(self, target, **kwargs):
     if str(self) == os.environ["AW_TEST_PATH"]:
-        raise OSError(errno.EIO, "fallo de enlace simulado")
+        raise OSError(errno.EIO, "simulated link failure")
     return symlink(self, target, **kwargs)
 Path.rename, Path.symlink_to = fail_rename, fail_symlink
 ''')
@@ -158,10 +118,172 @@ Path.rename, Path.symlink_to = fail_rename, fail_symlink
         run("--yes", "--uninstall")
         assert (skill / "original.txt").read_text() == "original"
         assert json.loads(state.read_text())["entries"] == {}
+    # Upgrade from legacy role names using the installer's ownership manifest.
+    legacy_roles = ("planificador", "implementador-simple", "implementador",
+                    "implementador-delicado", "revisor")
+    english_roles = ("planner", "implementer-simple", "implementer",
+                     "implementer-sensitive", "reviewer")
+    def role_paths(roles):
+        return [(runtime, home / destination / (prefix + role.replace("-", separator) + suffix))
+                for runtime, destination, prefix, separator, suffix in (
+                    ("claude", ".claude/agents", "", "-", ".md"),
+                    ("codex", ".config/agent-workflow/.codex/agents", "", "_", ".toml"),
+                    ("hc", ".config/herdr-core/templates", "aw-", "-", ".md"))
+                for role in roles]
+    legacy_paths = role_paths(legacy_roles)
+    new_paths = role_paths(english_roles)
+    legacy_backups = {}
+    def seed_legacy(source_base=root, include_skills=False):
+        records = {}
+        for runtime, path in legacy_paths:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            folder = {"claude": "agents", "codex": "codex/agents", "hc": "hc/templates"}[runtime]
+            target = str(source_base / folder / path.name)
+            path.symlink_to(target)  # Broken after the source role was renamed.
+            backup = state.parent / "backups/legacy-roles" / runtime / path.name
+            backup.parent.mkdir(parents=True, exist_ok=True)
+            backup.write_text("old role")
+            legacy_backups[path] = backup
+            records[str(path)] = {"runtime": runtime, "target": target, "backup": str(backup)}
+        if include_skills:
+            for runtime, path in (("claude", skill), ("codex", codex)):
+                backup = state.parent / "backups/legacy-skills" / runtime
+                if os.path.lexists(path):
+                    backup.parent.mkdir(parents=True, exist_ok=True)
+                    path.rename(backup)
+                else:
+                    backup = None
+                path.parent.mkdir(parents=True, exist_ok=True)
+                target = str(source_base / "skills/agent-workflow")
+                path.symlink_to(target)
+                records[str(path)] = {"runtime": runtime, "target": target,
+                                      "backup": str(backup) if backup else None}
+        state.write_text(json.dumps({"version": 1, "entries": records}))
+    agent.unlink()  # Remove the original fixture restored by earlier checks.
+    seed_legacy()
+    before, manifest = snapshot(), state.read_text()
+    run()
+    assert snapshot() == before and state.read_text() == manifest
+    output = run("--yes", "--only", "claude")
+    assert all(not os.path.lexists(p) for r, p in legacy_paths if r == "claude"), "Legacy backups must not be restored"
+    assert all(legacy_backups[p].read_text() == "old role" and str(legacy_backups[p]) in output
+               for r, p in legacy_paths if r == "claude")
+    assert all(p.is_symlink() for r, p in legacy_paths if r != "claude")
+    assert all(p.is_symlink() for r, p in new_paths if r == "claude")
+    output = run("--yes")
+    assert all(not os.path.lexists(p) for _, p in legacy_paths)
+    assert all(backup.read_text() == "old role" for backup in legacy_backups.values())
+    assert all(str(legacy_backups[p]) in output for r, p in legacy_paths if r != "claude")
+    assert all(p.is_symlink() and p.exists() for _, p in new_paths)
+    assert len(json.loads(state.read_text())["entries"]) == 17
+    run("--yes", "--uninstall")
+    assert all(not os.path.lexists(p) for _, p in legacy_paths + new_paths)
+    assert json.loads(state.read_text())["entries"] == {}
+    # Direct removal preserves and reports all legacy backups without restoring them.
+    seed_legacy()
+    output = run("--yes", "--uninstall")
+    assert all(not os.path.lexists(p) for _, p in legacy_paths)
+    assert all(backup.read_text() == "old role" and str(backup) in output
+               for backup in legacy_backups.values())
+    assert json.loads(state.read_text())["entries"] == {}
+    # Previous English installs also used legacy role names, with targets in the English subtree.
+    for uninstall in (False, True):
+        seed_legacy(root / "en", include_skills=True)
+        before, manifest = snapshot(), state.read_text()
+        original_entries = json.loads(manifest)["entries"]
+        run(*(["--uninstall"] if uninstall else []))
+        assert snapshot() == before and state.read_text() == manifest
+        output = run("--yes", *(["--uninstall"] if uninstall else []))
+        assert all(not os.path.lexists(p) for _, p in legacy_paths)
+        assert all(backup.read_text() == "old role" and str(backup) in output
+                   for backup in legacy_backups.values())
+        if not uninstall:
+            entries = json.loads(state.read_text())["entries"]
+            assert len(entries) == 17
+            assert all(p.is_symlink() and p.exists() for _, p in new_paths)
+            for path in (skill, codex):
+                assert path.resolve() == root / "skills/agent-workflow"
+                assert entries[str(path)]["backup"] == original_entries[str(path)]["backup"]
+            run("--yes", "--uninstall")
+        assert all(not os.path.lexists(p) for _, p in legacy_paths + new_paths)
+        assert (skill / "original.txt").read_text() == "original"
+        assert json.loads(state.read_text())["entries"] == {}
+    # Missing legacy backups do not leave owned links or stale manifest records.
+    seed_legacy()
+    missing_backup = legacy_backups[legacy_paths[0][1]]
+    missing_backup.unlink()
+    output = run("--yes", "--uninstall")
+    assert "missing legacy backup" in output and str(missing_backup) in output
+    assert all(not os.path.lexists(p) for _, p in legacy_paths)
+    assert json.loads(state.read_text())["entries"] == {}
+    # Migration preserves foreign files/links, untracked links and saved originals.
+    seed_legacy()
+    tracked_file, tracked_link, untracked = [p for _, p in legacy_paths[:3]]
+    tracked_file.unlink()
+    tracked_file.write_text("user file")
+    tracked_link.unlink()
+    tracked_link.symlink_to(foreign)
+    records = json.loads(state.read_text())
+    del records["entries"][str(untracked)]
+    removed = legacy_paths[3][1]
+    original_backup = legacy_backups[removed]
+    original_backup.write_text("saved original")
+    state.write_text(json.dumps(records))
+    output = run("--yes")
+    assert tracked_file.read_text() == "user file"
+    assert tracked_link.is_symlink() and tracked_link.resolve() == foreign.resolve()
+    assert untracked.is_symlink()
+    assert not os.path.lexists(removed)
+    assert original_backup.read_text() == "saved original" and str(original_backup) in output
+    assert set(json.loads(state.read_text())["entries"]) == {
+        str(tracked_file), str(tracked_link),
+        *(str(p) for _, p in new_paths), str(skill), str(codex)}
+    run("--yes", "--uninstall")
+    assert all(not os.path.lexists(p) for _, p in new_paths)
+    assert tracked_file.read_text() == "user file" and untracked.is_symlink()
+    assert tracked_link.resolve() == foreign.resolve() and foreign.read_text() == "preserve"
+    assert not os.path.lexists(removed) and original_backup.read_text() == "saved original"
     settings = home / ".claude/settings.json"
     settings.write_text(json.dumps({"enabledPlugins": {"agent-workflow@fde-toolkit": True}}))
     assert "duplic" in run("--only", "claude").lower()
+    # Run the documented migration and real checker without any external tools.
+    install_doc = (root.parent.parent / "INSTALL.md").read_text()
+    step = install_doc.split("5. **Personal precedence", 1)[1].split("6. **Herdr", 1)[0]
+    migration = textwrap.dedent(re.search(r"```sh\n(.*?)```", step, re.S)[1])
+    legacy_line = "Para trabajo de desarrollo usa la skill agent-workflow; su triaje decide qué skills de Superpowers aplican."
+    line = "For development work use the agent-workflow skill; its triage decides which Superpowers skills apply."
+    isolated_bin = home / "test-bin"
+    isolated_bin.mkdir()
+    (isolated_bin / "python3").symlink_to(sys.executable)
+    setup_env = dict(env, PATH=str(isolated_bin))
+    precedence_files = [home / name for name in (".claude/CLAUDE.md", ".codex/AGENTS.md")]
+    checker = root.parent.parent / "scripts/check-setup.sh"
+    for fixture in (legacy_line, legacy_line + "\n" + line, line, ""):
+        for path in precedence_files:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("Other instructions\n" + fixture + "\n")
+        result = subprocess.run(["/bin/bash", str(checker)], env=setup_env, text=True, capture_output=True)
+        reports = [entry for entry in result.stdout.splitlines() if "Precedence in ~/" in entry]
+        assert len(reports) == 2, (result.stdout, result.stderr)
+        if legacy_line in fixture:
+            assert all("outdated" in entry.lower() and "replace" in entry.lower() and entry.startswith("✗")
+                       for entry in reports), reports
+        elif line in fixture:
+            assert all(entry.startswith("✓") for entry in reports), reports
+        else:
+            assert all("add" in entry.lower() and entry.startswith("✗") for entry in reports), reports
+        for _ in range(2):  # Migration is idempotent and preserves other instructions.
+            result = subprocess.run(["/bin/bash", "-c", migration], env=env, text=True, capture_output=True)
+            assert result.returncode == 0, (result.stdout, result.stderr)
+            assert all(path.read_text().splitlines().count(line) == 1
+                       and legacy_line not in path.read_text().splitlines()
+                       and "Other instructions" in path.read_text().splitlines()
+                       for path in precedence_files), "Precedence migration must replace the old line"
+        result = subprocess.run(["/bin/bash", str(checker)], env=setup_env, text=True, capture_output=True)
+        assert all("✓ Precedence in ~/" + str(path.relative_to(home)) in result.stdout
+                   for path in precedence_files), (result.stdout, result.stderr)
     state.write_text('{"version": 1, "entries": {"invalid": {"target": 123}}}')
-    assert "manifiesto" in run("--yes", ok=False)
-print(f"test-install: {count} invocaciones verificadas en HOME falso")
+    assert "manifest" in run("--yes", ok=False)
+print(f"test-install: {count} invocations verified in fake HOME")
+print("test-setup: 4 precedence cases verified with the real checker and repeated documented migration")
 PY

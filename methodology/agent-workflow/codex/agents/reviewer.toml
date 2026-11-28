@@ -1,4 +1,4 @@
-name = "revisor"
+name = "reviewer"
 description = "Independently review the final diff against criteria and binding repo standards. A role in the agent-workflow methodology."
 model = "gpt-6.1-sol"
 model_reasoning_effort = "high"

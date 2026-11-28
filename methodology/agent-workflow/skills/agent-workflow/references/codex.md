@@ -1,21 +1,21 @@
-# Despacho nativo en Codex
+# Native dispatch in Codex
 
-Despacho y precedencia: [SKILL.md](../SKILL.md#reparto-por-defecto).
-Lee explícitamente el TOML de `codex/agents/` de esta fuente (instalado en
-`~/.config/agent-workflow/.codex/agents/`). No se carga por nombrar el rol.
+Dispatch and precedence: [SKILL.md](../SKILL.md#default-assignment).
+Explicitly read the TOML from `codex/agents/` in this source (installed under
+`~/.config/agent-workflow/.codex/agents/`). Naming the role does not load it.
 
-1. Comprueba esquema de spawn, catálogo y modelos/esfuerzos admitidos.
-2. Lee `developer_instructions`, `model` y `model_reasoning_effort` del TOML.
-   Incluye el cuerpo en el mensaje autosuficiente junto al brief: ruta absoluta,
-   AGENTS.md, base, criterios, plan aprobado, límites y formato de entrega.
-3. Usa `spawn_agent` con `fork_turns="none"`, `model` y `reasoning_effort` de
-   roles.md. Esta metodología autoriza esos overrides. No asumas soporte de
-   `agent_type` ni sandbox por agente; solo lectura es contrato, no aislamiento.
-4. Registra el ID y la confirmación efectiva del modelo si existe. El catálogo
-   o la solicitud no demuestran qué modelo ejecutó la inferencia.
-5. Conserva al implementador; usa followup/resume para cada reparación en su
-   misma sesión. Revisor siempre nuevo, con contexto limpio, base y SHA final.
-6. Aplica N0 inline y N1 sin revisor; no despaches roles que el nivel no pide.
+1. Check the spawn schema, catalogue and supported models/efforts.
+2. Read `developer_instructions`, `model` and `model_reasoning_effort` from the TOML.
+   Include the body in the self-contained message along with the brief: absolute path,
+   AGENTS.md, base, criteria, approved plan, limits and delivery format.
+3. Use `spawn_agent` with `fork_turns="none"`, `model` and `reasoning_effort` from
+   roles.md. This methodology authorises those overrides. Do not assume support for
+   `agent_type` or per-agent sandboxing; read-only is a contract, not isolation.
+4. Record the ID and effective model confirmation if available. The catalogue
+   or request does not prove which model ran inference.
+5. Keep the implementer; use followup/resume for each repair in the same session.
+   Always use a fresh reviewer with clean context, base and final SHA.
+6. Apply N0 inline and N1 without a reviewer; do not dispatch roles the level does not require.
 
-No edites configuración global. Si falta una capacidad, informa bloqueo. Nunca
-sustituyas revisión independiente por la autoevaluación del implementador.
+Do not edit global configuration. If a capability is missing, report a blocker.
+Never replace independent review with the implementer's self-assessment.

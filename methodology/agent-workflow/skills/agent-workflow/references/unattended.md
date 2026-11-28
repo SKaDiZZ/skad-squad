@@ -1,10 +1,10 @@
-# Modo desatendido
+# Unattended mode
 
-Solo trabaja tickets habilitados explícitamente por el usuario, uno a la vez por perfil.
-Cada trabajo usa worktree propio; workers Codex o un runner equivalente con `claude -p`.
-El dispatcher verifica el recibo del worker contra git y gh; ready no verificado baja a draft o blocked.
-Una puerta humana termina blocked con artifact revisable y su hash.
-Solo se reabre con aprobación explícita del usuario sobre el hash exacto de ese artifact.
-Enqueue y resume no son aprobación; el worker no se aprueba a sí mismo.
-Nunca se arranca, encola, aprueba ni ejecuta trabajo por iniciativa propia.
-La implementación y los perfiles viven en la configuración privada `~/.config/agent-workflow`.
+Only work on tickets explicitly enabled by the user, one at a time per profile.
+Each assignment uses its own worktree; Codex workers or an equivalent runner with `claude -p`.
+The dispatcher checks the worker's receipt against git and gh; unverified ready becomes draft or blocked.
+A human gate ends blocked with a reviewable artifact and its hash.
+It only reopens with explicit user approval of that artifact's exact hash.
+Enqueue and resume are not approval; the worker does not approve itself.
+Never start, enqueue, approve or execute work on your own initiative.
+Implementation and profiles live in private configuration under `~/.config/agent-workflow`.

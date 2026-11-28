@@ -1,5 +1,5 @@
 ---
-name: aw-planificador
+name: aw-planner
 description: Inspect a project ticket or assignment and deliver a verifiable plan without editing code. A role in the agent-workflow methodology.
 command: claude --model opus --permission-mode dontAsk --allowedTools Bash,Read,Grep,Glob,WebFetch,WebSearch --disallowedTools Edit,Write,NotebookEdit,Agent,Skill,AskUserQuestion,ExitPlanMode,Workflow,Artifact,SendMessage --
 ---

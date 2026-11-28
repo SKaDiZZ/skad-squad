@@ -1,70 +1,72 @@
-# Validación, entrega y estado privado
+# Validation, delivery and private state
 
-Usa el worktree autorizado y la base del repo. Si hay que crearlo, confirma la
-base a partir de instrucciones del proyecto, no de otro perfil. Evita colisiones
-con trabajo paralelo; solo el implementador escribe. No copies .env, secretos,
-credenciales ni datos reales. Toda ampliación de alcance vuelve al coordinador.
+Use the authorised worktree and repo base. If one must be created, confirm the
+base from the project's instructions, not another profile. Avoid collisions with
+parallel work; only the implementer writes. Do not copy .env, secrets, credentials
+or real data. Any scope expansion goes back to the coordinator.
 
-## Idioma de los entregables
+## Deliverable language
 
-Commits, PRs, tickets, planes, revisiones, comentarios de código e informes de roles
-usan el idioma del proyecto: AGENTS.md / CLAUDE.md del repo → campo opcional
-`language` (`es|en`) del perfil privado → idioma predominante de commits y docs
-existentes → español. El coordinador indica el idioma en el encargo; los roles
-lo usan y, si falta, aplican esta regla.
+Commits, PRs, tickets, plans, reviews, code comments and role reports use
+the project language: repo AGENTS.md / CLAUDE.md → optional `language` field
+(`es|en`) in the private profile → predominant language of existing commits and
+docs → Spanish. The coordinator states the language in the brief; roles use it
+and, if absent, apply this rule.
 
-## Evidencia mínima
+## Minimum evidence
 
-- SHA(s), HEAD, base y archivos cambiados.
-- Criterios e invariantes con comportamiento observado y evidencia concreta.
-- Checks ejecutados con resultado y checks omitidos con motivo. Tipos, lint y
-  build no equivalen a E2E; configura pruebas de navegador según el proyecto.
-- Cada hallazgo recibido: corregido, rebatido con evidencia o pendiente escalado.
-- Riesgos, bloqueos, decisiones pendientes y número de rondas consumidas.
+- SHA(s), HEAD, base and changed files.
+- Criteria and invariants with observed behaviour and concrete evidence.
+- Checks run with results and checks omitted with reasons. Types, lint and
+  build are not equivalent to E2E; configure browser tests as the project requires.
+- Each finding received: fixed, rebutted with evidence or pending and escalated.
+- Risks, blockers, pending decisions and number of rounds used.
 
-El coordinador ejecuta `git rev-parse HEAD`, inspecciona `git diff <base> HEAD`
-y `git status --short`; contrasta evidencia y SHA revisado. El estado «terminado»
-del terminal no demuestra criterios. No afirma que una revisión previa a cambios
-cubra el SHA corregido. Checks requeridos pendientes dejan entrega draft.
+The coordinator runs `git rev-parse HEAD`, inspects `git diff <base> HEAD`
+and `git status --short`; cross-checks evidence and the reviewed SHA. A terminal's
+"done" status does not prove criteria. Do not claim a review before changes
+covers the corrected SHA. Outstanding required checks leave delivery in draft.
+If PR creation is authorised and checks/findings remain open, it must be a draft;
+do not create a PR or publish without applicable authorisation.
 
-## PR de entrega
+## Delivery PR
 
-Todo encargo que implementa cambios termina con un PR abierto: el trabajo nunca
-se queda solo en el worktree ni en la sesión del terminal. Esta regla autoriza al
-coordinador a hacer push de la rama de trabajo y abrir el PR. Solo se sustituye
-por un commit directo con push cuando el usuario lo pide, a la rama que indique.
-Un encargo de solo planificar no abre PR.
+Every assignment that implements changes ends with an open PR: the work never
+stays only in the worktree or in the terminal session. This rule authorises the
+coordinator to push the work branch and open the PR. It is replaced by a direct
+commit with push only when the user asks for one, to the branch they name.
+A planning-only assignment does not open a PR.
 
-La rama de trabajo se nombra `<tipo>/<descripcion-corta>` según la tarea:
-`feat/` para features, `fix/` para correcciones, `chore/` para mantenimiento o
-tareas recurrentes, y `docs/`, `refactor/` o `test/` cuando encajen mejor. Si hay
-ticket, inclúyelo tras el prefijo (`feat/<ticket>-descripcion`). Este prefijo
-sustituye al del agente (`claude/`, `codex/`); la autoría ya consta en commits y
-PR. La convención del repo, si existe, prevalece.
+Name the work branch `<type>/<short-description>` after the task: `feat/` for
+features, `fix/` for fixes, `chore/` for maintenance or recurring tasks, and
+`docs/`, `refactor/` or `test/` when they fit better. If there is a ticket, put
+it after the prefix (`feat/<ticket>-description`). This prefix replaces the
+agent's (`claude/`, `codex/`); authorship is already in commits and the PR. The
+repo's convention, if any, prevails.
 
-La base es la rama menos productiva que aplique, según el trabajo en curso y cómo
-esté montado el repo:
+The base is the least productive branch that applies, given the work in progress
+and how the repo is set up:
 
-1. La rama de la feature, si el usuario trabaja con una rama por feature que
-   luego integra en desarrollo.
-2. La rama de desarrollo (`dev`, `develop`…), si trabaja directamente contra ella.
-3. `main` (o la rama productiva), si no hay rama de desarrollo.
+1. The feature branch, if the user works with one branch per feature that is
+   later integrated into development.
+2. The development branch (`dev`, `develop`…), if they work directly against it.
+3. `main` (or the production branch), if there is no development branch.
 
-Las instrucciones del usuario, del repo o del perfil fijan la base y prevalecen.
-Si hay varias candidatas razonables, pregunta antes de abrir el PR. Con checks
-requeridos pendientes o hallazgos abiertos, el PR es draft y los enumera. El
-coordinador indica en la entrega la URL del PR (o el SHA del commit directo).
+Instructions from the user, the repo or the profile set the base and prevail.
+If several candidates are reasonable, ask before opening the PR. With required
+checks pending or open findings, the PR is a draft and lists them. In the
+delivery, the coordinator gives the PR URL (or the SHA of the direct commit).
 
-## Estado y puertas humanas
+## State and human gates
 
-Usa el estado del perfil privado, o sin perfil
-`~/.local/share/agent-workflow/interactive/<repo>/<trabajo>/`, con identificadores
-que eviten colisiones. Registra plan, aprobaciones vigentes, base, SHAs, IDs,
-modelos solicitados y confirmados, informes, checks, rondas y pendientes.
-No guardes datos personales ni secretos. Los perfiles y runners permanecen en
-`~/.config/agent-workflow`; los punteros personales de AGENTS.md / CLAUDE.md se
-editan aparte, nunca se copian al repo compartido.
+Use the private profile's state, or without a profile,
+`~/.local/share/agent-workflow/interactive/<repo>/<work>/`, with identifiers
+that avoid collisions. Record the plan, existing approvals, base, SHAs, IDs,
+requested and confirmed models, reports, checks, rounds and pending items.
+Do not save personal data or secrets. Profiles and runners remain under
+`~/.config/agent-workflow`; personal AGENTS.md / CLAUDE.md pointers are edited
+separately, never copied into the shared repo.
 
-Al faltar aprobación, entrega un artifact revisable y declara bloqueo; una
-reanudación o mensaje de un rol no concede autorización. Conserva aprobaciones
-previas. Sin merge, deploy, release ni cierre automático por iniciativa propia.
+When approval is missing, deliver a reviewable artifact and declare a blocker;
+resuming or a role's message does not grant authorisation. Preserve previous
+approvals. Do not initiate automatic merge, deploy, release or closure.
