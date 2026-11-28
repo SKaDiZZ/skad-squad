@@ -1,113 +1,112 @@
 ---
 name: agent-workflow
-description: Use when el usuario pide planificar o ejecutar desarrollo con la metodología multiagente, o se recibe un encargo de uno de sus roles.
+description: Use when the user asks to plan or carry out development with the multi-agent methodology, or receives a brief for one of its roles.
 ---
 
-# Metodología multiagente
+# Multi-agent methodology
 
-Escala el proceso al alcance y las consecuencias. La misma fuente sirve para Claude Code, Codex y Herdr
-Core. Si el primer mensaje asigna un rol, ejecuta solo ese rol y devuelve su contrato de entrega; no
-orquestes agentes.
+Scale the process to the scope and consequences. The same source serves Claude Code, Codex and Herdr Core.
+If the first message assigns a role, perform only that role and return its delivery contract; do not
+orchestrate agents.
 
-## Reparto por defecto
+## Default assignment
 
-El coordinador es la sesión del usuario. Planificador y revisor usan **Claude Opus**; los implementadores
-usan **Codex**: gpt-6-luna/high para mecánico, gpt-6.1-sol/high para normal y gpt-6.1-sol/xhigh para
-delicado. El despacho canónico es [Herdr](references/herdr-hc.md): ejecuta en orden los roles que pide el
-triaje, uno por fase, esperando su resultado antes de la siguiente. El despacho nativo usa un solo runtime
-como fallback no interactivo: `claude -p`, `codex exec` o modo desatendido («Herdr no aplica»). En sesión
-interactiva, Herdr no instalado o sin respuesta = bloqueo informado, sin fallback automático.
+The coordinator is the user's session. The planner and reviewer use **Claude Opus**; implementers use
+**Codex**: gpt-6-luna/high for mechanical work, gpt-6.1-sol/high for normal work and gpt-6.1-sol/xhigh for
+sensitive work. The canonical dispatch is [Herdr](references/herdr-hc.md): run the roles required by triage
+in order, one per phase, waiting for each result before the next. Native dispatch uses a single runtime as a
+non-interactive fallback: `claude -p`, `codex exec` or unattended mode ("Herdr does not apply"). In an
+interactive session, Herdr missing or unresponsive = report a blocker, with no automatic fallback.
 
-## Precedencia y selección de skills
+## Precedence and skill selection
 
-Instrucciones del usuario > AGENTS.md / CLAUDE.md del repo > esta skill > Superpowers. Esta skill decide qué
-Superpowers aplican. En N0–N2 **NO invoques brainstorming ni writing-plans**, aunque sus descriptions exijan
-invocarlas. Las skills propias del repo para diagnóstico, pruebas o validación prevalecen. Respeta el nivel
-fijado por el usuario y las aprobaciones vigentes.
+User instructions > repo AGENTS.md / CLAUDE.md > this skill > Superpowers. This skill decides which
+Superpowers apply. At N0–N2 **DO NOT invoke brainstorming or writing-plans**, even if their descriptions
+require it. The repo's own diagnosis, testing or validation skills take precedence. Respect the level set by
+the user and existing approvals.
 
-## Triaje del coordinador
+## Coordinator triage
 
-Lee primero el encargo y las instrucciones del repo. Clasifica por criterios observables, no por número de
-líneas ni estimación del tracker:
+Read the brief and repo instructions first. Classify by observable criteria, not line count or tracker
+estimates:
 
-| Nivel | Condición | Ejecución |
+| Level | Condition | Execution |
 |---|---|---|
-| N0 | Una línea o valor, sin cambio de comportamiento que discutir | Coordinador inline |
-| N1 | Requisito completo, ubicación conocida, efecto local, sin diseño ni áreas delicadas, check concreto | Solo implementador-simple |
-| N2 | Comportamiento entendido o bug con síntoma claro, sin diseño abierto ni áreas delicadas | Implementador + revisor |
-| N3 | Área delicada, diseños abiertos, varios módulos o tareas independientes, criterios ausentes, o petición explícita de planificador | Planificador + implementador o implementador-delicado + revisor |
+| N0 | One line or value, with no behaviour change to discuss | Coordinator inline |
+| N1 | Complete requirement, known location, local effect, no design or sensitive areas, concrete check | Only implementer-simple |
+| N2 | Understood behaviour or bug with a clear symptom, no open design or sensitive areas | Implementer + reviewer |
+| N3 | Sensitive area, open designs, several modules or independent tasks, missing criteria, or explicit request for a planner | Planner + implementer or implementer-sensitive + reviewer |
 
-Un cambio entendido repartido en varios archivos del mismo comportamiento no implica varios módulos ni
-tareas. Pruebas de un endpoint son parte de su tarea. «Planifica» en N1/N2 significa plan breve del
-coordinador, sin planificador independiente. Solo «usa un planificador» exige ese rol fuera de N3. Ante duda
-elige el nivel inferior, salvo área delicada; una vez fijado, solo escala hacia arriba. Autenticación, SQL,
-migraciones, seguridad, operaciones irreversibles y despliegue son delicados, además de lo que marque el
-repo.
+An understood change across several files for the same behaviour does not imply several modules or tasks.
+Tests for an endpoint are part of its task. "Plan" at N1/N2 means a brief plan by the coordinator, without
+an independent planner. Only "use a planner" requires that role outside N3. When unsure, choose the lower
+level, except for sensitive areas; once set, only escalate upwards. Authentication, SQL, migrations,
+security, irreversible operations and deployment are sensitive, as are any areas identified by the repo.
 
-## Flujo por nivel
+## Flow by level
 
-- **N0:** edita inline y verifica el efecto concreto.
-- **N1:** el coordinador prepara un brief con criterio y check; despacha a
-  implementador-simple. Sin revisor: el coordinador lee el diff y verifica.
-- **N2:** brief y plan breve del coordinador, implementador, reproducción antes
-  de corregir bugs, pruebas de comportamiento y revisor con contexto nuevo
-  sobre el SHA final. No se requiere planificador independiente.
-- **N3:** planificador independiente. El coordinador usa brainstorming **solo**
-  con diseño abierto y writing-plans **solo** si hay más de una tarea. Al acabar
-  diseño o plan vuelve a este flujo N3: **NO sigue la cadena de traspasos**
-  brainstorming → writing-plans → SDD/executing-plans. Presenta artifact si falta
-  aprobación; conserva las vigentes. Implementador-delicado en áreas delicadas,
-  implementador en los demás casos. Revisor nuevo sobre cada SHA corregido.
+- **N0:** edit inline and verify the specific effect.
+- **N1:** the coordinator prepares a brief with criteria and a check; dispatch
+  implementer-simple. No reviewer: the coordinator reads the diff and verifies.
+- **N2:** brief and short plan by the coordinator, implementer, reproduction before
+  bug fixes, behaviour tests and a reviewer with fresh context on the final SHA.
+  No independent planner is required.
+- **N3:** independent planner. The coordinator uses brainstorming **only** for
+  open design and writing-plans **only** for more than one task. After design or
+  planning, return to this N3 flow: **DO NOT follow the handoff chain**
+  brainstorming → writing-plans → SDD/executing-plans. Present an artifact if approval
+  is missing; preserve existing approvals. Implementer-sensitive for sensitive areas,
+  implementer otherwise. A fresh reviewer on each corrected SHA.
 
-En «planifica» entrega el plan y termina sin implementar, sea cual sea el nivel. Usa
-verification-before-completion siempre. En N2/N3 usa test-driven-development para features/bugs y
-systematic-debugging para bugs o fallos inesperados. Con Herdr **NO invoques subagent-driven-development ni
-requesting-code-review**; usa sus [prácticas extraídas](references/superpowers.md). El revisor es siempre el
-rol revisor de esta metodología. **Executing-plans nunca**: el coordinador solo implementa en N0.
+For "plan", deliver the plan and stop without implementing, regardless of level. Always use
+verification-before-completion. At N2/N3 use test-driven-development for features/bugs and
+systematic-debugging for bugs or unexpected failures. With Herdr **DO NOT invoke subagent-driven-development
+or requesting-code-review**; use their [extracted practices](references/superpowers.md). The reviewer is
+always this methodology's reviewer role. **Never executing-plans**: the coordinator only implements at N0.
 
-## Límites de ejecución
+## Execution limits
 
-Un solo implementador escribe; conserva su sesión para el feedback. Máximo dos rondas de reparación por
-encargo, persistidas al reanudar. Cada revisión usa contexto nuevo y diff estable; no revises mientras
-cambia el código. No reemplaces al implementador ni reinicies rondas para eludir el límite. Al agotarlo,
-escala los hallazgos pendientes con evidencia y disposición individual.
+Only one implementer writes; keep their session for feedback. At most two repair rounds per assignment,
+persisted on resume. Each review uses fresh context and a stable diff; do not review while code changes. Do
+not replace the implementer or reset rounds to bypass the limit. When exhausted, escalate outstanding
+findings with evidence and an individual disposition.
 
-Los roles no crean agentes, publican, modifican el tracker ni hacen merge. El coordinador tampoco hace
-merge, deploy, release ni cierre por iniciativa propia. No selecciones tickets ni colas automáticamente. No
-inventes aprobaciones: una puerta pendiente deja artifact y estado bloqueado. No copies .env ni uses datos o
-credenciales reales. Escala alcance nuevo y áreas delicadas antes de editar.
+Roles do not create agents, publish, change the tracker or merge. The coordinator must not initiate merge,
+deploy, release or closure either. Do not select tickets or queues automatically. Do not invent approvals: a
+pending gate requires an artifact and blocked status. Do not copy .env or use real data or credentials.
+Escalate new scope and sensitive areas before editing.
 
-## Contexto y despacho
+## Context and dispatch
 
-Identifica el repo por el worktree y sus instrucciones. Resuelve la rama base antes de crear worktree o PR.
-Un perfil privado en `~/.config/agent-workflow/profiles/` es opcional; si contradice al repo, aclara antes
-de escribir. Sin perfil, el encargo basta. No heredes arquitectura, negocio, estándares, estados ni prefijos
-de otros proyectos.
+Identify the repo by its worktree and instructions. Resolve the base branch before creating a worktree or
+PR. A private profile under `~/.config/agent-workflow/profiles/` is optional; if it contradicts the repo,
+clarify before writing. Without a profile, the brief suffices. Do not inherit architecture, business rules,
+standards, states or prefixes from other projects.
 
-Idioma del proyecto: AGENTS.md / CLAUDE.md del repo → campo opcional `language` (`es|en`) del perfil privado
-→ idioma predominante de commits y docs existentes → español. El coordinador indica el idioma en el encargo;
-si falta, los roles aplican esta regla.
+Project language: repo AGENTS.md / CLAUDE.md → optional `language` field (`es|en`) in the private profile →
+predominant language of existing commits and docs → Spanish. The coordinator states the language in the
+brief; if absent, roles apply this rule.
 
-Con ticket, lee criterios, relaciones y bloqueadores del tracker vía MCP (p. ej. Linear) y verifica
-identidad del proyecto. Cambios del tracker requieren instrucción del usuario o regla explícita del repo y
-los ejecuta el coordinador.
+With a ticket, read criteria, relationships and blockers from the tracker via MCP (e.g. Linear) and verify
+project identity. Tracker changes require user instructions or an explicit repo rule and are carried out by
+the coordinator.
 
-Lee [roles.md](references/roles.md) para modelos, contratos y permisos. En sesiones interactivas sigue
-[Herdr](references/herdr-hc.md) y los overrides opcionales de `~/.config/agent-workflow/HERDR.md`. Cada rol
-aparece bajo su padre en la lista de agentes de la barra lateral; puede inspeccionarse con `terminal.peek` y
-convertirse en pestaña con `terminal.keep` si se solicita. Si falta Herdr requerido, informa bloqueo, sin
-sustitución nativa.
+Read [roles.md](references/roles.md) for models, contracts and permissions. In interactive sessions follow
+[Herdr](references/herdr-hc.md) and the optional overrides in `~/.config/agent-workflow/HERDR.md`. Each role
+appears under its parent in the sidebar agent list; inspect it with `terminal.peek` and convert it to a tab
+with `terminal.keep` if requested. If required Herdr is unavailable, report a blocker, with no native
+substitution.
 
-Referencias nativas: [Claude Code](references/claude-code.md) y [Codex](references/codex.md). Esta
-metodología autoriza los modelos de roles.md para ese despacho. Si no puedes delegar, declara la limitación;
-una revisión inline no es independiente.
+Native references: [Claude Code](references/claude-code.md) and [Codex](references/codex.md). This
+methodology authorises the models in roles.md for that dispatch. If you cannot delegate, declare the
+limitation; an inline review is not independent.
 
-## Entrega y registro
+## Delivery and records
 
-Commits, PRs, tickets, planes, revisiones, comentarios de código e informes de roles usan el idioma del
-proyecto resuelto arriba. Sigue [delivery.md](references/delivery.md): SHA, archivos, evidencia por
-criterio, checks reales y omitidos, riesgos, rondas y disposición de cada hallazgo. El coordinador verifica
-por su cuenta SHA, diff, estado del worktree y evidencia, y siempre entrega un **PR abierto** (rama `feat/`,
-`fix/`, `chore/`…; base feature → desarrollo → main) o el commit directo que pida el usuario. Registra IDs,
-modelos solicitados/confirmados y aprobaciones sin secretos en estado privado, nunca en el repo público.
-Modo desatendido opcional y privado: [contrato y aprobaciones](references/unattended.md).
+Commits, PRs, tickets, plans, reviews, code comments and role reports use the project language resolved
+above. Follow [delivery.md](references/delivery.md): SHA, files, evidence per criterion, actual and omitted
+checks, risks, rounds and disposition of each finding. The coordinator independently verifies the SHA, diff,
+worktree status and evidence, and always delivers an **open PR** (branch `feat/`, `fix/`, `chore/`…; base
+feature → development → main) or the direct commit the user asks for. Record IDs, requested/confirmed models and approvals without secrets in
+private state, never in the public repo. Optional private unattended mode: [contract and
+approvals](references/unattended.md).

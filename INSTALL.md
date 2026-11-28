@@ -56,35 +56,45 @@ in every command below; never use `/tmp` or a worktree for methodology symlinks.
    `"$HOME/Applications/Hook Me Up.app/Contents/MacOS/hook-me-up-setup" doctor`.
    [First-run details](tools/hook-me-up/README.md#first-run).
 
-4. **Methodology:** ask which language to install (español or English), then run
-   `bash "$HOME/fde-toolkit/methodology/agent-workflow/install.sh" --lang <es|en>`
+4. **Methodology:** run `bash "$HOME/fde-toolkit/methodology/agent-workflow/install.sh"`
    and show its dry-run plan. After approval, repeat with `--yes`.
    It links skills, roles and Herdr templates, backing up originals under
    `~/.local/share/agent-workflow/backups/`. For partial setups use
    `--only claude|codex|hc`; the checker reports omitted components.
-   Choose English sources with `--lang en` (default: `--lang es`). To switch,
-   preview with the chosen `--lang`, then repeat with `--yes` after approval;
-   omit `--only` to switch all runtimes together. Destinations and original backups
-   are preserved; uninstall needs no `--lang`. A partial switch warns if other
-   runtimes use another language; the setup checker requires one language.
-   The Claude marketplace plugin remains Spanish; use local installation for English.
    The optional private profile field `language: es` or `language: en` controls
    deliverables: repo AGENTS.md / CLAUDE.md → profile `language` → predominant
    language of existing commits and docs → Spanish. The coordinator states it in
    the brief; roles apply the rule if absent. This covers commits, PRs, tickets,
-   plans, reviews, code comments and role reports, independently of installed language.
-   Existing profiles and private HERDR.md need no changes.
-   [Installation details](methodology/agent-workflow/README.md#instalación-local).
+   plans, reviews, code comments and role reports, independently of the methodology's
+   language. Existing `language` fields need no changes. Update private HERDR.md,
+   profiles and runners (`WORKFLOW*.md`) that name old roles or `aw-*` templates:
+   `planificador` → `planner`, `implementador-simple` → `implementer-simple`,
+   `implementador` → `implementer`, `implementador-delicado` → `implementer-sensitive`,
+   `revisor` → `reviewer`. Apply these renames to template names too. For TOML
+   names/files, use `implementador_simple` → `implementer_simple` and
+   `implementador_delicado` → `implementer_sensitive`.
+   [Installation details](methodology/agent-workflow/README.md#local-installation).
 
 5. **Personal precedence, only with permission.** This prevents Superpowers
-   routing before the methodology loads. Preserve content and avoid duplicates:
+   routing before the methodology loads. Replace the old Spanish line with the
+   English line below; add it only if neither exists. This preserves other content
+   and avoids duplicates:
 
    ```sh
-   line='Para trabajo de desarrollo usa la skill agent-workflow; su triaje decide qué skills de Superpowers aplican.'
-   for file in "$HOME/.claude/CLAUDE.md" "$HOME/.codex/AGENTS.md"; do
-     mkdir -p "$(dirname "$file")"
-     grep -Fqx "$line" "$file" 2>/dev/null || printf '\n%s\n' "$line" >> "$file"
-   done
+   python3 - <<'PYTHON'
+   from pathlib import Path
+
+   legacy_line = 'Para trabajo de desarrollo usa la skill agent-workflow; su triaje decide qué skills de Superpowers aplican.'
+   line = 'For development work use the agent-workflow skill; its triage decides which Superpowers skills apply.'
+   for name in (".claude/CLAUDE.md", ".codex/AGENTS.md"):
+       path = Path.home() / name
+       lines = path.read_text().splitlines() if path.exists() else []
+       lines = [entry for entry in lines if entry != legacy_line]
+       if line not in lines:
+           lines.append(line)
+       path.parent.mkdir(parents=True, exist_ok=True)
+       path.write_text("\n".join(lines) + "\n")
+   PYTHON
    ```
 
 6. **Herdr:** open Desktop and run `herdr-app ls`. Reuse the space named after
@@ -96,8 +106,8 @@ in every command below; never use `/tmp` or a worktree for methodology symlinks.
 7. **Verify:** `bash "$HOME/fde-toolkit/scripts/check-setup.sh"` (offline, read-only).
    Fix each ✗; confirm cached Superpowers is enabled in both menus. For a smoke
    test, prepare a disposable project's **own Herdr space using step 6**, then ask:
-   “usa la metodología agent-workflow para corregir estas dos erratas concretas
-   en archivos conocidos, nivel N1”. Confirm N1 and a Codex tab in that space.
+   “use the agent-workflow methodology to fix these two specific typos
+   in known files, level N1”. Confirm N1 and a Codex tab in that space.
    A single-value change may be N0 and stay inline.
 
 8. **Update/remove:** repeat step 2, then steps 3–4, including dry-run and consent.
@@ -105,7 +115,8 @@ in every command below; never use `/tmp` or a worktree for methodology symlinks.
    `env -u HOOK_ME_UP_YES HOOK_ME_UP_NO_TTY=1 bash "$HOME/fde-toolkit/tools/hook-me-up/uninstall.sh"`.
    After explicit yes, run `HOOK_ME_UP_YES=1 bash "$HOME/fde-toolkit/tools/hook-me-up/uninstall.sh"`.
    Preview methodology removal with `bash "$HOME/fde-toolkit/methodology/agent-workflow/install.sh" --uninstall`;
-   after approval repeat with `--yes`. Uninstall restores originals; destinations
+   after approval repeat with `--yes`. Legacy role backups are kept, not restored;
+   the installer reports their paths. Uninstall restores other originals; destinations
    no longer owned are preserved and reported. Missing backups are reported;
    owned links are still removed and unresolved entries stay in the manifest.
-   Keep the checkout until its links are removed. [Details](methodology/agent-workflow/README.md#instalación-local).
+   Keep the checkout until its links are removed. [Details](methodology/agent-workflow/README.md#local-installation).

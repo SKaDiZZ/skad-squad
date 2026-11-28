@@ -1,63 +1,63 @@
-# Roles y contratos
+# Roles and contracts
 
-Despacho y precedencia: [SKILL.md](../SKILL.md#reparto-por-defecto).
+Dispatch and precedence: [SKILL.md](../SKILL.md#default-assignment).
 
-Los modelos son preferencias de despacho, no promesas de coste o calidad.
-Comprueba el catálogo y esquema del runtime; registra por separado modelo
-solicitado y confirmado. Si falta una capacidad requerida, informa bloqueo.
-No cambies configuración global para forzarla.
+Models are dispatch preferences, not promises of cost or quality.
+Check the runtime catalogue and schema; record the requested and confirmed model
+separately. If a required capability is missing, report a blocker.
+Do not change global configuration to force it.
 
-| Rol | Claude nativo | Codex nativo (esfuerzo) | Herdr (CLI, modelo) |
+| Role | Native Claude | Native Codex (effort) | Herdr (CLI, model) |
 |---|---|---|---|
-| planificador | opus, high | gpt-6.1-sol, high | Claude opus, dontAsk |
-| implementador-simple | sonnet, high | gpt-6-luna, high | Codex gpt-6-luna, high |
-| implementador | opus, high | gpt-6.1-sol, high | Codex gpt-6.1-sol, high |
-| implementador-delicado | opus, xhigh | gpt-6.1-sol, xhigh | Codex gpt-6.1-sol, xhigh |
-| revisor | opus, high | gpt-6.1-sol, high | Claude opus, dontAsk |
+| planner | opus, high | gpt-6.1-sol, high | Claude opus, dontAsk |
+| implementer-simple | sonnet, high | gpt-6-luna, high | Codex gpt-6-luna, high |
+| implementer | opus, high | gpt-6.1-sol, high | Codex gpt-6.1-sol, high |
+| implementer-sensitive | opus, xhigh | gpt-6.1-sol, xhigh | Codex gpt-6.1-sol, xhigh |
+| reviewer | opus, high | gpt-6.1-sol, high | Claude opus, dontAsk |
 
-Planificador y revisor usan Opus en todos los despachos con Claude.
-Los nombres públicos usan guiones; los archivos/nombres TOML de Codex usan
-`implementador_simple` e `implementador_delicado` por compatibilidad local.
-Los tres formatos conservan el mismo cuerpo, comprobado por `tests/check-roles.sh`.
+Planner and reviewer use Opus in all Claude dispatches.
+Public names use hyphens; Codex TOML files/names use
+`implementer_simple` and `implementer_sensitive` for local compatibility.
+All three formats keep the same body, checked by `tests/check-roles.sh`.
 
-## Contratos
+## Contracts
 
-- Planificador: solo inspección; comportamiento actual, reproducción, nivel
-  asignado N0–N3 y motivos, criterios, exclusiones, pasos, validación y bloqueos.
-- Implementadores: único escritor en el worktree indicado; SHA, archivos,
-  evidencia por criterio, checks ejecutados/omitidos y riesgos. El delicado
-  incluye invariantes. Cada hallazgo recibido lleva disposición y evidencia.
-- Revisor: contexto nuevo; SHA final revisado, veredicto, hallazgos con prioridad,
-  archivo/línea, consecuencia y reproducción o razonamiento; criterios sin
-  probar y limitaciones. Solo estándares vinculantes del repo.
+- Planner: inspection only; current behaviour, reproduction, assigned level
+  N0–N3 and reasons, criteria, exclusions, steps, validation and blockers.
+- Implementers: sole writer in the specified worktree; SHA, files, evidence per
+  criterion, checks run/omitted and risks. The sensitive role includes invariants.
+  Each finding received includes a disposition and evidence.
+- Reviewer: fresh context; final SHA reviewed, verdict, findings with priority,
+  file/line, consequence and reproduction or reasoning; unproven criteria and
+  limitations. Only binding repo standards.
 
-Ningún rol crea agentes, publica, cambia el tracker ni hace merge. El coordinador
-conserva la sesión del implementador para dos rondas de reparación como máximo;
-planificador y revisores se retiran tras registrar sus informes.
-El triaje ya está hecho: ningún worker invoca skills de proceso que despachen
-agentes o pregunten al usuario; devuelve dudas y bloqueos en el informe final.
+No role creates agents, publishes, changes the tracker or merges. The coordinator
+keeps the implementer's session for at most two repair rounds;
+planner and reviewers are retired after their reports are recorded.
+Triage is already complete: no worker invokes process skills that dispatch
+agents or ask the user questions; return doubts and blockers in the final report.
 
-## Áreas delicadas y permisos
+## Sensitive areas and permissions
 
-Lee AGENTS.md / CLAUDE.md para áreas del dominio. Autenticación, SQL, migraciones,
-seguridad, arquitectura crítica, cambios irreversibles y despliegue requieren
-escalar. Si implementador-simple los descubre, detiene escrituras y devuelve el
-encargo al coordinador; no decide un diseño por su cuenta.
+Read AGENTS.md / CLAUDE.md for domain areas. Authentication, SQL, migrations,
+security, critical architecture, irreversible changes and deployment require
+escalation. If implementer-simple discovers them, it stops writing and returns the
+assignment to the coordinator; it does not decide a design independently.
 
-Claude nativo deshabilita edición en planificador/revisor, pero Bash y MCP siguen
-sujetos al contrato de solo lectura; no constituyen aislamiento técnico.
-Codex nativo no ofrece sandbox por agente en la API descrita aquí; el TOML es
-fuente de instrucciones, no garantía de permisos. En Herdr los implementadores
-usan `--sandbox danger-full-access`: `workspace-write` deja `.git` en solo lectura
-en este flujo y bloquea commits. El contrato limita sus acciones al encargo.
-`--no-daemon` y `-c approval_policy="never"` son obligatorios para Codex dentro
-de hc. Junto a danger-full-access evitan aprobaciones invisibles que bloqueen al
-worker; no amplían el alcance del encargo ni autorizan acciones nuevas.
+Native Claude disables editing for planner/reviewer, but Bash and MCP remain
+subject to the read-only contract; they do not provide technical isolation.
+Native Codex does not offer per-agent sandboxing in the API described here;
+the TOML is an instruction source, not a permission guarantee. In Herdr, implementers
+use `--sandbox danger-full-access`: `workspace-write` makes `.git` read-only in
+this flow and blocks commits. The contract limits their actions to the assignment.
+`--no-daemon` and `-c approval_policy="never"` are mandatory for Codex inside
+hc. Together with danger-full-access, they prevent invisible approvals blocking
+the worker; they do not expand scope or authorise new actions.
 
-En Herdr, planificador y revisor usan `--permission-mode dontAsk`, permiten
-`Bash,Read,Grep,Glob,WebFetch,WebSearch` y deniegan
+In Herdr, planner and reviewer use `--permission-mode dontAsk`, allow
+`Bash,Read,Grep,Glob,WebFetch,WebSearch` and deny
 `Edit,Write,NotebookEdit,Agent,Skill,AskUserQuestion,ExitPlanMode,Workflow,Artifact,SendMessage`.
-Ambos commands terminan en ` --` para separar el prompt de las listas variádicas.
-No usan modo plan. Bash sigue sin acotar: su solo lectura es contrato de rol,
-no aislamiento técnico.
-Los agentes nativos de Claude conservan su frontmatter y sus límites propios.
+Both commands end in ` --` to separate the prompt from variadic lists.
+They do not use plan mode. Bash remains unrestricted: read-only is a role contract,
+not technical isolation.
+Native Claude agents retain their frontmatter and their own limits.

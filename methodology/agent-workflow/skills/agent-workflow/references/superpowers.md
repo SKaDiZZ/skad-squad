@@ -1,44 +1,44 @@
-# Selección de Superpowers
+# Superpowers selection
 
-El triaje de SKILL.md precede a las descriptions de Superpowers. Las skills del
-repo sustituyen prácticas equivalentes cuando son su estándar adoptado.
-La tabla corresponde al despacho canónico Herdr. El coordinador conserva el
-control de las fases; los workers ejecutan solo el rol asignado.
+Triage in SKILL.md takes precedence over Superpowers descriptions. Repo skills
+replace equivalent practices when they are the adopted standard.
+The table applies to canonical Herdr dispatch. The coordinator retains control
+of phases; workers perform only the assigned role.
 
 | Skill | N0 | N1 | N2 | N3 |
 |---|---|---|---|---|
-| verification-before-completion | Sí | Sí | Sí | Sí |
-| brainstorming | No | No | No | Solo diseño abierto |
-| writing-plans | No | No | No | Solo más de una tarea |
-| test-driven-development | No requerido | No requerido | Features/bugs | Features/bugs |
-| systematic-debugging | No requerido | No requerido | Bugs/fallos | Bugs/fallos |
-| subagent-driven-development | No | No | No | No: prácticas extraídas |
-| requesting-code-review | No | No | No: rol revisor | No: rol revisor |
-| executing-plans | Nunca | Nunca | Nunca | Nunca |
-| finishing-a-development-branch | No autoriza merge, publicación ni cierre | Igual | Igual | Igual |
+| verification-before-completion | Yes | Yes | Yes | Yes |
+| brainstorming | No | No | No | Only open design |
+| writing-plans | No | No | No | Only more than one task |
+| test-driven-development | Not required | Not required | Features/bugs | Features/bugs |
+| systematic-debugging | Not required | Not required | Bugs/failures | Bugs/failures |
+| subagent-driven-development | No | No | No | No: extracted practices |
+| requesting-code-review | No | No | No: reviewer role | No: reviewer role |
+| executing-plans | Never | Never | Never | Never |
+| finishing-a-development-branch | Does not authorise merge, publication or closure | Same | Same | Same |
 
-Con Herdr NO se invocan subagent-driven-development ni requesting-code-review:
-sus despachos nativos duplicarían los roles. El revisor es siempre el rol
-`revisor` de esta metodología.
+With Herdr, DO NOT invoke subagent-driven-development or requesting-code-review:
+their native dispatches would duplicate roles. The reviewer is always this
+methodology's `reviewer` role.
 
-## Prácticas extraídas
+## Extracted practices
 
-- Diagnóstico: reproduce el síntoma, recoge evidencia, formula una hipótesis y
-  prueba la causa antes de corregir. Un fallo inesperado durante validación
-  requiere diagnóstico; no encadenes parches especulativos.
-- TDD: para features/bugs desde N2, observa una prueba de comportamiento fallar
-  por el motivo esperado, implementa lo mínimo y vuelve a probar. Tipos y build
-  no prueban el efecto. No añadas tests que solo repitan la implementación.
-- Brainstorming: en N3 con diseño abierto explora restricciones y alternativas,
-  concreta criterios y presenta diseño revisable. No reabras diseño ya aprobado.
-- Writing-plans: en N3 con varias tareas ordena dependencias, alcance y validación
-  por criterio en un artifact. Un brief N1/N2 lo redacta el coordinador.
-- Ejecución (extraída de subagent-driven-development): entrega un brief
-  autosuficiente con alcance, criterios, interfaces, worktree y validación al
-  único implementador; conserva su sesión y revisa su evidencia antes de avanzar.
-  Las tareas ordenan el trabajo, no crean implementadores adicionales.
-- Revisión (extraída de requesting-code-review): entrega base, SHA final,
-  criterios, diff estable y evidencia al rol revisor de esta metodología,
-  con contexto limpio. El informe explica consecuencia y evidencia.
-- Verificación: ejecuta los checks relevantes y lee resultados antes de afirmar
-  éxito. Informa todo check omitido con motivo y efecto sobre la confianza.
+- Diagnosis: reproduce the symptom, gather evidence, form a hypothesis and test
+  the cause before fixing it. An unexpected failure during validation requires
+  diagnosis; do not chain speculative patches.
+- TDD: for features/bugs from N2, observe a behaviour test fail for the expected
+  reason, implement the minimum and retest. Types and builds do not prove the
+  effect. Do not add tests that merely repeat the implementation.
+- Brainstorming: at N3 with open design, explore constraints and alternatives,
+  define criteria and present a reviewable design. Do not reopen an approved design.
+- Writing-plans: at N3 with several tasks, order dependencies, scope and validation
+  per criterion in an artifact. The coordinator writes an N1/N2 brief.
+- Execution (extracted from subagent-driven-development): give the sole implementer
+  a self-contained brief with scope, criteria, interfaces, worktree and validation;
+  keep their session and review their evidence before advancing.
+  Tasks order the work, rather than creating additional implementers.
+- Review (extracted from requesting-code-review): give this methodology's reviewer
+  the base, final SHA, criteria, stable diff and evidence with clean context.
+  The report explains consequences and evidence.
+- Verification: run the relevant checks and read results before claiming success.
+  Report every omitted check with its reason and effect on confidence.

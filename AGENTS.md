@@ -1,17 +1,16 @@
 # FDE Toolkit
 
-Repositorio de herramientas y metodología de desarrollo reutilizables.
-Para añadir o cambiar módulos, lee [PLAYBOOK.md](PLAYBOOK.md).
+Repository of reusable development tools and methodology.
+To add or change modules, read [PLAYBOOK.md](PLAYBOOK.md).
 
-Si el encargo es instalar o configurar las herramientas, sigue [INSTALL.md](INSTALL.md).
+If the assignment is to install or configure the tools, follow [INSTALL.md](INSTALL.md).
 
-- `tools/hook-me-up/`: notificaciones nativas para responder a Claude Code.
-- `methodology/agent-workflow/`: skill común, roles e instalación para Claude Code,
-  Codex y Herdr Core.
-- `.claude-plugin/marketplace.json`: catálogo de plugins del toolkit.
+- `tools/hook-me-up/`: native notifications for responding to Claude Code.
+- `methodology/agent-workflow/`: shared skill, roles and installation for Claude Code,
+  Codex and Herdr Core.
+- `.claude-plugin/marketplace.json`: toolkit plugin catalogue.
 
-Para trabajar con la metodología, lee primero
-`methodology/agent-workflow/skills/agent-workflow/SKILL.md` y las referencias
-pertinentes. Las reglas de negocio, arquitectura y validación de cada proyecto
-pertenecen a sus propias instrucciones. Los perfiles y el estado privado quedan
-fuera de este repositorio.
+To work with the methodology, first read
+`methodology/agent-workflow/skills/agent-workflow/SKILL.md` and the relevant
+references. Each project's business rules, architecture and validation belong
+to its own instructions. Profiles and private state stay outside this repository.

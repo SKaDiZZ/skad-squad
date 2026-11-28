@@ -1,4 +1,4 @@
 interface:
-  display_name: "Trabajo con agentes"
-  short_description: "Metodología multiagente para desarrollo"
-  default_prompt: "Usa $agent-workflow para planificar o trabajar el encargo en este proyecto."
+  display_name: "Work with agents"
+  short_description: "Multi-agent methodology for development"
+  default_prompt: "Use $agent-workflow to plan or work on the assignment in this project."
