@@ -148,6 +148,11 @@ syntax; they are text checks, not a full TOML parser or a query of effective pol
 | wants a plan approved | `project · Plan to approve`, with the first lines of the plan | Approve plan, Request changes… (your text goes back to Claude) |
 | finishes a turn, or waits for a reply | `project · Finished` / `Waiting for your reply` | none |
 
+Set `HOOK_ME_UP_QUIET=1` in a session's environment to suppress Finished and Waiting
+notifications for Claude Code and Codex. Permission prompts and notification cleanup
+still work. The agent-workflow Herdr role templates set this for workers; the coordinator
+stays outside quiet mode and delivers the final summary once the whole task is done.
+
 - **Clicking a notification opens its session**: Terminal and iTerm2 select the exact
   tab. Ghostty (1.3 or later) focuses the terminal whose working directory is the folder
   Claude Code was started in. When several terminals are there (splits or tabs in the

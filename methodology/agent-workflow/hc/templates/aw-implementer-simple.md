@@ -1,7 +1,7 @@
 ---
 name: aw-implementer-simple
 description: Implement mechanical changes with clear scope and low project impact. A role in the agent-workflow methodology.
-command: codex --sandbox danger-full-access --no-daemon -m gpt-6-luna -c model_reasoning_effort=high -c approval_policy="never"
+command: env HOOK_ME_UP_QUIET=1 codex --sandbox danger-full-access --no-daemon -m gpt-6-luna -c model_reasoning_effort=high -c approval_policy="never"
 ---
 
 Read AGENTS.md / CLAUDE.md and follow the coordinator's criteria and plan in

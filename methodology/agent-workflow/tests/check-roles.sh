@@ -31,13 +31,16 @@ for role in roles:
         toml = (root / f"codex/agents/{role.replace('-', '_')}.toml").read_text()
         body = re.search(r'developer_instructions = """\n(.*?)\n"""', toml, re.S)
         check(body is not None and native == hc == body[1].strip(), f"{role}: body parity across three runtimes")
+        command = hc_path.read_text().split("command: ", 1)[1].splitlines()[0]
+        tab_argv = command.split(" ")
+        check(tab_argv[:2] == ["env", "HOOK_ME_UP_QUIET=1"], f"{role}: quiet Herdr worker")
+        check(all(tab_argv) and len(tab_argv) == len(shlex.split(command)),
+              f"{role}: single-space argv split without quoted arguments")
         if role.startswith("implementer"):
-            command = hc_path.read_text().split("command: ", 1)[1].splitlines()[0]
             check("--sandbox danger-full-access" in command and "--no-daemon" in command
                   and '-c approval_policy="never"' in command,
                   f"{role}: git permissions, no daemon or invisible approvals")
         if role in ("planner", "reviewer"):
-            command = hc_path.read_text().split("command: ", 1)[1].splitlines()[0]
             argv = shlex.split(command)
             check(command.endswith(" --"), f"{role}: final separator protects the tab.new prompt")
             flags = {flag: argv[argv.index(flag) + 1] for flag in

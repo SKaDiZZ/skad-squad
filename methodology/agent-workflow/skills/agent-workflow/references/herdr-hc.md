@@ -28,6 +28,9 @@ Models, flags and permissions: [roles.md](roles.md); optional private overrides 
 
 ## Launching
 
+All five role templates start with `env HOOK_ME_UP_QUIET=1`: worker Finished and Waiting
+notifications are suppressed; permission prompts still notify. Keep the coordinator outside quiet mode.
+
 1. By default, if the coordinator has `HC_TERMINAL_ID` and the user does not ask
    to see the role in a tab, launch it as a hidden sub-agent:
 
@@ -70,7 +73,8 @@ Models, flags and permissions: [roles.md](roles.md); optional private overrides 
    task=$(awk '/^---$/{if (++n == 2) {body=1; next}} body' "$template"; printf '\n%s\n' "$brief")
    ```
 
-   `split(" ")` requires single separators and arguments without spaces. Do not use eval.
+   `split(" ")` requires single separators and arguments without spaces; the `env HOOK_ME_UP_QUIET=1`
+   prefix follows the same rule. Do not quote whole arguments or use eval.
    `tab.new --task` adds the task as the last argv argument. Claude commands already
    end in ` --`: `split(" ")` preserves that separator and the task follows as the
    prompt, outside variadic tool flags. Do not remove the final `--` or place the
@@ -94,6 +98,11 @@ Models, flags and permissions: [roles.md](roles.md); optional private overrides 
    arrive. These tabs are not children of the coordinator.
 
 ## Follow-up, verification and cleanup
+
+The coordinator waits for roles inside its turn. Ask the user only with AskUserQuestion
+(plan approval: "Approve" / "Request changes"), never a plain-text question at turn end.
+End the turn only for that question or the final summary delivering the whole task.
+Roles send doubts and blockers to the coordinator, never to the user.
 
 1. Send feedback with `hc send "$t" "$text"` or `hc send --wait "$t" "$text"`.
    Wait with `hc wait "$t"` or `hc wait --children any` for sub-agents,

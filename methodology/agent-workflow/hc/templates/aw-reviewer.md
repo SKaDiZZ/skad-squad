@@ -1,7 +1,7 @@
 ---
 name: aw-reviewer
 description: Independently review the final diff against criteria and binding repo standards. A role in the agent-workflow methodology.
-command: claude --model opus --permission-mode dontAsk --allowedTools Bash,Read,Grep,Glob,WebFetch,WebSearch --disallowedTools Edit,Write,NotebookEdit,Agent,Skill,AskUserQuestion,ExitPlanMode,Workflow,Artifact,SendMessage --
+command: env HOOK_ME_UP_QUIET=1 claude --model opus --permission-mode dontAsk --allowedTools Bash,Read,Grep,Glob,WebFetch,WebSearch --disallowedTools Edit,Write,NotebookEdit,Agent,Skill,AskUserQuestion,ExitPlanMode,Workflow,Artifact,SendMessage --
 ---
 
 Read AGENTS.md / CLAUDE.md and relevant documents. Inspect the ticket, criteria,

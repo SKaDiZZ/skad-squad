@@ -49,6 +49,27 @@ with tempfile.TemporaryDirectory(prefix="aw-test-") as temporary:
     assert snapshot() == before and state.read_text() == manifest
     run("--yes")
     assert len(json.loads(state.read_text())["entries"]) == 17
+    # Launch installed templates with the tab fallback's literal single-space argv split.
+    launcher_bin = Path(temporary) / "launcher-bin"
+    launcher_bin.mkdir()
+    for cli in ("claude", "codex"):
+        stub = launcher_bin / cli
+        stub.write_text(f"#!{sys.executable}\n" +
+                        "import json, os, sys\nprint(json.dumps([os.environ.get('HOOK_ME_UP_QUIET'), sys.argv[1:]]))\n")
+        stub.chmod(0o755)
+    launch_env = dict(env, PATH=str(launcher_bin) + os.pathsep + os.defpath)
+    launch_env.pop("HOOK_ME_UP_QUIET", None)
+    templates = sorted((home / ".config/herdr-core/templates").glob("aw-*.md"))
+    assert len(templates) == 5
+    for template in templates:
+        command = template.read_text().split("command: ", 1)[1].splitlines()[0]
+        argv = command.split(" ")
+        brief = "Synthetic assignment with spaces"
+        result = subprocess.run([*argv, brief], env=launch_env, text=True, capture_output=True)
+        assert result.returncode == 0, (template.name, result.stdout, result.stderr)
+        quiet, received_args = json.loads(result.stdout)
+        assert quiet == "1", (template.name, quiet)
+        assert received_args == [*argv[3:], brief], (template.name, received_args)
     before, manifest = snapshot(), state.read_text()
     run("--uninstall")
     assert snapshot() == before and state.read_text() == manifest
@@ -310,5 +331,6 @@ Path.rename, Path.symlink_to = fail_rename, fail_symlink
     state.write_text('{"version": 1, "entries": {"invalid": {"target": 123}}}')
     assert "manifest" in run("--yes", ok=False)
 print(f"test-install: {count} invocations verified in fake HOME")
+print("test-install: all five installed Herdr templates launch quiet with tab fallback argv")
 print("test-setup: 4 precedence cases verified with the real checker and repeated documented migration")
 PY

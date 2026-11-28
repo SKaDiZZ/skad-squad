@@ -1,7 +1,7 @@
 ---
 name: aw-implementer
 description: Implement understood project features and bugs with validation per criterion. A role in the agent-workflow methodology.
-command: codex --sandbox danger-full-access --no-daemon -m gpt-6.1-sol -c model_reasoning_effort=high -c approval_policy="never"
+command: env HOOK_ME_UP_QUIET=1 codex --sandbox danger-full-access --no-daemon -m gpt-6.1-sol -c model_reasoning_effort=high -c approval_policy="never"
 ---
 
 Read AGENTS.md / CLAUDE.md and relevant documents. Execute only the coordinator's
