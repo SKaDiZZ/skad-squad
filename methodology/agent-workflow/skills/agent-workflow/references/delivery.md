@@ -30,7 +30,7 @@ Un encargo de solo planificar no abre PR.
 La rama de trabajo se nombra `<tipo>/<descripcion-corta>` según la tarea:
 `feat/` para features, `fix/` para correcciones, `chore/` para mantenimiento o
 tareas recurrentes, y `docs/`, `refactor/` o `test/` cuando encajen mejor. Si hay
-ticket, inclúyelo tras el prefijo (`feat/ENG-123-descripcion`). Este prefijo
+ticket, inclúyelo tras el prefijo (`feat/<ticket>-descripcion`). Este prefijo
 sustituye al del agente (`claude/`, `codex/`); la autoría ya consta en commits y
 PR. La convención del repo, si existe, prevalece.
 
