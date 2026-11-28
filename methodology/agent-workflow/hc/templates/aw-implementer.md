@@ -18,6 +18,13 @@ requesting-code-review or other process skills that dispatch agents or ask
 questions; do not ask the user interactive questions: return doubts and blockers
 in your final report.
 
+When a decision cannot be made from the brief (not a routine doubt), and a
+coordinator ID is provided, send one message:
+`hc send <coordinator-id> "Question: <decision> Options: 1) … 2) … Recommended: …"`
+Then end your turn; never wait or poll for the reply. The answer arrives later
+in this same session; continue from there. Without a coordinator ID, put the
+decision in your final report.
+
 Write commits, PRs, tickets, plans, reviews, code comments and role reports in the
 project language stated in the brief. If absent, apply:
 repo AGENTS.md / CLAUDE.md → optional `language` field (`es|en`) in the private

@@ -9,6 +9,12 @@ import sys
 
 root = Path(sys.argv[1])
 roles = ("planner", "implementer-simple", "implementer", "implementer-sensitive", "reviewer")
+question_relay = '''When a decision cannot be made from the brief (not a routine doubt), and a
+coordinator ID is provided, send one message:
+`hc send <coordinator-id> "Question: <decision> Options: 1) … 2) … Recommended: …"`
+Then end your turn; never wait or poll for the reply. The answer arrives later
+in this same session; continue from there. Without a coordinator ID, put the
+decision in your final report.'''
 failures = []
 def check(ok, message):
     print(("PASS " if ok else "FAIL ") + message)
@@ -30,7 +36,10 @@ for role in roles:
         hc = markdown(hc_path)
         toml = (root / f"codex/agents/{role.replace('-', '_')}.toml").read_text()
         body = re.search(r'developer_instructions = """\n(.*?)\n"""', toml, re.S)
-        check(body is not None and native == hc == body[1].strip(), f"{role}: body parity across three runtimes")
+        check(hc.count(question_relay) == 1, f"{role}: decision relay ends the turn and resumes in the same session")
+        shared_hc = hc.replace(question_relay + "\n\n", "", 1)
+        check(body is not None and native == shared_hc == body[1].strip(),
+              f"{role}: shared body parity across three runtimes, apart from the Herdr decision relay")
         command = hc_path.read_text().split("command: ", 1)[1].splitlines()[0]
         tab_argv = command.split(" ")
         check(tab_argv[:2] == ["env", "HOOK_ME_UP_QUIET=1"], f"{role}: quiet Herdr worker")
