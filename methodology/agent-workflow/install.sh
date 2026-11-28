@@ -96,11 +96,11 @@ for destination, entry in entries.items():
     if args.uninstall or legacy:
         path = Path(destination)
         backup = Path(entry["backup"]) if entry.get("backup") else None
-        intact = not legacy and entry.get("pending") and backup and not exists(backup) and exists(path) and not owned(path, entry)
+        intact = entry.get("pending") and backup and not exists(backup) and exists(path) and not owned(path, entry)
         if exists(path) and not owned(path, entry) and not intact:
             print(f"WARNING: foreign destination, preserved with its record: {path}")
             continue
-        if legacy:
+        if legacy and not intact:
             print(f"REMOVE {path}; do not restore legacy backups")
             if backup:
                 print(f"KEEP legacy backup at {backup}" if exists(backup) else f"WARNING: missing legacy backup: {backup}")
@@ -133,10 +133,12 @@ try:
         previous = entries.get(str(path))
         backup = Path(entry["backup"]) if entry.get("backup") else None
         legacy = legacy_paths.get(str(path)) == entry["runtime"]
+        if source is None and entry.get("pending") and backup and not exists(backup) and exists(path) and not owned(path, entry):
+            del entries[str(path)]  # Original intact after a failed move or a restoration.
+            save()
+            continue
         if source is None and not legacy and backup and not exists(backup):
-            if entry.get("pending") and exists(path) and not owned(path, entry):
-                del entries[str(path)]  # Original intact after a failed move or a restoration.
-            elif owned(path, entry):
+            if owned(path, entry):
                 path.unlink()  # Missing backup: remove only the owned link; keep the record.
             save()
             continue

@@ -84,8 +84,13 @@ language of deliverables (commits, PRs, tickets, plans, reviews, code comments
 and role reports). Precedence: repo AGENTS.md / CLAUDE.md → profile `language`
 → predominant language of existing commits and docs → Spanish. The coordinator
 states it in the brief; roles apply this rule if absent. The methodology's
-language does not override this decision. Existing profiles and HERDR.md need
-no changes.
+language does not override this decision. Existing `language` fields need no changes.
+Update private HERDR.md, profiles and runners (`WORKFLOW*.md`) that name old roles
+or `aw-*` templates: `planificador` → `planner`, `implementador-simple` →
+`implementer-simple`, `implementador` → `implementer`, `implementador-delicado` →
+`implementer-sensitive`, `revisor` → `reviewer`. Apply these renames to template
+names too. For TOML names/files, use `implementador_simple` → `implementer_simple`
+and `implementador_delicado` → `implementer_sensitive`.
 
 ## Validation
 

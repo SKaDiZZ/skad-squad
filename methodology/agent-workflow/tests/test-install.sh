@@ -216,6 +216,30 @@ Path.rename, Path.symlink_to = fail_rename, fail_symlink
     assert "missing legacy backup" in output and str(missing_backup) in output
     assert all(not os.path.lexists(p) for _, p in legacy_paths)
     assert json.loads(state.read_text())["entries"] == {}
+    # A crash before moving a legacy original must leave the file and drop only its pending record.
+    for uninstall in (False, True):
+        seed_legacy()
+        intact = legacy_paths[0][1]
+        intact.unlink()
+        intact.write_text("unmoved original")
+        legacy_backups[intact].unlink()
+        records = json.loads(state.read_text())
+        records["entries"][str(intact)]["pending"] = True
+        state.write_text(json.dumps(records))
+        before, manifest = snapshot(), state.read_text()
+        args = ["--uninstall"] if uninstall else []
+        output = run(*args)
+        assert f"RECOVER {intact}" in output, output
+        assert snapshot() == before and state.read_text() == manifest
+        run("--yes", *args)
+        assert intact.read_text() == "unmoved original" and not intact.is_symlink()
+        assert str(intact) not in json.loads(state.read_text())["entries"]
+        assert not legacy_backups[intact].exists()
+        if not uninstall:
+            run("--yes", "--uninstall")
+            assert intact.read_text() == "unmoved original"
+        assert json.loads(state.read_text())["entries"] == {}
+        intact.unlink()  # Reset only the test fixture for the next case.
     # Migration preserves foreign files/links, untracked links and saved originals.
     seed_legacy()
     tracked_file, tracked_link, untracked = [p for _, p in legacy_paths[:3]]
@@ -224,6 +248,7 @@ Path.rename, Path.symlink_to = fail_rename, fail_symlink
     tracked_link.unlink()
     tracked_link.symlink_to(foreign)
     records = json.loads(state.read_text())
+    records["entries"][str(tracked_file)]["pending"] = True  # An existing backup prevents intact-original recovery.
     del records["entries"][str(untracked)]
     removed = legacy_paths[3][1]
     original_backup = legacy_backups[removed]

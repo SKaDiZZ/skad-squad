@@ -66,7 +66,13 @@ in every command below; never use `/tmp` or a worktree for methodology symlinks.
    language of existing commits and docs → Spanish. The coordinator states it in
    the brief; roles apply the rule if absent. This covers commits, PRs, tickets,
    plans, reviews, code comments and role reports, independently of the methodology's
-   language. Existing profiles and private HERDR.md need no changes.
+   language. Existing `language` fields need no changes. Update private HERDR.md,
+   profiles and runners (`WORKFLOW*.md`) that name old roles or `aw-*` templates:
+   `planificador` → `planner`, `implementador-simple` → `implementer-simple`,
+   `implementador` → `implementer`, `implementador-delicado` → `implementer-sensitive`,
+   `revisor` → `reviewer`. Apply these renames to template names too. For TOML
+   names/files, use `implementador_simple` → `implementer_simple` and
+   `implementador_delicado` → `implementer_sensitive`.
    [Installation details](methodology/agent-workflow/README.md#local-installation).
 
 5. **Personal precedence, only with permission.** This prevents Superpowers
