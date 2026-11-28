@@ -99,10 +99,7 @@ notifications are suppressed; permission prompts still notify. Keep the coordina
 
 ## Follow-up, verification and cleanup
 
-The coordinator waits for roles inside its turn. Ask the user only with AskUserQuestion
-(plan approval: "Approve" / "Request changes"), never a plain-text question at turn end.
-End the turn only for that question or the final summary delivering the whole task.
-Roles send doubts and blockers to the coordinator, never to the user.
+Follow [SKILL.md](../SKILL.md#default-assignment) for coordinator questions, waiting and final delivery.
 
 1. Send feedback with `hc send "$t" "$text"` or `hc send --wait "$t" "$text"`.
    Wait with `hc wait "$t"` or `hc wait --children any` for sub-agents,

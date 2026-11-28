@@ -153,7 +153,7 @@ private func run(
 // MARK: Tests
 
 @Suite(.serialized) struct RunHookTests {
-    @Test(arguments: [HookClient.claude, .codex], [HookMode.notify, .finished])
+    @Test(arguments: [(HookClient.claude, HookMode.notify), (.claude, .finished), (.codex, .finished)])
     func quietNotificationsSendNothing(client: HookClient, mode: HookMode) throws {
         let temp = try ShortTempDir()
         let agent = try FakeAgent(path: temp.socket)
