@@ -100,8 +100,8 @@ check(all(fragment in coordinator_relay for fragment in
           ("brief/repo rules", "runtime's structured prompt", "role's options")),
       "coordinator answers locally or relays the role's options through a structured prompt")
 check('Run `hc wait "$t"` until the role\'s Question turn ends before sending the answer '
-      'with `hc send "$t" "$answer"` to the same terminal; then run `hc wait "$t"` again.' in coordinator_relay,
-      "coordinator waits for the Question turn, sends the answer to the same terminal, then waits again")
+      'with `hc send --wait "$t" "$answer"` to the same terminal.' in coordinator_relay,
+      "coordinator waits for the Question turn, then sends and waits for the answer turn on the same terminal")
 check('A role idle after a Question is not delivery: do not record it as delivered or run '
       '`hc kill` / `hc rm` on it.' in coordinator_relay,
       "idle Question roles are not delivered or cleaned up")
