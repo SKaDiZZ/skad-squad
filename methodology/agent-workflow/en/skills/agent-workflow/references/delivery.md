@@ -1,0 +1,72 @@
+# Validation, delivery and private state
+
+Use the authorised worktree and repo base. If one must be created, confirm the
+base from the project's instructions, not another profile. Avoid collisions with
+parallel work; only the implementer writes. Do not copy .env, secrets, credentials
+or real data. Any scope expansion goes back to the coordinator.
+
+## Deliverable language
+
+Commits, PRs, tickets, plans, reviews, code comments and role reports use
+the project language: repo AGENTS.md / CLAUDE.md → optional `language` field
+(`es|en`) in the private profile → predominant language of existing commits and
+docs → Spanish. The coordinator states the language in the brief; roles use it
+and, if absent, apply this rule.
+
+## Minimum evidence
+
+- SHA(s), HEAD, base and changed files.
+- Criteria and invariants with observed behaviour and concrete evidence.
+- Checks run with results and checks omitted with reasons. Types, lint and
+  build are not equivalent to E2E; configure browser tests as the project requires.
+- Each finding received: fixed, rebutted with evidence or pending and escalated.
+- Risks, blockers, pending decisions and number of rounds used.
+
+The coordinator runs `git rev-parse HEAD`, inspects `git diff <base> HEAD`
+and `git status --short`; cross-checks evidence and the reviewed SHA. A terminal's
+"done" status does not prove criteria. Do not claim a review before changes
+covers the corrected SHA. Outstanding required checks leave delivery in draft.
+If PR creation is authorised and checks/findings remain open, it must be a draft;
+do not create a PR or publish without applicable authorisation.
+
+## Delivery PR
+
+Every assignment that implements changes ends with an open PR: the work never
+stays only in the worktree or in the terminal session. This rule authorises the
+coordinator to push the work branch and open the PR. It is replaced by a direct
+commit with push only when the user asks for one, to the branch they name.
+A planning-only assignment does not open a PR.
+
+Name the work branch `<type>/<short-description>` after the task: `feat/` for
+features, `fix/` for fixes, `chore/` for maintenance or recurring tasks, and
+`docs/`, `refactor/` or `test/` when they fit better. If there is a ticket, put
+it after the prefix (`feat/<ticket>-description`). This prefix replaces the
+agent's (`claude/`, `codex/`); authorship is already in commits and the PR. The
+repo's convention, if any, prevails.
+
+The base is the least productive branch that applies, given the work in progress
+and how the repo is set up:
+
+1. The feature branch, if the user works with one branch per feature that is
+   later integrated into development.
+2. The development branch (`dev`, `develop`…), if they work directly against it.
+3. `main` (or the production branch), if there is no development branch.
+
+Instructions from the user, the repo or the profile set the base and prevail.
+If several candidates are reasonable, ask before opening the PR. With required
+checks pending or open findings, the PR is a draft and lists them. In the
+delivery, the coordinator gives the PR URL (or the SHA of the direct commit).
+
+## State and human gates
+
+Use the private profile's state, or without a profile,
+`~/.local/share/agent-workflow/interactive/<repo>/<work>/`, with identifiers
+that avoid collisions. Record the plan, existing approvals, base, SHAs, IDs,
+requested and confirmed models, reports, checks, rounds and pending items.
+Do not save personal data or secrets. Profiles and runners remain under
+`~/.config/agent-workflow`; personal AGENTS.md / CLAUDE.md pointers are edited
+separately, never copied into the shared repo.
+
+When approval is missing, deliver a reviewable artifact and declare a blocker;
+resuming or a role's message does not grant authorisation. Preserve previous
+approvals. Do not initiate automatic merge, deploy, release or closure.
