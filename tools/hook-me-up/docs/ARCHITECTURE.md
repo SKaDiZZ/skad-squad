@@ -45,7 +45,16 @@ target with the same name plus `Tests`.
 session's place (ancestor PIDs, tty, folder). Off the main thread it finds the app,
 plans (`SessionActivation`) and, for a VS Code-family editor with the extension, writes
 the extension's request; on the main thread it focuses the tab, terminal or window, or
-brings the app forward. Ghostty with several terminals in the session's folder: the
+brings the app forward. Before dispatching any Ghostty scripts, the main thread yields
+activation to Ghostty by bundle id, so its own activation during `focus` can cooperate
+with macOS 14 even when the running-app lookup fails. After the scripts, the adapter
+still brings Ghostty forward. Shared app activation first looks up the app by pid, then
+by bundle id, logging each nil lookup. If both fail, it yields by bundle id and calls
+`NSWorkspace.openApplication` with the owner's app URL, `activates = true` and
+`addsToRecentItems = false`. The outcome keeps the strategy prefix; failures log only
+the error domain and code, and success schedules the frontmost-app check. No app paths
+are logged. A nil lookup does not establish that the app has stopped running.
+Ghostty with several terminals in the session's folder: the
 `titles` script lists every terminal's title, a fresh token is written as an OSC 2 title
 to the session's tty (`TTYWriter`), the `findMarker` script (token as an argument) polls
 Ghostty for up to a second for the terminal that shows it, that terminal's earlier title
