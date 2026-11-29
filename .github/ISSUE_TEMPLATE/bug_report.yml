@@ -52,7 +52,6 @@ body:
       label: How Hook Me Up was installed
       options:
         - curl installer (install.sh)
-        - Claude Code plugin (/hook-me-up:install)
         - From source (make install)
     validations:
       required: true

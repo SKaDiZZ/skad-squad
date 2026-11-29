@@ -4,9 +4,7 @@ on:
   push:
     paths:
       - 'methodology/**'
-      - '.claude-plugin/**'
       - '.github/workflows/methodology.yml'
-      - 'scripts/check-marketplace.sh'
       - 'AGENTS.md'
       - 'CLAUDE.md'
       - 'INSTALL.md'
@@ -14,9 +12,7 @@ on:
   pull_request:
     paths:
       - 'methodology/**'
-      - '.claude-plugin/**'
       - '.github/workflows/methodology.yml'
-      - 'scripts/check-marketplace.sh'
       - 'AGENTS.md'
       - 'CLAUDE.md'
       - 'INSTALL.md'
@@ -34,5 +30,3 @@ jobs:
         run: bash methodology/agent-workflow/tests/check-roles.sh
       - name: Installer in a fake HOME
         run: bash methodology/agent-workflow/tests/test-install.sh
-      - name: Marketplace
-        run: bash scripts/check-marketplace.sh
