@@ -94,8 +94,8 @@ Destinations no longer owned by the installer are preserved and reported. If a b
 is missing, it warns and removes the owned link; unresolved records are kept.
 It never follows or deletes foreign links; on failure, it preserves originals and backups.
 
-Keep the checkout path: deleting a worktree breaks the links. Do not run two
-installations at once.
+Keep the checkout path: deleting a worktree breaks the links. The installer
+warns about worktree sources. Do not run two installations at once.
 
 ## Private state and dispatch
 
