@@ -4,6 +4,45 @@ Multi-agent methodology in English for Claude Code, Codex and Herdr Core.
 The shared source is [SKILL.md](skills/agent-workflow/SKILL.md); the five roles
 keep the same body in all three formats.
 
+## How it works
+
+Your session is the coordinator: it triages the request, then dispatches only the
+roles that level needs, one at a time, waiting for each result. Models shown are the
+Herdr defaults; native dispatch uses the ones in [roles.md](skills/agent-workflow/references/roles.md).
+
+```mermaid
+flowchart TD
+    U(["You: request or ticket"]) --> C["<b>Coordinator</b> · your session<br/>reads the brief and repo rules, triages"]
+
+    C -->|"N3 · sensitive, open design<br/>or several tasks"| P["<b>planner</b><br/>Claude Opus · read-only"]
+    P --> A{"You approve<br/>the plan"}
+    A --> I
+    C -->|"N1 · N2"| I["<b>Implementer</b> · Codex<br/>simple: gpt-6-luna, high<br/>standard: gpt-6.1-sol, high<br/>sensitive: gpt-6.1-sol, xhigh"]
+
+    I -->|"N2 · N3"| R["<b>reviewer</b><br/>Claude Opus · fresh context, read-only"]
+    R -.->|"findings · same implementer,<br/>max 2 repair rounds"| I
+    R -.->|"still open after 2 rounds"| E(["Escalated to you"])
+
+    C -->|"N0 · one line or value,<br/>edited inline"| V
+    I -->|"N1 · no reviewer"| V
+    R -->|"approved"| V["<b>Coordinator</b> verifies<br/>SHA, diff and evidence"]
+    V --> PR(["Open PR · you merge"])
+
+    classDef you fill:#fef3c7,stroke:#b45309,color:#1f2937
+    classDef coord fill:#e0e7ff,stroke:#4338ca,color:#1f2937
+    classDef claude fill:#fde2d4,stroke:#c2410c,color:#1f2937
+    classDef codex fill:#d1fae5,stroke:#047857,color:#1f2937
+    class U,A,E,PR you
+    class C,V coord
+    class P,R claude
+    class I codex
+```
+
+Amber: you · indigo: coordinator · orange: Claude roles · green: Codex roles.
+Triage picks the implementer: simple for N1, standard for N2–N3, sensitive for N3
+work in sensitive areas (auth, data, migrations, security, deployment).
+Only one implementer writes; roles never publish, merge or change the tracker.
+
 | Level | Flow |
 |---|---|
 | N0 | Coordinator inline |
