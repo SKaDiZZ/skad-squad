@@ -179,9 +179,9 @@ old to answer.
   paths as `notification-claude.png` and `notification-codex.png` in Contents/Resources
   before signing. The project logo, GitHub's social preview and
   the Product Hunt thumbnail in `docs/images/` are drawn by `scripts/make-logo.swift`
-  (`make logo`); the demo video (`.build/demo/hook-me-up-demo.mp4`) and the README's
-  GIF by `scripts/make-demo.sh`, from screen recordings that are never committed (the
-  shot list is a table at the top of the script).
+  (`make logo`). The install and usage guide videos and the README's GIF are rendered
+  by the toolkit's `scripts/guide-video/render.py` from `docs/guides/*.json`, using
+  screen recordings that are never committed (`make guides` from the repository root).
 - Only Hook Me Up stable releases are marked latest in the shared repository; tags
   with a prerelease suffix are published as prereleases. The installer accepts only
   `hook-me-up-v*` release tags and rejects other tags from `latest`.

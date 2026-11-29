@@ -1,0 +1,313 @@
+{
+  "name": "install",
+  "brand": "Hook Me Up",
+  "guide": "Install guide",
+  "logo": {
+    "file": "../images/social-preview.png",
+    "crop": [
+      110,
+      140,
+      360,
+      360
+    ],
+    "round": 0.225
+  },
+  "recordings": {
+    "install": {
+      "file": "Screen Recording 2026-11-29 at 13.50.21.mov",
+      "duration": 118.483,
+      "size": "3024x1964"
+    }
+  },
+  "steps": [
+    "Point your agent at INSTALL.md",
+    "Choose what gets installed",
+    "Allow notifications",
+    "Approve the hooks",
+    "Finish up"
+  ],
+  "scenes": [
+    {
+      "type": "title",
+      "seconds": 5,
+      "kicker": "FDE Toolkit · module guide",
+      "title": "Hook Me Up",
+      "subtitle": "Install guide: answer Claude Code and Codex CLI from native macOS notifications",
+      "chips": [
+        "macOS 14 or later",
+        "Claude Code",
+        "Codex CLI (opt-in)",
+        "About 2 minutes"
+      ],
+      "footer": "github.com/robertodf99/fde-toolkit"
+    },
+    {
+      "type": "list",
+      "seconds": 9,
+      "kicker": "Before you start",
+      "title": "Three ways to install",
+      "subtitle": "All three show you the settings diff and ask before adding hooks.",
+      "numbered": true,
+      "code_size": 23,
+      "items": [
+        {
+          "label": "Ask your agent",
+          "badge": "Shown in this video",
+          "detail": "It follows INSTALL.md step by step and asks before every change.",
+          "code": [
+            "Follow https://github.com/robertodf99/fde-toolkit/blob/main/INSTALL.md"
+          ]
+        },
+        {
+          "label": "One-line installer",
+          "detail": "Run it again later to upgrade.",
+          "code": [
+            "curl -fsSL https://raw.githubusercontent.com/robertodf99/fde-toolkit/main/tools/hook-me-up/install.sh | bash"
+          ]
+        },
+        {
+          "label": "Claude Code plugin",
+          "detail": "Then run `/hook-me-up:install` in Claude Code.",
+          "code": [
+            "/plugin marketplace add robertodf99/fde-toolkit",
+            "/plugin install hook-me-up@fde-toolkit"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "clip",
+      "recording": "install",
+      "step": 1,
+      "start": 2.9,
+      "end": 5.5,
+      "hold": 1.0,
+      "crop": [
+        556,
+        170,
+        1744,
+        760
+      ],
+      "caption": "Tell your agent to follow INSTALL.md",
+      "detail": "Claude Code clones the toolkit to `~/fde-toolkit` and reads the guide."
+    },
+    {
+      "type": "clip",
+      "recording": "install",
+      "step": 1,
+      "start": 5.5,
+      "end": 37.5,
+      "speed": 8,
+      "crop": [
+        556,
+        170,
+        1744,
+        760
+      ],
+      "caption": "It checks your setup before touching anything",
+      "detail": "git, Python and macOS version, then a read-only inventory of what is already installed."
+    },
+    {
+      "type": "clip",
+      "recording": "install",
+      "step": 2,
+      "start": 37.8,
+      "end": 47.2,
+      "speed": 1.25,
+      "crop": [
+        566,
+        830,
+        2420,
+        1052
+      ],
+      "caption": "You choose what gets installed",
+      "detail": "Hook Me Up is one option. Its hooks get a second yes later, after you see the diff.",
+      "highlights": [
+        {
+          "rect": [
+            612,
+            1310,
+            2290,
+            124
+          ],
+          "label": "Hook Me Up app",
+          "label_align": "right",
+          "from": 0.6,
+          "to": 6.4
+        }
+      ]
+    },
+    {
+      "type": "clip",
+      "recording": "install",
+      "step": 2,
+      "start": 47.2,
+      "end": 74.2,
+      "speed": 6,
+      "crop": [
+        566,
+        600,
+        2420,
+        1052
+      ],
+      "caption": "The app, its login agent and the editor extension go in first",
+      "detail": "`~/.claude/settings.json` is still untouched at this point."
+    },
+    {
+      "type": "clip",
+      "recording": "install",
+      "step": 3,
+      "start": 75.0,
+      "end": 78.4,
+      "speed": 0.8,
+      "hold": 1.2,
+      "crop": [
+        1215,
+        310,
+        980,
+        880
+      ],
+      "caption": "Allow notifications when macOS asks",
+      "detail": "Then set the alert style to Persistent (Alerts), so requests stay on screen until you answer.",
+      "highlights": [
+        {
+          "rect": [
+            1230,
+            420,
+            915,
+            95
+          ],
+          "label": "Turn this on",
+          "from": 0.3,
+          "to": 3.4
+        },
+        {
+          "rect": [
+            1230,
+            835,
+            915,
+            65
+          ],
+          "label": "Choose Persistent",
+          "from": 3.3,
+          "to": 5.4
+        }
+      ]
+    },
+    {
+      "type": "clip",
+      "recording": "install",
+      "step": 4,
+      "start": 88.0,
+      "end": 90.15,
+      "speed": 0.5,
+      "hold": 2.0,
+      "crop": [
+        566,
+        838,
+        2420,
+        1052
+      ],
+      "caption": "Review the hooks, then say yes",
+      "detail": "Five hooks are added to `~/.claude/settings.json`, after a timestamped backup. Your other settings stay as they are.",
+      "highlights": [
+        {
+          "rect": [
+            605,
+            1378,
+            2340,
+            100
+          ],
+          "label": "What changes, in plain words",
+          "from": 0.3,
+          "to": 3.4
+        },
+        {
+          "rect": [
+            605,
+            1525,
+            700,
+            60
+          ],
+          "label": "Yes, add hooks",
+          "from": 3.2,
+          "to": 6.3
+        }
+      ]
+    },
+    {
+      "type": "clip",
+      "recording": "install",
+      "step": 4,
+      "start": 91.3,
+      "end": 107.3,
+      "speed": 4,
+      "crop": [
+        566,
+        838,
+        2420,
+        1052
+      ],
+      "caption": "The hooks go in, then the doctor checks everything",
+      "detail": "`hook-me-up-setup doctor` checks the app, login agent, hooks and notification settings."
+    },
+    {
+      "type": "clip",
+      "recording": "install",
+      "step": 5,
+      "start": 107.6,
+      "end": 113.6,
+      "hold": 2.5,
+      "crop": [
+        566,
+        838,
+        2420,
+        1052
+      ],
+      "caption": "Done. Three things left to do",
+      "detail": "Alerts style in Notifications · restart running Claude Code sessions · reload open VS Code windows.",
+      "highlights": [
+        {
+          "rect": [
+            600,
+            1305,
+            2375,
+            205
+          ],
+          "label": "Your to-do list",
+          "label_align": "right",
+          "from": 0.8,
+          "to": 8.5
+        }
+      ]
+    },
+    {
+      "type": "list",
+      "seconds": 9,
+      "kicker": "You're set up",
+      "title": "What you have now",
+      "items": [
+        {
+          "label": "What was installed",
+          "detail": "`~/Applications/Hook Me Up.app`, a login agent, the VS Code / Cursor extension, and five hooks in `~/.claude/settings.json`."
+        },
+        {
+          "label": "Check it any time",
+          "detail": "From Claude Code run `/hook-me-up:doctor`, or run the doctor directly:",
+          "code": [
+            "~/Applications/\"Hook Me Up.app\"/Contents/MacOS/hook-me-up-setup doctor"
+          ]
+        },
+        {
+          "label": "Remove it cleanly",
+          "detail": "The uninstaller shows the diff, asks first, and keeps your settings backups.",
+          "code": [
+            "curl -fsSL https://raw.githubusercontent.com/robertodf99/fde-toolkit/main/tools/hook-me-up/uninstall.sh | bash"
+          ]
+        }
+      ],
+      "code_size": 23,
+      "footer": "Next: the Usage guide shows every notification, step by step."
+    }
+  ]
+}
