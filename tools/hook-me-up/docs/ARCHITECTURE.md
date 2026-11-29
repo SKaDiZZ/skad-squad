@@ -179,7 +179,7 @@ old to answer.
   paths as `notification-claude.png` and `notification-codex.png` in Contents/Resources
   before signing. The project logo, GitHub's social preview and
   the Product Hunt thumbnail in `docs/images/` are drawn by `scripts/make-logo.swift`
-  (`make logo`). The install and usage guide videos and the README's GIF are rendered
+  (`make logo`). The usage guide video and the README's GIF are rendered
   by the toolkit's `scripts/guide-video/render.py` from `docs/guides/*.json`, using
   screen recordings that are never committed (`make guides` from the repository root).
 - Only Hook Me Up stable releases are marked latest in the shared repository; tags

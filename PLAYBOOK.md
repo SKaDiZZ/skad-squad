@@ -33,9 +33,10 @@ AGENTS.md / Makefile              Contributor instructions / task shortcuts
 - [ ] Create `tools/<tool>/` or `methodology/<name>/` with only the files it needs.
 - [ ] Write its README: purpose, requirements, usage, checks and removal if installed.
       Link to deeper docs rather than duplicating them or adding empty scaffolding.
-- [ ] Optionally add guide videos (install, then everyday use) so people can see in a
-      minute whether the module is for them: specs in `<module>/docs/guides/`, rendered
-      with [guide-video](scripts/guide-video/README.md). Never commit the recordings.
+- [ ] Optionally add a usage guide video so people can see in a minute whether the
+      module is for them: spec in `<module>/docs/guides/usage.json`, rendered with
+      [guide-video](scripts/guide-video/README.md). Never commit the recordings.
+      Installation is for agents (INSTALL.md), so modules have no install video.
 - [ ] Add its own tests and document how to run them; test installers in a fake HOME.
 - [ ] Add an installer/uninstaller if needed, following the consent rules below.
 - [ ] Add a row to the root [README table](README.md).

@@ -91,8 +91,9 @@ rendered video, not just the stills:
 
 ## Adding guides to a module
 
-1. Record the screen (`⌘⇧5`), one take per guide: install, then everyday use.
-2. Write `<module>/docs/guides/install.json` and `usage.json`, starting from Hook Me Up's.
+1. Record the screen (`⌘⇧5`) using the module day to day. Installation is for agents,
+   so modules have no install guide.
+2. Write `<module>/docs/guides/usage.json`, starting from Hook Me Up's.
    A good guide opens with what the module is for and who it suits, shows each step
    with one sentence on what is happening, and closes with what you have now and what
    else it can do.
