@@ -30,7 +30,7 @@ for tool in ('git', 'claude', 'codex', 'herdr-app', 'herdr-core', 'jq'):
 for runtime in ('claude', 'codex'):
     cache = home / ('.' + runtime) / 'plugins/cache'
     found = any(p.is_file() for p in cache.glob('*/superpowers/*/skills/using-superpowers/SKILL.md'))
-    report(found, 'Superpowers files detectable for ' + runtime, 'Install/enable the plugin; see INSTALL.md, step 1')
+    report(found, 'Superpowers files detectable for ' + runtime, 'Install/enable the plugin; see INSTALL.md, step 2')
 
 if platform.system() == 'Darwin':
     major = platform.mac_ver()[0].split('.')[0]
@@ -78,6 +78,6 @@ result = read_command('herdr-core', 'server', 'status')
 report(result is not None and result.returncode == 0, 'Herdr Core server responding', 'Open Herdr Desktop; see INSTALL.md, step 6')
 result = read_command('herdr-app', 'ls')
 report(result is not None and result.returncode == 0, 'Herdr Desktop window responding', 'Open Herdr Desktop; see INSTALL.md, step 6')
-print('Detection only: confirm Superpowers is enabled in both plugin menus; no login or agent was started.')
+print('Detection only: confirm `claude plugin list` and `codex plugin list` show Superpowers enabled; no login or agent was started.')
 sys.exit(1 if failed else 0)
 PY

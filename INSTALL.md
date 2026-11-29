@@ -36,9 +36,50 @@ in every command below; never use `/tmp` or a worktree for methodology symlinks.
    (✗ is expected before setup). Ask before installing missing components from
    [Claude Code](https://code.claude.com/docs/en/setup),
    [Codex CLI](https://developers.openai.com/codex/cli), [Herdr Desktop + Core](https://herdr.dev/download/)
-   or [jq](https://jqlang.org/download/). Install/enable [Superpowers](https://github.com/obra/superpowers#installation)
-   in both runtimes: Claude `/plugin install superpowers@claude-plugins-official`;
-   Codex `/plugins` → search Superpowers → Install Plugin (agent menus, not shell).
+   or [jq](https://jqlang.org/download/). After explicit permission, install
+   [Superpowers](https://github.com/obra/superpowers#installation) for each available
+   runtime with its CLI:
+
+   ```sh
+   if command -v claude >/dev/null 2>&1; then
+     claude_plugins=$(claude plugin list --json) || exit 1
+     claude_plugin_state=$(printf '%s\n' "$claude_plugins" | python3 -c '
+   import json, sys
+
+   plugins = json.load(sys.stdin)
+   if not isinstance(plugins, list):
+       raise SystemExit("Unexpected Claude plugin list format")
+   matches = [p for p in plugins if isinstance(p, dict) and p.get("id") == "superpowers@claude-plugins-official"]
+   if len(matches) > 1:
+       raise SystemExit("Duplicate Claude Superpowers plugin entries")
+   if not matches:
+       print("absent")
+   elif matches[0].get("enabled") is True:
+       print("enabled")
+   else:
+       print("disabled")
+   ') || exit 1
+     case "$claude_plugin_state" in
+       enabled) printf 'Superpowers is already enabled for Claude\n' ;;
+       disabled) claude plugin enable superpowers@claude-plugins-official || exit 1 ;;
+       absent) claude plugin install superpowers@claude-plugins-official || exit 1 ;;
+       *) printf 'Unknown Claude Superpowers state: %s\n' "$claude_plugin_state" >&2; exit 1 ;;
+     esac
+   else
+     printf 'Skipping Claude Superpowers: claude is not on PATH\n'
+   fi
+   if command -v codex >/dev/null 2>&1; then
+     if codex plugin list 2>/dev/null | grep -Eiq 'superpowers.*enabled'; then
+       printf 'Superpowers is already enabled for Codex\n'
+     else
+       codex plugin add superpowers@openai-curated-remote || exit 1
+     fi
+   else
+     printf 'Skipping Codex Superpowers: codex is not on PATH\n'
+   fi
+   ```
+
+   If a command fails, use that runtime's interactive plugin menu as a fallback.
    [gh](https://cli.github.com/) is optional. Hook Me Up needs macOS 14+
    (`sw_vers -productVersion`); on Linux skip it.
 
@@ -104,8 +145,9 @@ in every command below; never use `/tmp` or a worktree for methodology symlinks.
    Optional private `herdr_space` overrides: [Herdr protocol](methodology/agent-workflow/skills/agent-workflow/references/herdr-hc.md).
 
 7. **Verify:** `bash "$HOME/fde-toolkit/scripts/check-setup.sh"` (offline, read-only).
-   Fix each ✗; confirm cached Superpowers is enabled in both menus. For a smoke
-   test, prepare a disposable project's **own Herdr space using step 6**, then ask:
+   Fix each ✗; confirm `claude plugin list` and `codex plugin list` show Superpowers
+   enabled. For a smoke test, prepare a disposable project's **own Herdr space
+   using step 6**, then ask:
    “use the agent-workflow methodology to fix these two specific typos
    in known files, level N1”. Confirm N1 and a Codex tab in that space.
    A single-value change may be N0 and stay inline.

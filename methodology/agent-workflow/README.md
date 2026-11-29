@@ -13,7 +13,8 @@ keep the same body in all three formats.
 
 N0–N2 do not invoke brainstorming or writing-plans. N3 activates them only
 for open design or more than one task, respectively. Superpowers must be
-installed for the selected practices; this package does not download or copy it.
+installed for the selected practices; this package does not vendor or copy it.
+The agent installs it as described in [INSTALL.md, step 2](../../INSTALL.md#2-clone-or-update).
 
 ## Quick start
 
