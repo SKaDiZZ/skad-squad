@@ -23,12 +23,14 @@ public func runHook(
             watchProcess: watchProcess, clock: clock)
     case .notify:
         // Headless (`claude -p`, SDK) sessions have nobody to come back to.
-        guard client == .claude, input.hookEventName == "Notification", !headless else { return nil }
+        guard environment["HOOK_ME_UP_QUIET"] != "1", client == .claude,
+            input.hookEventName == "Notification", !headless
+        else { return nil }
         notify(
             input, kind: .waiting, sessionFolder: folder, herdrTerminal: herdrTerminal, socketPath: socketPath,
             client: client)
     case .finished:
-        guard input.hookEventName == "Stop", !headless else { return nil }
+        guard environment["HOOK_ME_UP_QUIET"] != "1", input.hookEventName == "Stop", !headless else { return nil }
         notify(
             input, kind: .finished, sessionFolder: folder, herdrTerminal: herdrTerminal, socketPath: socketPath,
             client: client)

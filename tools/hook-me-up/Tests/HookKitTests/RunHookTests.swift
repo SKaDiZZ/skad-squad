@@ -153,6 +153,56 @@ private func run(
 // MARK: Tests
 
 @Suite(.serialized) struct RunHookTests {
+    @Test(arguments: [(HookClient.claude, HookMode.notify), (.claude, .finished), (.codex, .finished)])
+    func quietNotificationsSendNothing(client: HookClient, mode: HookMode) throws {
+        let temp = try ShortTempDir()
+        let agent = try FakeAgent(path: temp.socket)
+        let json = mode == .notify ? notification : stop
+        #expect(
+            run(mode, json, socket: temp.socket, environment: ["HOOK_ME_UP_QUIET": "1"], client: client) == nil)
+        usleep(150_000)
+        #expect(agent.received.value.isEmpty)
+        #expect(agent.closedByClient.value == 0)
+    }
+
+    @Test(arguments: [HookClient.claude, .codex])
+    func quietPermissionStillRequestsAndReturnsDecision(client: HookClient) throws {
+        let temp = try ShortTempDir()
+        let agent = try FakeAgent(path: temp.socket, reply: respond(.decided(.approve)))
+        #expect(
+            run(
+                .permission(timeout: 600), docsPermissionRequest, socket: temp.socket,
+                environment: ["HOOK_ME_UP_QUIET": "1"], client: client) == allowJSON)
+        #expect(agent.requests.count == 1)
+        #expect(agent.requests.first?.sessionID == "abc123")
+    }
+
+    @Test(arguments: [HookClient.claude, .codex])
+    func quietClearStillReachesAgent(client: HookClient) throws {
+        let temp = try ShortTempDir()
+        let agent = try FakeAgent(path: temp.socket)
+        #expect(
+            run(.clear, stop, socket: temp.socket, environment: ["HOOK_ME_UP_QUIET": "1"], client: client) == nil)
+        #expect(waitUntil { agent.received.value == [.clear(sessionID: "f1")] })
+    }
+
+    @Test(arguments: [HookClient.claude, .codex], [nil, "", "0", "true", "01", "1 "])
+    func onlyExactQuietValueSuppressesNotifications(client: HookClient, value: String?) throws {
+        let temp = try ShortTempDir()
+        let agent = try FakeAgent(path: temp.socket)
+        let environment = value.map { ["HOOK_ME_UP_QUIET": $0] } ?? [:]
+        #expect(run(.finished, stop, socket: temp.socket, environment: environment, client: client) == nil)
+        if client == .claude {
+            #expect(run(.notify, notification, socket: temp.socket, environment: environment, client: client) == nil)
+        }
+        #expect(waitUntil { agent.received.value.count == (client == .claude ? 2 : 1) })
+        let kinds = agent.received.value.compactMap { message -> EntryKind? in
+            if case .notify(let note) = message { note.kind } else { nil }
+        }
+        #expect(kinds.contains(.finished))
+        #expect(kinds.contains(.waiting) == (client == .claude))
+    }
+
     @Test(arguments: [nil, "test-pane_1", "", "bad id", "pane\n", String(repeating: "x", count: 65)])
     func requestsAndNotesCarryOnlyAValidHerdrTerminal(_ id: String?) throws {
         let temp = try ShortTempDir()

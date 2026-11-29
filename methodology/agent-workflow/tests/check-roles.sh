@@ -9,6 +9,12 @@ import sys
 
 root = Path(sys.argv[1])
 roles = ("planner", "implementer-simple", "implementer", "implementer-sensitive", "reviewer")
+question_relay = '''When a decision cannot be made from the brief (not a routine doubt), and a
+coordinator ID is provided, send one message:
+`hc send <coordinator-id> "Question: <decision> Options: 1) … 2) … Recommended: …"`
+Then end your turn; never wait or poll for the reply. The answer arrives later
+in this same session; continue from there. Without a coordinator ID, put the
+decision in your final report.'''
 failures = []
 def check(ok, message):
     print(("PASS " if ok else "FAIL ") + message)
@@ -30,14 +36,20 @@ for role in roles:
         hc = markdown(hc_path)
         toml = (root / f"codex/agents/{role.replace('-', '_')}.toml").read_text()
         body = re.search(r'developer_instructions = """\n(.*?)\n"""', toml, re.S)
-        check(body is not None and native == hc == body[1].strip(), f"{role}: body parity across three runtimes")
+        check(hc.count(question_relay) == 1, f"{role}: decision relay ends the turn and resumes in the same session")
+        shared_hc = hc.replace(question_relay + "\n\n", "", 1)
+        check(body is not None and native == shared_hc == body[1].strip(),
+              f"{role}: shared body parity across three runtimes, apart from the Herdr decision relay")
+        command = hc_path.read_text().split("command: ", 1)[1].splitlines()[0]
+        tab_argv = command.split(" ")
+        check(tab_argv[:2] == ["env", "HOOK_ME_UP_QUIET=1"], f"{role}: quiet Herdr worker")
+        check(all(tab_argv) and len(tab_argv) == len(shlex.split(command)),
+              f"{role}: single-space argv split without quoted arguments")
         if role.startswith("implementer"):
-            command = hc_path.read_text().split("command: ", 1)[1].splitlines()[0]
             check("--sandbox danger-full-access" in command and "--no-daemon" in command
                   and '-c approval_policy="never"' in command,
                   f"{role}: git permissions, no daemon or invisible approvals")
         if role in ("planner", "reviewer"):
-            command = hc_path.read_text().split("command: ", 1)[1].splitlines()[0]
             argv = shlex.split(command)
             check(command.endswith(" --"), f"{role}: final separator protects the tab.new prompt")
             flags = {flag: argv[argv.index(flag) + 1] for flag in
@@ -79,6 +91,20 @@ skill = root / "skills/agent-workflow/SKILL.md"
 if check(skill.is_file(), "SKILL.md present"):
     check(len(skill.read_text().splitlines()) <= 120, "SKILL.md at most 120 lines")
     check(bool(re.search(r"^description: Use when", skill.read_text(), re.M)), "discoverable description")
+    check("[question relay](references/herdr-hc.md#question-relay)" in skill.read_text(),
+          "SKILL.md points to the coordinator question relay")
+herdr = (root / "skills/agent-workflow/references/herdr-hc.md").read_text()
+relay_section = re.search(r"^## Question relay\n\n(.*?)(?=\n## |\Z)", herdr, re.M | re.S)
+coordinator_relay = " ".join(relay_section[1].split()) if relay_section else ""
+check(all(fragment in coordinator_relay for fragment in
+          ("brief/repo rules", "runtime's structured prompt", "role's options")),
+      "coordinator answers locally or relays the role's options through a structured prompt")
+check('Run `hc wait "$t"` until the role\'s Question turn ends before sending the answer '
+      'with `hc send --wait "$t" "$answer"` to the same terminal.' in coordinator_relay,
+      "coordinator waits for the Question turn, then sends and waits for the answer turn on the same terminal")
+check('A role idle after a Question is not delivery: do not record it as delivered or run '
+      '`hc kill` / `hc rm` on it.' in coordinator_relay,
+      "idle Question roles are not delivered or cleaned up")
 paths = [skill, root / "skills/agent-workflow/references/delivery.md"] + [
     root / folder / name for role in roles for folder, name in (
         ("agents", role + ".md"),

@@ -18,6 +18,14 @@ in order, one per phase, waiting for each result before the next. Native dispatc
 non-interactive fallback: `claude -p`, `codex exec` or unattended mode ("Herdr does not apply"). In an
 interactive session, Herdr missing or unresponsive = report a blocker, with no automatic fallback.
 
+In Claude Code, the coordinator asks the user only with AskUserQuestion; plan approval offers
+"Approve" / "Request changes". Other runtimes use their own structured question prompt when available.
+Never end a turn with a plain-text question when a structured prompt exists. Wait for roles inside
+the turn: end it only to ask or deliver the final summary for the whole task. Roles report doubts
+and blockers only to the coordinator, never to the user.
+For a role's Question, follow the [question relay](references/herdr-hc.md#question-relay):
+answer locally or ask through the structured prompt; preserve the role's session until final delivery.
+
 ## Precedence and skill selection
 
 User instructions > repo AGENTS.md / CLAUDE.md > this skill > Superpowers. This skill decides which

@@ -28,6 +28,9 @@ Models, flags and permissions: [roles.md](roles.md); optional private overrides 
 
 ## Launching
 
+All five role templates start with `env HOOK_ME_UP_QUIET=1`: worker Finished and Waiting
+notifications are suppressed; permission prompts still notify. Keep the coordinator outside quiet mode.
+
 1. By default, if the coordinator has `HC_TERMINAL_ID` and the user does not ask
    to see the role in a tab, launch it as a hidden sub-agent:
 
@@ -70,7 +73,8 @@ Models, flags and permissions: [roles.md](roles.md); optional private overrides 
    task=$(awk '/^---$/{if (++n == 2) {body=1; next}} body' "$template"; printf '\n%s\n' "$brief")
    ```
 
-   `split(" ")` requires single separators and arguments without spaces. Do not use eval.
+   `split(" ")` requires single separators and arguments without spaces; the `env HOOK_ME_UP_QUIET=1`
+   prefix follows the same rule. Do not quote whole arguments or use eval.
    `tab.new --task` adds the task as the last argv argument. Claude commands already
    end in ` --`: `split(" ")` preserves that separator and the task follows as the
    prompt, outside variadic tool flags. Do not remove the final `--` or place the
@@ -93,7 +97,18 @@ Models, flags and permissions: [roles.md](roles.md); optional private overrides 
    resend with `hc send "$t" "$task"` only if you confirm that the task did not
    arrive. These tabs are not children of the coordinator.
 
+## Question relay
+
+When a role sends `Question:`, answer from the brief/repo rules if possible;
+otherwise ask the user with the runtime's structured prompt and the role's options.
+Run `hc wait "$t"` until the role's Question turn ends before sending the answer
+with `hc send --wait "$t" "$answer"` to the same terminal.
+A role idle after a Question is not delivery: do not record it as delivered or run
+`hc kill` / `hc rm` on it.
+
 ## Follow-up, verification and cleanup
+
+Follow [SKILL.md](../SKILL.md#default-assignment) for coordinator questions, waiting and final delivery.
 
 1. Send feedback with `hc send "$t" "$text"` or `hc send --wait "$t" "$text"`.
    Wait with `hc wait "$t"` or `hc wait --children any` for sub-agents,

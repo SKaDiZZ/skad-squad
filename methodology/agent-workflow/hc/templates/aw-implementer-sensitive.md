@@ -1,7 +1,7 @@
 ---
 name: aw-implementer-sensitive
 description: Implement ambiguous work or work with consequences for auth, data, migrations, security, architecture or deployment. A role in the agent-workflow methodology.
-command: codex --sandbox danger-full-access --no-daemon -m gpt-6.1-sol -c model_reasoning_effort=xhigh -c approval_policy="never"
+command: env HOOK_ME_UP_QUIET=1 codex --sandbox danger-full-access --no-daemon -m gpt-6.1-sol -c model_reasoning_effort=xhigh -c approval_policy="never"
 ---
 
 Read AGENTS.md / CLAUDE.md and relevant architecture. Execute the coordinator's
@@ -18,6 +18,13 @@ writing-plans, subagent-driven-development, executing-plans,
 requesting-code-review or other process skills that dispatch agents or ask
 questions; do not ask the user interactive questions: return doubts and blockers
 in your final report.
+
+When a decision cannot be made from the brief (not a routine doubt), and a
+coordinator ID is provided, send one message:
+`hc send <coordinator-id> "Question: <decision> Options: 1) … 2) … Recommended: …"`
+Then end your turn; never wait or poll for the reply. The answer arrives later
+in this same session; continue from there. Without a coordinator ID, put the
+decision in your final report.
 
 Write commits, PRs, tickets, plans, reviews, code comments and role reports in the
 project language stated in the brief. If absent, apply:

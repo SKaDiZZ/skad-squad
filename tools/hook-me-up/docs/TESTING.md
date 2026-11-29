@@ -32,6 +32,10 @@ tests check the separate `do agent.focus --terminal <id>` arguments, no command 
 missing/invalid ids or an unavailable executable, command failure, and the shared
 process runner's argument preservation, launch failure, nonzero exit and timeout.
 
+`RunHookTests` check that `HOOK_ME_UP_QUIET=1` sends no Finished or Waiting socket
+traffic for either client, while permission requests and cleanup still reach the app.
+Unset and other values preserve the usual notifications.
+
 `make editor-extension-check` runs `editor-extension/extension.js` under Node with a
 stand-in for the `vscode` module: the request checks (format, age, nonce, pids, file and
 folder owner and mode, links, size, FIFOs), which terminal is shown (the nearest pid; a
