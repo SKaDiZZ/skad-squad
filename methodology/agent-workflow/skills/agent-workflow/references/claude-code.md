@@ -2,8 +2,7 @@
 
 Dispatch and precedence: [SKILL.md](../SKILL.md#default-assignment).
 Check that the agents are available in `claude agents` and that the runtime
-supports the requested model. In a plugin, use the name exposed by that plugin;
-for local installation, use the filename under `~/.claude/agents/`.
+supports the requested model. Use the filename under `~/.claude/agents/`.
 
 1. Resolve the base and worktree; use EnterWorktree when appropriate and available.
    Do not copy .env or inherit data from another environment.

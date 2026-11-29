@@ -94,22 +94,8 @@ Destinations no longer owned by the installer are preserved and reported. If a b
 is missing, it warns and removes the owned link; unresolved records are kept.
 It never follows or deletes foreign links; on failure, it preserves originals and backups.
 
-Keep the checkout path: deleting a worktree breaks the links. The installer
-warns about worktree sources and an active plugin in Claude settings.
-Use a single way to load the skill in Claude to avoid duplicates.
-Do not run two installations at once.
-
-## Claude Code plugin
-
-From the `fde-toolkit` marketplace, install `agent-workflow@fde-toolkit`.
-With the marketplace already added:
-
-```text
-/plugin install agent-workflow@fde-toolkit
-```
-
-The plugin exposes `skills/` and `agents/`; for Codex/Herdr use the local installer.
-It does not automatically combine private profiles, pointers or global configuration.
+Keep the checkout path: deleting a worktree breaks the links. Do not run two
+installations at once.
 
 ## Private state and dispatch
 
@@ -137,7 +123,6 @@ and `implementador_delicado` → `implementer_sensitive`.
 ```sh
 bash methodology/agent-workflow/tests/check-roles.sh
 bash methodology/agent-workflow/tests/test-install.sh
-bash scripts/check-marketplace.sh
 ```
 
 Installer tests use only a temporary HOME. The role check

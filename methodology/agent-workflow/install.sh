@@ -78,14 +78,6 @@ try:
         print("WARNING: source in worktree; keep this path while using its links.")
 except FileNotFoundError:
     pass
-settings = home / ".claude/settings.json"
-if "claude" in selected and settings.exists():
-    try:
-        enabled = json.loads(settings.read_text()).get("enabledPlugins", {})
-        if any(key.split("@", 1)[0] == "agent-workflow" and active for key, active in enabled.items()):
-            print("WARNING: agent-workflow plugin active; avoid duplicate local and plugin loading.")
-    except (OSError, ValueError, AttributeError):
-        print("WARNING: could not inspect settings; check for duplicate plugins.")
 print("APPLY" if args.yes else "DRY-RUN: nothing is written (use --yes).")
 backup_dir = state_dir / "backups" / (datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S") + "-" + uuid.uuid4().hex[:8])
 actions, errors = [], []

@@ -289,9 +289,6 @@ Path.rename, Path.symlink_to = fail_rename, fail_symlink
     assert tracked_file.read_text() == "user file" and untracked.is_symlink()
     assert tracked_link.resolve() == foreign.resolve() and foreign.read_text() == "preserve"
     assert not os.path.lexists(removed) and original_backup.read_text() == "saved original"
-    settings = home / ".claude/settings.json"
-    settings.write_text(json.dumps({"enabledPlugins": {"agent-workflow@fde-toolkit": True}}))
-    assert "duplic" in run("--only", "claude").lower()
     # Run the documented migration and real checker without any external tools.
     install_doc = (root.parent.parent / "INSTALL.md").read_text()
     step = install_doc.split("5. **Personal precedence", 1)[1].split("6. **Herdr", 1)[0]
