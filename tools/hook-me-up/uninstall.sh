@@ -12,7 +12,7 @@
 # Environment:
 #   HOOK_ME_UP_YES=1         change ~/.claude/settings.json without asking
 #   HOOK_ME_UP_DRY_LAUNCH=1  do not use launchctl (tests)
-#   HOOK_ME_UP_NO_TTY=1      behave as if there were no terminal to ask (tests, and the
+#   HOOK_ME_UP_NO_TTY=1      behave as if there were no terminal to ask (tests, and
 #                            an agent following INSTALL.md, which asks in the chat instead)
 #   HOOK_ME_UP_TEST_APPLICATIONS=<dir>  look for the editors' apps only under <dir> (tests)
 #   HOOK_ME_UP_TEST_EDITOR_TIMEOUT=<s>  stop an editor's tool after <s> seconds, not 120 (tests)

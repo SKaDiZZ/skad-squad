@@ -348,8 +348,6 @@ problem (it changes nothing itself):
 ~/Applications/"Hook Me Up.app"/Contents/MacOS/hook-me-up-setup doctor
 ```
 
-Run `"$HOME/Applications/Hook Me Up.app/Contents/MacOS/hook-me-up-setup" doctor`.
-
 The agent writes its log to `~/Library/Logs/hook-me-up.log`.
 
 - **No notifications.** Check System Settings → Notifications → Hook Me Up. While

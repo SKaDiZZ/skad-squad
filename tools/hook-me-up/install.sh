@@ -15,7 +15,7 @@
 #   HOOK_ME_UP_NO_ONBOARDING=1  skip the notification check after starting the agent
 #   HOOK_ME_UP_NO_EDITOR_EXTENSION=1  do not add the editor extension
 #   HOOK_ME_UP_DRY_LAUNCH=1     do not use launchctl or start the app (tests)
-#   HOOK_ME_UP_NO_TTY=1         behave as if there were no terminal to ask (tests, and the
+#   HOOK_ME_UP_NO_TTY=1         behave as if there were no terminal to ask (tests, and
 #                               an agent following INSTALL.md, which asks in the chat instead)
 #   HOOK_ME_UP_TEST_APPLICATIONS=<dir>  look for the editors' apps only under <dir> (tests)
 #   HOOK_ME_UP_TEST_EDITOR_TIMEOUT=<s>  stop an editor's tool after <s> seconds, not 120 (tests)
