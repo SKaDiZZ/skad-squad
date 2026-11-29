@@ -288,6 +288,6 @@ posts from both clients, confirm that bundle images remain intact, and temporari
 remove an attachment PNG from a disposable test bundle to check posting without it.
 The installer test notification intentionally has no client symbol.
 
-Pending: `docs/images/demo.gif` has not been regenerated. It still contains recordings
-of the earlier icon and warm palette; refreshing it requires new screen recordings.
-Only the palette constants in `scripts/make-demo-cards.swift` have been updated here.
+`docs/images/demo.gif` comes from the usage guide (`docs/guides/usage.json`). After
+a visual change, record again, render with `make guides` from the repository root and
+run the privacy check in `scripts/guide-video/README.md`.

@@ -13,9 +13,10 @@ hanging from it. Each session notification carries
 a small client symbol: Claude's official symbol for Claude Code, OpenAI's black
 Blossom for Codex. These identify the source; they are separate from our app icon.
 
-![Claude Code asks for permission and you approve or deny it from a macOS notification, pick an answer to its question or open Reply… for every option plus a box for your own, then click a notification to jump to its session](docs/images/demo.gif)
+![Approve a Claude Code request from a macOS notification, deny a risky one, see when Claude finishes, then pick an answer to its question or open Reply… for every option plus a box for your own](docs/images/demo.gif)
 
-The GIF still shows the previous visual identity; refreshing it needs new screen recordings.
+Guide: [How it works (1 min)](docs/videos/usage-guide.mp4). It is rendered from
+[docs/guides/](docs/guides/) with the toolkit's [guide renderer](../../scripts/guide-video/README.md).
 
 ## Install
 

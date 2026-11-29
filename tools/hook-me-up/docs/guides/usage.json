@@ -1,0 +1,378 @@
+{
+  "name": "usage",
+  "brand": "Hook Me Up",
+  "guide": "Usage guide",
+  "logo": {
+    "file": "../images/social-preview.png",
+    "crop": [
+      110,
+      140,
+      360,
+      360
+    ],
+    "round": 0.225
+  },
+  "recordings": {
+    "usage": {
+      "file": "Screen Recording 2026-11-29 at 16.21.41.mov",
+      "duration": 59.833,
+      "size": "3024x1964"
+    }
+  },
+  "steps": [
+    "Approve or deny",
+    "Know when it's done",
+    "Answer questions"
+  ],
+  "gif": {
+    "file": "../images/demo.gif",
+    "scenes": [
+      3,
+      4,
+      5,
+      8,
+      9,
+      10
+    ],
+    "width": 960,
+    "fps": 12,
+    "max_bytes": 5000000
+  },
+  "scenes": [
+    {
+      "type": "title",
+      "seconds": 5,
+      "kicker": "FDE Toolkit · module guide",
+      "title": "Hook Me Up",
+      "subtitle": "Usage guide: approve, deny and answer Claude Code without going back to the terminal",
+      "chips": [
+        "Approve / Deny",
+        "Questions",
+        "Finished",
+        "Click to jump back"
+      ],
+      "footer": "github.com/robertodf99/fde-toolkit"
+    },
+    {
+      "type": "flow",
+      "seconds": 8,
+      "kicker": "How it works",
+      "title": "Your agent keeps working. You answer from anywhere on your Mac.",
+      "nodes": [
+        {
+          "title": "Claude Code",
+          "subtitle": "needs permission, asks a question or finishes a turn"
+        },
+        {
+          "title": "Hook Me Up",
+          "subtitle": "menu-bar agent, talks to the CLI through its hooks",
+          "highlight": true
+        },
+        {
+          "title": "Notification",
+          "subtitle": "answer with one click, or click it to open the session"
+        }
+      ],
+      "arrows": [
+        [
+          "hook",
+          "decision"
+        ],
+        [
+          "shows",
+          "your answer"
+        ]
+      ],
+      "notes": [
+        "Fail-open — if anything is off (paused, notifications disabled, an error), Claude Code shows its usual terminal dialog.",
+        "The terminal still works — answer there whenever you like; the notification goes away on its own."
+      ]
+    },
+    {
+      "type": "clip",
+      "recording": "usage",
+      "start": 0.0,
+      "end": 1.2,
+      "speed": 0.6,
+      "hold": 1.8,
+      "crop": [
+        566,
+        180,
+        2420,
+        1052
+      ],
+      "caption": "Give Claude Code a task, then get on with your day",
+      "detail": "This demo asks for three actions that need permission: write a file, read it, delete it.",
+      "highlights": [
+        {
+          "rect": [
+            600,
+            480,
+            2300,
+            120
+          ],
+          "from": 0.4,
+          "to": 3.8
+        }
+      ]
+    },
+    {
+      "type": "clip",
+      "recording": "usage",
+      "step": 1,
+      "start": 3.2,
+      "end": 9.0,
+      "crop": [
+        1872,
+        0,
+        1152,
+        720
+      ],
+      "caption": "Claude needs permission? Approve it from the notification",
+      "detail": "A plain-language summary of the tool call. The likeliest answer is the button; the rest are under Options."
+    },
+    {
+      "type": "clip",
+      "recording": "usage",
+      "step": 1,
+      "start": 11.6,
+      "end": 15.7,
+      "speed": 0.8,
+      "crop": [
+        1872,
+        0,
+        1152,
+        720
+      ],
+      "caption": "Risky actions are flagged. Deny them just as easily",
+      "detail": "Warnings such as “Deletes files”. “Approve for session” adds a rule for this session only, never to your settings.",
+      "blur": [
+        {
+          "rect": [
+            2486,
+            370,
+            296,
+            54
+          ],
+          "from": 13.2,
+          "to": 15.7
+        }
+      ],
+      "highlights": [
+        {
+          "rect": [
+            2418,
+            218,
+            190,
+            36
+          ],
+          "label": "Warning",
+          "from": 0.4,
+          "to": 2.2
+        }
+      ]
+    },
+    {
+      "type": "clip",
+      "recording": "usage",
+      "step": 2,
+      "start": 18.0,
+      "end": 20.3,
+      "hold": 0.4,
+      "crop": [
+        1872,
+        0,
+        1152,
+        720
+      ],
+      "caption": "Know the moment Claude finishes",
+      "detail": "The Finished notification carries a one-line gist of the answer. Click it to jump back to the session."
+    },
+    {
+      "type": "clip",
+      "recording": "usage",
+      "step": 2,
+      "start": 21.1,
+      "end": 24.4,
+      "hold": 1.0,
+      "crop": [
+        566,
+        380,
+        2420,
+        1052
+      ],
+      "caption": "One click and you're back in the session",
+      "detail": "Claude got your decisions and respects the denial: it won't retry the same action.",
+      "blur": [
+        {
+          "rect": [
+            1205,
+            1255,
+            870,
+            52
+          ]
+        }
+      ],
+      "highlights": [
+        {
+          "rect": [
+            660,
+            742,
+            600,
+            40
+          ],
+          "label": "Approved from the notification",
+          "from": 0.4,
+          "to": 4.4,
+          "label_side": "right"
+        },
+        {
+          "rect": [
+            660,
+            966,
+            600,
+            40
+          ],
+          "label": "Denied from the notification",
+          "from": 1.4,
+          "to": 4.4,
+          "label_side": "right"
+        }
+      ]
+    },
+    {
+      "type": "clip",
+      "recording": "usage",
+      "start": 31.75,
+      "end": 32.3,
+      "speed": 0.5,
+      "hold": 2.0,
+      "crop": [
+        566,
+        180,
+        2420,
+        1052
+      ],
+      "caption": "Now a question with several options",
+      "detail": "Claude Code uses its multiple-choice question tool: Ocean, Sunset or Forest.",
+      "highlights": [
+        {
+          "rect": [
+            600,
+            555,
+            2300,
+            110
+          ],
+          "from": 0.3,
+          "to": 2.9
+        }
+      ]
+    },
+    {
+      "type": "clip",
+      "recording": "usage",
+      "step": 3,
+      "start": 36.6,
+      "end": 39.45,
+      "speed": 0.8,
+      "crop": [
+        1872,
+        0,
+        1152,
+        720
+      ],
+      "caption": "Claude asks? Pick an answer right from the notification",
+      "detail": "Up to four options appear under Options, one action each, followed by Reply…"
+    },
+    {
+      "type": "clip",
+      "recording": "usage",
+      "step": 3,
+      "start": 39.6,
+      "end": 43.1,
+      "crop": [
+        1872,
+        0,
+        1152,
+        920
+      ],
+      "caption": "Reply… shows every option plus a box for your own answer",
+      "detail": "With more options or multi-select, the options are numbered: type `2`, `1, 3` or an option's label.",
+      "highlights": [
+        {
+          "rect": [
+            2330,
+            575,
+            640,
+            60
+          ],
+          "label": "Your own answer",
+          "from": 0.5,
+          "to": 3.4,
+          "label_align": "right"
+        }
+      ]
+    },
+    {
+      "type": "clip",
+      "recording": "usage",
+      "step": 3,
+      "start": 45.7,
+      "end": 49.3,
+      "crop": [
+        1872,
+        0,
+        1152,
+        720
+      ],
+      "caption": "Your choice goes straight back to Claude",
+      "detail": "Several questions arrive one at a time; Claude gets all the answers after the last one."
+    },
+    {
+      "type": "clip",
+      "recording": "usage",
+      "step": 3,
+      "start": 51.7,
+      "end": 53.75,
+      "hold": 0.6,
+      "crop": [
+        1872,
+        0,
+        1152,
+        720
+      ],
+      "caption": "…and carries on with it",
+      "detail": "“Ocean gives the landing page cool blues and teals, so it feels open, fresh and easy to read.”"
+    },
+    {
+      "type": "list",
+      "seconds": 10,
+      "kicker": "Also in Hook Me Up",
+      "title": "Is it for you?",
+      "items": [
+        {
+          "label": "Plan approval",
+          "detail": "Approve plan, or Request changes… and your feedback goes back to Claude."
+        },
+        {
+          "label": "Click-to-focus in your tools",
+          "detail": "Terminal, iTerm2, Ghostty, Herdr, VS Code, Cursor and Windsurf open the session's own terminal."
+        },
+        {
+          "label": "Pause for 30 minutes",
+          "detail": "From the hook icon in the menu bar; requests go to the terminal until you resume."
+        },
+        {
+          "label": "Codex CLI, opt-in",
+          "detail": "Approve / Deny and Finished for Codex too: install with `--codex`."
+        },
+        {
+          "label": "Safe by design",
+          "detail": "Fail-open, local same-user socket, one answer per request, unlocked Mac only, no content in logs."
+        }
+      ],
+      "gap": 26,
+      "footer": "Install it: github.com/robertodf99/fde-toolkit"
+    }
+  ]
+}
