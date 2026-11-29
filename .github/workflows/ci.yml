@@ -6,7 +6,6 @@ on:
     paths: &hook-me-up-paths
       - 'tools/hook-me-up/**'
       - 'scripts/**'
-      - '.claude-plugin/**'
       - '.github/workflows/**'
       - '.editorconfig'
       - '.gitignore'
@@ -58,16 +57,9 @@ jobs:
       - name: "install.sh and uninstall.sh against a throwaway HOME"
         run: make test-install
 
-      - name: Claude Code plugin manifests and skills
-        run: make plugin-check
-
       # GitHub's macOS images come with Node. Without it this step fails, saying so
       # ("node is not installed"), instead of skipping the editor extension's only tests.
       - name: "Editor extension (Node, with a stand-in for VS Code)"
         run: |
           node --version
           make editor-extension-check
-
-      - name: Toolkit marketplace
-        working-directory: .
-        run: scripts/check-marketplace.sh

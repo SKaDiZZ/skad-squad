@@ -23,13 +23,6 @@ and asks before adding hooks.
 curl -fsSL https://raw.githubusercontent.com/robertodf99/fde-toolkit/main/tools/hook-me-up/install.sh | bash
 ```
 
-Or use the Claude Code plugin:
-
-```text
-/plugin marketplace add robertodf99/fde-toolkit
-/plugin install hook-me-up@fde-toolkit
-```
-
 See [Hook Me Up](tools/hook-me-up/README.md) for configuration, uninstalling and
 building from source. From a checkout, `make` builds Hook Me Up; tool targets can
 also be run with `make -C tools/hook-me-up <target>`.

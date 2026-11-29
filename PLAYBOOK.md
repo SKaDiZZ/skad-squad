@@ -11,7 +11,6 @@ and read [AGENTS.md](AGENTS.md) before making changes.
 tools/<tool>/                     Tool source, docs, tests and packaging
 methodology/<name>/               Methodology, skills, roles and tests
 scripts/                          Small checks shared by the toolkit
-.claude-plugin/marketplace.json   Optional Claude Code plugin catalogue
 .github/workflows/                Module CI and release workflows
 README.md / INSTALL.md            Discovery / user setup
 AGENTS.md / Makefile              Contributor instructions / task shortcuts
@@ -21,10 +20,8 @@ AGENTS.md / Makefile              Contributor instructions / task shortcuts
   [Hook Me Up](tools/hook-me-up/README.md) is the current example.
 - `methodology/<name>/` owns its practices, runtime adapters and validation.
   [agent-workflow](methodology/agent-workflow/README.md) is the current example.
-- Root [scripts](scripts/) cover shared concerns: marketplace consistency, local
-  setup and guide videos. Keep module-specific scripts inside their module.
-- The [marketplace](.claude-plugin/marketplace.json) points to optional plugins
-  within this checkout; it does not replace a module's installer or tests.
+- Root [scripts](scripts/) cover shared concerns: local setup and guide videos. Keep
+  module-specific scripts inside their module.
 - The root [Makefile](Makefile) delegates tool tasks and exposes shared checks.
   Build details stay in the module's own build files.
 
@@ -40,10 +37,6 @@ AGENTS.md / Makefile              Contributor instructions / task shortcuts
 - [ ] Add its own tests and document how to run them; test installers in a fake HOME.
 - [ ] Add an installer/uninstaller if needed, following the consent rules below.
 - [ ] Add a row to the root [README table](README.md).
-- [ ] For an optional Claude Code plugin, put its manifest at
-      `<source>/.claude-plugin/plugin.json` and add a local source entry to
-      [marketplace.json](.claude-plugin/marketplace.json); validate it with
-      [check-marketplace.sh](scripts/check-marketplace.sh) and module plugin checks.
 - [ ] Add its own CI workflow with path filters for the module and shared dependencies.
       See [Hook Me Up CI](.github/workflows/ci.yml) and
       [methodology CI](.github/workflows/methodology.yml).
@@ -86,7 +79,7 @@ modules listed in the [README](README.md).
 
 | Tool | Use |
 |---|---|
-| [Claude Code](https://code.claude.com/docs/en/setup) | Work on repositories with an agent, skills and plugins. |
+| [Claude Code](https://code.claude.com/docs/en/setup) | Work on repositories with an agent and skills. |
 | [Codex CLI](https://developers.openai.com/codex/cli) | Run coding tasks and the methodology's implementation roles. |
 | [Herdr Desktop + Core](https://herdr.dev/download/) | Dispatch roles into visible terminals and exchange task results. |
 | [Superpowers](https://github.com/obra/superpowers#installation) | Supply the development practices selected by agent-workflow triage. |
@@ -95,5 +88,5 @@ modules listed in the [README](README.md).
 
 ## Before handing off
 
-Run the changed module's documented checks and `scripts/check-marketplace.sh`
-from the root; report results and omissions.
+Run the changed module's documented checks from the root; report results and
+omissions.

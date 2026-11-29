@@ -65,7 +65,7 @@ private func bundleID(_ appPath: String) -> String? {
             (50, "/opt/homebrew/bin/node"), (49, "/bin/zsh"),
             (
                 40,
-                "/Applications/Cursor.app/Contents/Frameworks/Cursor Helper (Plugin).app/Contents/MacOS/Cursor Helper (Plugin)"
+                "/Applications/Cursor.app/Contents/Frameworks/Cursor Helper (Extension).app/Contents/MacOS/Cursor Helper (Extension)"
             ),
             (30, "/Applications/Cursor.app/Contents/MacOS/Cursor"),
         ]

@@ -320,10 +320,10 @@ run uninstall.sh HOOK_ME_UP_YES=0 PATH="$CONSENT_EDITOR/bin:$SAFE_PATH" CONSENT_
   >"$LOGS/uninstall-without-hooks.txt" 2>&1
 check "no hooks to remove without consent preserves the app, agent, support and extension" \
   'same_tree "$NO_HOOKS_STATE" && [ ! -s "$LOGS/consent-editor.txt" ]'
-check "no hooks preview retains the plugin result and asks for app removal consent" \
+check "no hooks preview retains the agent result and asks for app removal consent" \
   'grep -q "No changes: .*already free of Hook Me Up" "$LOGS/uninstall-without-hooks.txt" && grep -q "HOOK_ME_UP_YES=1.*remove the app" "$LOGS/uninstall-without-hooks.txt" && ! grep -q -e "keeps running" -e "hooks are still in" "$LOGS/uninstall-without-hooks.txt"'
 run uninstall.sh HOOK_ME_UP_YES=1 >"$LOGS/uninstall-without-hooks-yes.txt" 2>&1
-check "no hooks with YES removes the app after the plugin confirmation" \
+check "no hooks with YES removes the app after the agent confirmation" \
   '[ ! -e "$APP" ] && [ ! -e "$PLIST" ] && [ ! -e "$FAKE/Library/Application Support/hook-me-up" ] && json_equal "$WORKDIR/original.json" "$SETTINGS"'
 run install.sh HOOK_ME_UP_YES=0 >"$LOGS/install-missing-settings.txt" 2>&1
 rm "$SETTINGS"

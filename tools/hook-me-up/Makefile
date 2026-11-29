@@ -15,7 +15,7 @@ endif
 SWIFT ?= swift
 FORMAT_PATHS := Package.swift Sources Tests scripts
 
-.PHONY: build test app vsix dist signing-check selftest format lint logo install-dry-run install uninstall test-install plugin-check editor-extension-check clean
+.PHONY: build test app vsix dist signing-check selftest format lint logo install-dry-run install uninstall test-install editor-extension-check clean
 
 # Where `make app` puts the bundle.
 APP_DIR ?= .build
@@ -91,10 +91,6 @@ uninstall:
 # install.sh and uninstall.sh against a throwaway HOME (never the real one).
 test-install:
 	./scripts/test-install.sh
-
-# The Claude Code plugin's manifests and skills, without the claude CLI.
-plugin-check:
-	./scripts/check-plugin.sh
 
 # The editor extension's JavaScript (syntax, request checks, which terminal it shows),
 # with a stand-in for VS Code. Needs node (CI runs it; GitHub's macOS images have node).

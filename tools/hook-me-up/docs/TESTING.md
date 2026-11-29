@@ -3,7 +3,6 @@
 ## Automated
 
 Run these commands from `tools/hook-me-up/` (or use `make -C tools/hook-me-up`).
-From the repository root also run `scripts/check-marketplace.sh`.
 
 ```sh
 make test          # unit tests (Swift Testing)
@@ -11,7 +10,6 @@ make selftest      # the built hook with no agent: prints nothing, exits 0, quic
 make lint          # swift format lint
 make test-install  # install.sh and uninstall.sh against a throwaway HOME
 make signing-check # ad-hoc and identity signing, in a temporary folder
-make plugin-check  # the Claude Code plugin's JSON manifests and skills
 make editor-extension-check  # the editor extension's JavaScript with a stand-in for VS Code (needs node)
 ```
 
@@ -76,12 +74,8 @@ entries.
 formats, tool tags, latest, rejection of other latest tags and invalid input versions,
 missing downloads and checksum failures without changing an existing installation.
 
-CI runs `lint`, `test`, `selftest`, `test-install`, `plugin-check` and
-`editor-extension-check` on every push and pull request. With the claude CLI installed,
-`claude plugin validate .` and `claude plugin validate ./tools/hook-me-up/plugin`
-(from the repository root) check the
-plugin further (expected: passed, with a warning that no version is set; the version is
-left out on purpose, so users get the plugin as it is on `main`).
+CI runs `lint`, `test`, `selftest`, `test-install` and
+`editor-extension-check` on every push and pull request.
 
 ## End-to-end checklist
 
