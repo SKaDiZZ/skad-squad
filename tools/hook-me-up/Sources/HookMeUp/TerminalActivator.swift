@@ -382,15 +382,50 @@ struct TerminalActivator: TerminalActivating {
         }
     }
 
+    /// AppKit side effects for `bringForward`; replaced in tests to avoid activating apps.
+    @MainActor struct ActivationIO {
+        var lookup: (TerminalMapping.Owner) -> NSRunningApplication?
+        /// Yields by bundle id before opening the URL with the supplied configuration.
+        var open: (String, URL, NSWorkspace.OpenConfiguration, @escaping @Sendable (Error?) -> Void) -> Void
+        /// Yields to the running app, then tries cooperative and plain activation.
+        var activate: (NSRunningApplication) -> Bool
+        var reportFrontmost: (String) -> Void
+
+        static var live: ActivationIO {
+            ActivationIO(
+                lookup: { TerminalActivator.running($0) },
+                open: { bundleID, url, configuration, completion in
+                    NSApp.yieldActivation(toApplicationWithBundleIdentifier: bundleID)
+                    NSWorkspace.shared.openApplication(at: url, configuration: configuration) { _, error in
+                        completion(error)
+                    }
+                },
+                activate: { target in
+                    NSApp.yieldActivation(to: target)
+                    var accepted = target.activate(from: NSRunningApplication.current, options: [])
+                    if !accepted { accepted = target.activate() }
+                    return accepted
+                },
+                reportFrontmost: { TerminalActivator.reportFrontmost(expected: $0) })
+        }
+    }
+
     /// Brings the app forward with cooperative activation, falling back to a plain
     /// activation request. If lookup fails, yields by bundle id and opens the app with
     /// activation instead. `strategy`, when given, starts the outcome log line.
-    private static func bringForward(_ owner: TerminalMapping.Owner, strategy: String? = nil) {
+    static func bringForward(
+        _ owner: TerminalMapping.Owner, strategy: String? = nil, using io: ActivationIO = .live
+    ) {
         let prefix = "open session: " + (strategy.map { "\($0); " } ?? "")
-        switch forwardTarget(owner, running: running(owner)) {
-        case .application(let url, let configuration):
-            NSApp.yieldActivation(toApplicationWithBundleIdentifier: owner.bundleID)
-            NSWorkspace.shared.openApplication(at: url, configuration: configuration) { _, error in
+        if let target = io.lookup(owner) {
+            let accepted = io.activate(target)
+            AgentLog.info(prefix + "activating \(owner.bundleID) \(accepted ? "accepted" : "refused")")
+            io.reportFrontmost(owner.bundleID)
+        } else {
+            let configuration = NSWorkspace.OpenConfiguration()
+            configuration.activates = true
+            configuration.addsToRecentItems = false
+            io.open(owner.bundleID, URL(fileURLWithPath: owner.appPath), configuration) { error in
                 // Only domain and code: an error description may contain the app path.
                 let failure = error.map { error -> String in
                     let error = error as NSError
@@ -402,33 +437,12 @@ struct TerminalActivator: TerminalActivating {
                             AgentLog.info(prefix + "could not open \(owner.bundleID) (\(failure))")
                         } else {
                             AgentLog.info(prefix + "opened \(owner.bundleID)")
-                            reportFrontmost(expected: owner.bundleID)
+                            io.reportFrontmost(owner.bundleID)
                         }
                     }
                 }
             }
-        case .running(let target):
-            NSApp.yieldActivation(to: target)
-            var accepted = target.activate(from: NSRunningApplication.current, options: [])
-            if !accepted { accepted = target.activate() }
-            AgentLog.info(prefix + "activating \(owner.bundleID) \(accepted ? "accepted" : "refused")")
-            reportFrontmost(expected: owner.bundleID)
         }
-    }
-
-    /// The activation target: lookup failure must still attempt to open the owner app.
-    enum ForwardTarget {
-        case running(NSRunningApplication)
-        case application(URL, NSWorkspace.OpenConfiguration)
-    }
-
-    /// Chooses the activation route without activating anything, so nil lookup is testable.
-    static func forwardTarget(_ owner: TerminalMapping.Owner, running: NSRunningApplication?) -> ForwardTarget {
-        if let running { return .running(running) }
-        let configuration = NSWorkspace.OpenConfiguration()
-        configuration.activates = true
-        configuration.addsToRecentItems = false
-        return .application(URL(fileURLWithPath: owner.appPath), configuration)
     }
 
     /// Logs which lookup returned nil, never the pid or app path.

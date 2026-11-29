@@ -23,15 +23,19 @@ title holds a marker; a failed write; no tty), check that two Ghostty clicks run
 the other; and write the editor request into private and other
 folders (`0600`, atomic, never through a link, never into a folder others can reach).
 
-`TerminalActivationTests` exercises the shared activate-or-open decision without
-activating real apps: a nil running-app lookup selects the owner's app URL with
-activation enabled and recent items disabled; a found app keeps the existing target.
-This covers the fallback decision, not NSWorkspace completion or macOS foreground
+`TerminalActivationTests` calls `bringForward` with injected AppKit effects without
+activating real apps: a nil running-app lookup calls open with the owner's app URL,
+activation enabled and recent items disabled; a found app calls activate and never
+open. Returning early after a nil lookup fails the fallback test. This covers the
+adapter's routing and open configuration, not NSWorkspace completion or macOS foreground
 policy. The Ghostty yield-before-scripts ordering is checked in code review: it is a
 main-actor call before dispatch to the serial queue. An automated ordering test would
 need additional seams around NSApp and queue dispatch; live notification QA remains
-necessary. From another foreground app, repeat Ghostty clicks and check that Ghostty
-comes forward. If lookup fails, expect `lookup by pid nil`, then `lookup by bundle id
+necessary. Click a Ghostty notification from another app: Ghostty must come forward
+and the log must say `frontmost is com.mitchellh.ghostty`. Repeat with Ghostty's windows
+closed or minimised: the open fallback may send a reopen event and create a new window
+or un-minimise an existing one, just as Herdr's open fallback does. Record the observed
+window behaviour. If lookup fails, expect `lookup by pid nil`, then `lookup by bundle id
 nil`, followed by `opened com.mitchellh.ghostty` and a frontmost-app report (or `could
 not open` with error domain and code only), never a path, title, tty or token.
 
