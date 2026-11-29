@@ -15,8 +15,9 @@ Blossom for Codex. These identify the source; they are separate from our app ico
 
 ![Approve a Claude Code request from a macOS notification, deny a risky one, see when Claude finishes, then pick an answer to its question or open Reply… for every option plus a box for your own](docs/images/demo.gif)
 
-Install and usage guide videos are rendered from [docs/guides/](docs/guides/) with the
-toolkit's [guide renderer](../../scripts/guide-video/README.md).
+Guides: [Install guide (1 min)](docs/videos/install-guide.mp4) ·
+[Usage guide (1 min)](docs/videos/usage-guide.mp4). They are rendered from
+[docs/guides/](docs/guides/) with the toolkit's [guide renderer](../../scripts/guide-video/README.md).
 
 ## Install
 

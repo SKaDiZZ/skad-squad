@@ -10,6 +10,8 @@ Adding or changing modules? See [PLAYBOOK.md](PLAYBOOK.md).
 | [Hook Me Up](tools/hook-me-up/) | Answer Claude Code and Codex CLI from native macOS notifications. |
 | [agent-workflow](methodology/agent-workflow/) | Multiagent development methodology for Claude Code, Codex and Herdr Core. |
 
+Each module's README links its guide videos, where it has them.
+
 ## Install Hook Me Up
 
 Requires macOS 14 or later and Claude Code or Codex CLI. Codex setup is opt-in
