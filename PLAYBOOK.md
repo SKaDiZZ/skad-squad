@@ -21,8 +21,8 @@ AGENTS.md / Makefile              Contributor instructions / task shortcuts
   [Hook Me Up](tools/hook-me-up/README.md) is the current example.
 - `methodology/<name>/` owns its practices, runtime adapters and validation.
   [agent-workflow](methodology/agent-workflow/README.md) is the current example.
-- Root [scripts](scripts/) check shared concerns: marketplace consistency and
-  local setup. Keep module-specific scripts inside their module.
+- Root [scripts](scripts/) cover shared concerns: marketplace consistency, local
+  setup and guide videos. Keep module-specific scripts inside their module.
 - The [marketplace](.claude-plugin/marketplace.json) points to optional plugins
   within this checkout; it does not replace a module's installer or tests.
 - The root [Makefile](Makefile) delegates tool tasks and exposes shared checks.
@@ -33,6 +33,9 @@ AGENTS.md / Makefile              Contributor instructions / task shortcuts
 - [ ] Create `tools/<tool>/` or `methodology/<name>/` with only the files it needs.
 - [ ] Write its README: purpose, requirements, usage, checks and removal if installed.
       Link to deeper docs rather than duplicating them or adding empty scaffolding.
+- [ ] Optionally add guide videos (install, then everyday use) so people can see in a
+      minute whether the module is for them: specs in `<module>/docs/guides/`, rendered
+      with [guide-video](scripts/guide-video/README.md). Never commit the recordings.
 - [ ] Add its own tests and document how to run them; test installers in a fake HOME.
 - [ ] Add an installer/uninstaller if needed, following the consent rules below.
 - [ ] Add a row to the root [README table](README.md).
