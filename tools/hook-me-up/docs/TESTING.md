@@ -13,6 +13,11 @@ make signing-check # ad-hoc and identity signing, in a temporary folder
 make editor-extension-check  # the editor extension's JavaScript with a stand-in for VS Code (needs node)
 ```
 
+`AgentControllerTests` cover per-session request queues: arrival order, sound on
+promotion after an answer, close or timeout, mixed permissions/questions/plans,
+independent sessions, unaffected heads-ups, and release of the whole queue on
+Clear or Finished without posting the pending notifications.
+
 `HookMeUpTests` write title markers to a real pseudo-terminal (`openpty`) and read them
 back from its other end, and check that `/dev/null`, a regular file, a symlink to the
 terminal and another terminal are refused; read a process's controlling terminal (one
@@ -168,9 +173,12 @@ said otherwise, so that permission prompts actually appear.
 | 5 | Question with one choice (AskUserQuestion) | "project · Question", one button per option (up to 4) plus Reply… for your own answer (a reply of "1" is sent as "1", not as the first option). More than 4 options: numbered in the body, Reply… is the only action and shows as the button (number, label or your own text). |
 | 6 | Two questions, the second multi-select | "Question 1 of 2" → answer → "Question 2 of 2" appears (no second sound) with numbered options → Reply… "1, 3" → Claude reports both answers (multi-select joined with ", "). Reply "9" first → the question comes back with "⚠︎ Reply with option numbers, e.g. 1, 3" and nothing is sent. |
 | 7 | Plan mode (`ExitPlanMode`): Approve plan; another time Request changes… with text; once with empty text | "project · Plan to approve", body = plan title and first lines. Approve → Claude leaves plan mode and proceeds. Request changes → Claude stays in plan mode and revises with your text. Empty text → the notification comes back, nothing sent. |
-| 8 | Answer in the terminal while the notification shows | The notification disappears when the session finishes its turn (or with the next prompt); it does not become "Timed out" (when the turn ends within ~590 s of the request; a longer turn shows "Timed out" until the turn ends or, while paused, until the next prompt); no second decision. The log says `released 1 waiting request`. Known limitation: a background subagent's request shares its parent's session id, so it is withdrawn the same way if the main turn ends or a new prompt is sent before it is answered; it is then answered in the terminal (nothing is decided). |
+| 8 | Answer in the terminal while the notification shows | The notification disappears when the session finishes its turn (or with the next prompt); it does not become "Timed out" (when the turn ends within ~590 s of the request; a longer turn shows "Timed out" until the turn ends or, while paused, until the next prompt); no second decision. The log says `released 1 waiting request`. Claude Code leaves the answered hook waiting: queued notifications wait for its ~590 s timeout while the terminal shows the next dialogs; turn completion or a new prompt releases the whole queue. Known limitation: a background subagent's request shares its parent's session id, so it is withdrawn the same way if the main turn ends or a new prompt is sent before it is answered; it is then answered in the terminal (nothing is decided). |
 | 9 | Clear the notification (Notification Center → Clear) without answering | Nothing is decided; the terminal dialog still works. |
 | 10 | Wait 10 minutes on a request nobody answers | At ~590 s it becomes "project · Timed out" (silent, "Answer in the terminal: …"); the terminal dialog still works; it goes away with the session's next prompt. |
+| 10b | Parallel tool calls in one session, with both Banners and Alerts; a second session at the same time | One request notification per session at a time; answering each notification shows the next with sound, while the second session notifies independently. |
+
+Each queued hook's timeout runs from arrival; a request timing out while queued appears only as a silent "Timed out" heads-up.
 
 ## 2. Heads-ups
 
