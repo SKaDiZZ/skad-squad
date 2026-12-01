@@ -18,23 +18,6 @@ Blossom for Codex. These identify the source; they are separate from our app ico
 Guide: [How it works (1 min)](docs/videos/usage-guide.mp4). It is rendered from
 [docs/guides/](docs/guides/) with the toolkit's [guide renderer](../../scripts/guide-video/README.md).
 
-## Why Hook Me Up
-
-One of Hook Me Up's main goals, and its biggest benefit, is being environment-agnostic.
-Instead of a plugin built for one terminal, editor or agent, it defines one reusable
-interface for working with your agents: a native notification asks, your answer goes
-back to the session.
-
-- **Any TUI or desktop app.** Requests reach you wherever the session runs: Terminal,
-  iTerm2, Ghostty, VS Code, Cursor, Windsurf, Zed, Herdr or any other app that hosts the
-  CLI. Clicking a notification focuses the exact session in the apps listed in
-  [What you'll see](#what-youll-see); any other app comes to the front.
-- **No model lock-in.** It works at the harness level through hooks, so the model the
-  session uses doesn't matter.
-- **No harness lock-in.** Claude Code and Codex CLI share the same notifications and
-  answers. Supporting another CLI with hooks means mapping its events to the same
-  interface, not building a new tool.
-
 ## Install
 
 ```sh
