@@ -19,8 +19,10 @@ import HookMeUpCore
 ///
 /// Activation is cooperative (macOS 14): the notification click makes this app active,
 /// and it yields to the target app; macOS may still refuse, which the log shows. An app
-/// that is asked over AppleScript (Terminal, iTerm2, Ghostty) activates itself. Logs say
-/// what really happened (the strategy, the result and the frontmost app shortly after),
+/// that is asked over AppleScript (Terminal, iTerm2, Ghostty) activates itself.
+/// Ghostty receives the yield by bundle id before its scripts run, even if the running-app
+/// lookup fails. A failed lookup falls back to opening the owner app with activation.
+/// Logs say what really happened (the strategy, the result and the frontmost app shortly after),
 /// never a path, a title, a tty or a token. This is the only place the agent activates
 /// another app on purpose.
 ///
@@ -223,10 +225,12 @@ struct TerminalActivator: TerminalActivating {
     nonisolated static let ghosttyClicks = DispatchQueue(
         label: "io.github.robertodf99.hook-me-up.ghostty-clicks", qos: .userInitiated)
 
-    /// Ghostty: focuses the session's terminal, then brings Ghostty forward.
+    /// Ghostty: yields activation by bundle id before any scripts, focuses the session's
+    /// terminal, then brings Ghostty forward even if the running-app lookup fails.
     private static func focusGhosttyTerminal(
         folder: String, tty: String?, sessionPID: pid_t?, owner: TerminalMapping.Owner
     ) {
+        NSApp.yieldActivation(toApplicationWithBundleIdentifier: owner.bundleID)
         // osascript can block (macOS asks for Automation permission the first time): off the
         // main thread, after any earlier Ghostty click.
         ghosttyClicks.async {
@@ -378,24 +382,76 @@ struct TerminalActivator: TerminalActivating {
         }
     }
 
-    /// Brings the app forward with cooperative activation, falling back to a plain
-    /// activation request. `strategy`, when given, starts the log line.
-    private static func bringForward(_ owner: TerminalMapping.Owner, strategy: String? = nil) {
-        let prefix = "open session: " + (strategy.map { "\($0); " } ?? "")
-        guard let target = running(owner) else {
-            AgentLog.info(prefix + "\(owner.bundleID) is not running")
-            return
+    /// AppKit side effects for `bringForward`; replaced in tests to avoid activating apps.
+    @MainActor struct ActivationIO {
+        var lookup: (TerminalMapping.Owner) -> NSRunningApplication?
+        /// Yields by bundle id before opening the URL with the supplied configuration.
+        var open: (String, URL, NSWorkspace.OpenConfiguration, @escaping @Sendable (Error?) -> Void) -> Void
+        /// Yields to the running app, then tries cooperative and plain activation.
+        var activate: (NSRunningApplication) -> Bool
+        var reportFrontmost: (String) -> Void
+
+        static var live: ActivationIO {
+            ActivationIO(
+                lookup: { TerminalActivator.running($0) },
+                open: { bundleID, url, configuration, completion in
+                    NSApp.yieldActivation(toApplicationWithBundleIdentifier: bundleID)
+                    NSWorkspace.shared.openApplication(at: url, configuration: configuration) { _, error in
+                        completion(error)
+                    }
+                },
+                activate: { target in
+                    NSApp.yieldActivation(to: target)
+                    var accepted = target.activate(from: NSRunningApplication.current, options: [])
+                    if !accepted { accepted = target.activate() }
+                    return accepted
+                },
+                reportFrontmost: { TerminalActivator.reportFrontmost(expected: $0) })
         }
-        NSApp.yieldActivation(to: target)
-        var accepted = target.activate(from: NSRunningApplication.current, options: [])
-        if !accepted { accepted = target.activate() }
-        AgentLog.info(prefix + "activating \(owner.bundleID) \(accepted ? "accepted" : "refused")")
-        reportFrontmost(expected: owner.bundleID)
     }
 
+    /// Brings the app forward with cooperative activation, falling back to a plain
+    /// activation request. If lookup fails, yields by bundle id and opens the app with
+    /// activation instead. `strategy`, when given, starts the outcome log line.
+    static func bringForward(
+        _ owner: TerminalMapping.Owner, strategy: String? = nil, using io: ActivationIO = .live
+    ) {
+        let prefix = "open session: " + (strategy.map { "\($0); " } ?? "")
+        if let target = io.lookup(owner) {
+            let accepted = io.activate(target)
+            AgentLog.info(prefix + "activating \(owner.bundleID) \(accepted ? "accepted" : "refused")")
+            io.reportFrontmost(owner.bundleID)
+        } else {
+            let configuration = NSWorkspace.OpenConfiguration()
+            configuration.activates = true
+            configuration.addsToRecentItems = false
+            io.open(owner.bundleID, URL(fileURLWithPath: owner.appPath), configuration) { error in
+                // Only domain and code: an error description may contain the app path.
+                let failure = error.map { error -> String in
+                    let error = error as NSError
+                    return "\(error.domain) \(error.code)"
+                }
+                DispatchQueue.main.async {
+                    MainActor.assumeIsolated {
+                        if let failure {
+                            AgentLog.info(prefix + "could not open \(owner.bundleID) (\(failure))")
+                        } else {
+                            AgentLog.info(prefix + "opened \(owner.bundleID)")
+                            io.reportFrontmost(owner.bundleID)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// Logs which lookup returned nil, never the pid or app path.
     private static func running(_ owner: TerminalMapping.Owner) -> NSRunningApplication? {
-        NSRunningApplication(processIdentifier: owner.pid)
-            ?? NSRunningApplication.runningApplications(withBundleIdentifier: owner.bundleID).first
+        if let app = NSRunningApplication(processIdentifier: owner.pid) { return app }
+        AgentLog.info("open session: \(owner.bundleID) lookup by pid nil")
+        let app = NSRunningApplication.runningApplications(withBundleIdentifier: owner.bundleID).first
+        if app == nil { AgentLog.info("open session: \(owner.bundleID) lookup by bundle id nil") }
+        return app
     }
 
     /// Logs which app is frontmost shortly after, to tell a real activation from one macOS
