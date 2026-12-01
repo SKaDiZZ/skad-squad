@@ -1,7 +1,7 @@
 # Agent Workflow
 
-Agent Workflow is the way I work with agents in Claude Code and Codex,
-orchestrated through Herdr Core.
+Agent Workflow is a common way of working with agents in Claude Code and Codex,
+orchestrated through Herdr Core and proposed as a shared standard.
 It is a methodology, not a tool. The shared source is the
 [`agent-workflow` skill](skills/agent-workflow/SKILL.md), written in English;
 the five roles keep the same body in all three formats.

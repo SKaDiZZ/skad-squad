@@ -6,7 +6,7 @@ To add or change modules, read [PLAYBOOK.md](PLAYBOOK.md).
 
 To install or configure the methodology or tools, follow [INSTALL.md](INSTALL.md).
 
-- [Agent Workflow](methodology/agent-workflow/): the owner's way of working with
+- [Agent Workflow](methodology/agent-workflow/): a shared way of working with
   agents in Claude Code and Codex, orchestrated through Herdr Core, with a shared
   `agent-workflow` skill and roles.
 - [Hook Me Up](tools/hook-me-up/): a tool for answering Claude Code and Codex CLI

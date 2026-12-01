@@ -386,7 +386,7 @@ The agent writes its log to `~/Library/Logs/hook-me-up.log`.
 
 ## Feedback
 
-Tried it? Tell me what worked and what broke in
+Tried it? Tell us what worked and what broke in
 [Feedback & ideas](https://github.com/robertodf99/fde-toolkit/discussions/1); questions go to
 [Q&A](https://github.com/robertodf99/fde-toolkit/discussions/categories/q-a). For a bug,
 [open an issue](https://github.com/robertodf99/fde-toolkit/issues/new/choose) with the output

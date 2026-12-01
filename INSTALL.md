@@ -2,8 +2,8 @@
 
 Tell your agent: **“Follow https://github.com/robertodf99/fde-toolkit/blob/main/INSTALL.md”.**
 
-Set up Agent Workflow, the way I work with agents, and Hook Me Up, a small tool
-that makes daily work more efficient with macOS notifications you can answer.
+Set up Agent Workflow, the shared methodology for working with agents, and Hook Me Up,
+a small tool that makes daily work more efficient with macOS notifications you can answer.
 
 **Agent rules:** ask before installing software or changing user configuration;
 show proposed changes first. Never read, paste or use credentials, buy a plan,

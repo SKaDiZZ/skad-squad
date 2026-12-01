@@ -1,14 +1,15 @@
 # FDE Toolkit
 
-A methodology and small tools for my daily work as a Forward Deployed Engineer.
+A shared methodology for coding agents, plus small tools to make it more efficient.
 
 Setting up with an agent? Point it to [INSTALL.md](INSTALL.md).
 Adding or changing modules? See [PLAYBOOK.md](PLAYBOOK.md).
 
 ## Methodology
 
-[Agent Workflow](methodology/agent-workflow/) is how I work with agents in Claude Code
-and Codex, orchestrated through Herdr Core. It is a way of working, not a tool.
+[Agent Workflow](methodology/agent-workflow/) is a common way of working with agents in
+Claude Code and Codex, orchestrated through Herdr Core and proposed as a shared standard.
+It is a way of working, not a tool.
 
 ## Tools
 
