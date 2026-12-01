@@ -7,7 +7,7 @@ Adding or changing modules? See [PLAYBOOK.md](PLAYBOOK.md).
 
 | Tool | What it does |
 |---|---|
-| [Hook Me Up](tools/hook-me-up/) | Answer Claude Code and Codex CLI from native macOS notifications. |
+| [Hook Me Up](tools/hook-me-up/) | Answer Claude Code and Codex CLI from native macOS notifications, in any terminal or editor. |
 | [agent-workflow](methodology/agent-workflow/) | Multiagent development methodology for Claude Code, Codex and Herdr Core. |
 
 Each module's README links its usage guide video, where it has one.
