@@ -53,7 +53,7 @@ security, irreversible operations and deployment are sensitive, as are any areas
 
 ## Flow by level
 
-- **N0:** edit inline and verify the specific effect.
+- **N0:** edit inline, verify the specific effect and open the delivery PR.
 - **N1:** the coordinator prepares a brief with criteria and a check; dispatch
   implementer-simple. No reviewer: the coordinator reads the diff and verifies.
 - **N2:** brief and short plan by the coordinator, implementer, reproduction before
@@ -114,7 +114,7 @@ limitation; an inline review is not independent.
 Commits, PRs, tickets, plans, reviews, code comments and role reports use the project language resolved
 above. Follow [delivery.md](references/delivery.md): SHA, files, evidence per criterion, actual and omitted
 checks, risks, rounds and disposition of each finding. The coordinator independently verifies the SHA, diff,
-worktree status and evidence, and always delivers an **open PR** (branch `feat/`, `fix/`, `chore/`…; base
-feature → development → main) or the direct commit the user asks for. Record IDs, requested/confirmed models and approvals without secrets in
+worktree status and evidence, and always delivers an **open PR**, at every level including N0
+(branch `feat/`, `fix/`, `chore/`…; base feature → development → main) or the direct commit the user asks for. Record IDs, requested/confirmed models and approvals without secrets in
 private state, never in the public repo. Optional private unattended mode: [contract and
 approvals](references/unattended.md).

@@ -26,13 +26,15 @@ The coordinator runs `git rev-parse HEAD`, inspects `git diff <base> HEAD`
 and `git status --short`; cross-checks evidence and the reviewed SHA. A terminal's
 "done" status does not prove criteria. Do not claim a review before changes
 covers the corrected SHA. Outstanding required checks leave delivery in draft.
-If PR creation is authorised and checks/findings remain open, it must be a draft;
-do not create a PR or publish without applicable authorisation.
+With checks or findings still open, the delivery PR is a draft. Beyond that PR,
+do not publish without applicable authorisation.
 
 ## Delivery PR
 
-Every assignment that implements changes ends with an open PR: the work never
-stays only in the worktree or in the terminal session. This rule authorises the
+Every assignment that implements changes ends with an open PR, at every level
+including N0 inline edits. A session is forgotten once its tab closes, and the
+work done in it with it: the PR is the durable record, so the work never stays
+only in the worktree or in the terminal session. This rule authorises the
 coordinator to push the work branch and open the PR. It is replaced by a direct
 commit with push only when the user asks for one, to the branch they name.
 A planning-only assignment does not open a PR.
