@@ -165,10 +165,10 @@ stays outside quiet mode and delivers the final summary once the whole task is d
   A reply that can't be understood brings the question back with a hint.
 - Requests within a session queue in arrival order, showing one permission,
   question or plan notification at a time; different sessions can notify in parallel.
-  Answering the shown request in Claude Code's terminal leaves its hook waiting:
-  queued notifications wait for its ~590 s timeout while the terminal shows the next
-  dialogs; a finished turn or new prompt releases the whole queue.
-  Each queued hook's timeout runs from arrival; a request timing out while queued appears only as a silent "Timed out" heads-up.
+  Answering the shown request in Claude Code's terminal leaves its hook waiting, so
+  the queue waits for its ~590 s timeout (or the end of the turn) while the terminal
+  shows the next dialogs. Each queued hook's timeout runs from its arrival, so requests
+  that arrived with it usually time out too and only show as a silent "Timed out".
 - Answering needs an unlocked Mac, so nothing can be approved from the lock screen.
 - Notifications are grouped per repository, play the default sound once, and
   disappear when the request is answered here, cancelled, or the session moves on. A
