@@ -35,21 +35,6 @@ agents: one methodology and one way to answer them, whatever you run them in.
 - **No model lock-in.** Each role's model is a setting, not part of the method, so
   you can switch models without changing how you work.
 
-## Install Hook Me Up
-
-Requires macOS 14 or later and Claude Code or Codex CLI. Codex setup is opt-in
-with `--codex`; see the [Codex CLI instructions](tools/hook-me-up/README.md#codex-cli).
-The installer shows the settings diff
-and asks before adding hooks.
-
-```sh
-curl -fsSL https://raw.githubusercontent.com/robertodf99/fde-toolkit/main/tools/hook-me-up/install.sh | bash
-```
-
-See [Hook Me Up](tools/hook-me-up/README.md) for configuration, uninstalling and
-building from source. From a checkout, `make` builds Hook Me Up; tool targets can
-also be run with `make -C tools/hook-me-up <target>`.
-
 ## License
 
 [MIT](LICENSE).
