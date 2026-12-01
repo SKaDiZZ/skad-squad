@@ -2,6 +2,9 @@
 
 Tell your agent: **“Follow https://github.com/robertodf99/fde-toolkit/blob/main/INSTALL.md”.**
 
+Set up Agent Workflow, the way I work with agents, and Hook Me Up, a small tool
+that makes daily work more efficient with macOS notifications you can answer.
+
 **Agent rules:** ask before installing software or changing user configuration;
 show proposed changes first. Never read, paste or use credentials, buy a plan,
 or change global settings silently. Let the user handle sign-in. Stop and report
@@ -97,7 +100,7 @@ in every command below; never use `/tmp` or a worktree for methodology symlinks.
    `"$HOME/Applications/Hook Me Up.app/Contents/MacOS/hook-me-up-setup" doctor`.
    [First-run details](tools/hook-me-up/README.md#first-run).
 
-4. **Methodology:** run `bash "$HOME/fde-toolkit/methodology/agent-workflow/install.sh"`
+4. **Agent Workflow methodology:** run `bash "$HOME/fde-toolkit/methodology/agent-workflow/install.sh"`
    and show its dry-run plan. After approval, repeat with `--yes`.
    It links skills, roles and Herdr templates, backing up originals under
    `~/.local/share/agent-workflow/backups/`. For partial setups use
@@ -148,7 +151,7 @@ in every command below; never use `/tmp` or a worktree for methodology symlinks.
    Fix each ✗; confirm `claude plugin list` and `codex plugin list` show Superpowers
    enabled. For a smoke test, prepare a disposable project's **own Herdr space
    using step 6**, then ask:
-   “use the agent-workflow methodology to fix these two specific typos
+   “use the `agent-workflow methodology` to fix these two specific typos
    in known files, level N1”. Confirm N1 and a Codex tab in that space.
    A single-value change may be N0 and stay inline.
 

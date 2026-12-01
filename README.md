@@ -1,14 +1,22 @@
 # FDE Toolkit
 
-Tools for my daily work as a Forward Deployed Engineer.
+A methodology and small tools for my daily work as a Forward Deployed Engineer.
 
 Setting up with an agent? Point it to [INSTALL.md](INSTALL.md).
 Adding or changing modules? See [PLAYBOOK.md](PLAYBOOK.md).
 
-| Tool | What it does |
-|---|---|
-| [Hook Me Up](tools/hook-me-up/) | Answer Claude Code and Codex CLI from native macOS notifications. |
-| [agent-workflow](methodology/agent-workflow/) | Multiagent development methodology for Claude Code, Codex and Herdr Core. |
+## Methodology
+
+[Agent Workflow](methodology/agent-workflow/) is how I work with agents in Claude Code,
+Codex and Herdr Core. It is a way of working, not a tool.
+
+## Tools
+
+Tools are small, installable helpers that make the methodology's day-to-day work
+more efficient.
+
+- [Hook Me Up](tools/hook-me-up/): answer Claude Code and Codex CLI from native macOS
+  notifications.
 
 Each module's README links its usage guide video, where it has one.
 
@@ -21,7 +29,7 @@ agents: one methodology and one way to answer them, whatever you run them in.
 
 - **Any TUI or desktop app.** Work from Terminal, iTerm2, Ghostty, VS Code, Cursor,
   Herdr or whatever hosts your agent session.
-- **No harness lock-in.** The same agent-workflow skill and roles run in Claude Code,
+- **No harness lock-in.** The same `agent-workflow` skill and roles run in Claude Code,
   Codex and Herdr Core, and Hook Me Up answers both Claude Code and Codex CLI.
 - **No model lock-in.** Each role's model is a setting, not part of the method, so
   you can switch models without changing how you work.

@@ -129,7 +129,7 @@ syntax; they are text checks, not a full TOML parser or a query of effective pol
 
 Set `HOOK_ME_UP_QUIET=1` in a session's environment to suppress Finished and Waiting
 notifications for Claude Code and Codex. Permission prompts and notification cleanup
-still work. The agent-workflow Herdr role templates set this for workers; the coordinator
+still work. The Agent Workflow Herdr role templates set this for workers; the coordinator
 stays outside quiet mode and delivers the final summary once the whole task is done.
 
 - **Clicking a notification opens its session**: Terminal and iTerm2 select the exact

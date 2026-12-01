@@ -16,10 +16,12 @@ README.md / INSTALL.md            Discovery / user setup
 AGENTS.md / Makefile              Contributor instructions / task shortcuts
 ```
 
-- `tools/<tool>/` owns its implementation, dependencies, build and release assets.
+- `tools/<tool>/` holds a small, installable helper and owns its implementation,
+  dependencies, build and release assets.
   [Hook Me Up](tools/hook-me-up/README.md) is the current example.
-- `methodology/<name>/` owns its practices, runtime adapters and validation.
-  [agent-workflow](methodology/agent-workflow/README.md) is the current example.
+- `methodology/<name>/` defines a way of working and owns its practices, runtime
+  adapters and validation. [Agent Workflow](methodology/agent-workflow/README.md)
+  is the current example.
 - Root [scripts](scripts/) cover shared concerns: local setup and guide videos. Keep
   module-specific scripts inside their module.
 - The root [Makefile](Makefile) delegates tool tasks and exposes shared checks.
@@ -27,7 +29,9 @@ AGENTS.md / Makefile              Contributor instructions / task shortcuts
 
 ## Add a module
 
-- [ ] Create `tools/<tool>/` or `methodology/<name>/` with only the files it needs.
+- [ ] Choose a tool (an installable helper) or a methodology (a way of working).
+      Create `tools/<tool>/` or `methodology/<name>/`, respectively, with only the
+      files it needs.
 - [ ] Write its README: purpose, requirements, usage, checks and removal if installed.
       Link to deeper docs rather than duplicating them or adding empty scaffolding.
 - [ ] Optionally add a usage guide video so people can see in a minute whether the
@@ -36,7 +40,7 @@ AGENTS.md / Makefile              Contributor instructions / task shortcuts
       Installation is for agents (INSTALL.md), so modules have no install video.
 - [ ] Add its own tests and document how to run them; test installers in a fake HOME.
 - [ ] Add an installer/uninstaller if needed, following the consent rules below.
-- [ ] Add a row to the root [README table](README.md).
+- [ ] Add it to the matching Methodology or Tools section in the root [README](README.md).
 - [ ] Add its own CI workflow with path filters for the module and shared dependencies.
       See [Hook Me Up CI](.github/workflows/ci.yml) and
       [methodology CI](.github/workflows/methodology.yml).
@@ -65,7 +69,7 @@ profiles, overrides and run state outside the repository.
 - **Keep maintenance small.** Write short docs that link to the source of truth.
   Keep scripts focused, with shared checks at the root and tool scripts local.
 - **Isolate each change.** Use a worktree per change, one writer and the independent
-  review required by [agent-workflow](methodology/agent-workflow/skills/agent-workflow/SKILL.md).
+  review required by the [`agent-workflow` skill](methodology/agent-workflow/skills/agent-workflow/SKILL.md).
   Follow its triage and role contracts instead of duplicating them here.
   Make small, focused commits and submit changes through PRs.
 - **Verify before claiming success.** Reproduce bugs before fixing them, run real
@@ -74,15 +78,16 @@ profiles, overrides and run state outside the repository.
 
 ## Useful tools
 
-Tools the toolkit already uses (setup in [INSTALL.md](INSTALL.md)), alongside its own
-modules listed in the [README](README.md).
+External tools used to follow Agent Workflow and work on this toolkit (setup in
+[INSTALL.md](INSTALL.md)). The toolkit's own methodology and helpers are listed in
+the [README](README.md).
 
 | Tool | Use |
 |---|---|
 | [Claude Code](https://code.claude.com/docs/en/setup) | Work on repositories with an agent and skills. |
 | [Codex CLI](https://developers.openai.com/codex/cli) | Run coding tasks and the methodology's implementation roles. |
 | [Herdr Desktop + Core](https://herdr.dev/download/) | Dispatch roles into visible terminals and exchange task results. |
-| [Superpowers](https://github.com/obra/superpowers#installation) | Supply the development practices selected by agent-workflow triage. |
+| [Superpowers](https://github.com/obra/superpowers#installation) | Supply the development practices selected by Agent Workflow's triage. |
 | [jq](https://jqlang.org/download/) | Inspect JSON output, including Herdr space discovery. |
 | [gh](https://cli.github.com/) | Work with GitHub PRs and releases, and verify release attestations. |
 
