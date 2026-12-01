@@ -1,8 +1,10 @@
-# agent-workflow
+# Agent Workflow
 
-Multi-agent methodology in English for Claude Code, Codex and Herdr Core.
-The shared source is [SKILL.md](skills/agent-workflow/SKILL.md); the five roles
-keep the same body in all three formats.
+Agent Workflow is a common way of working with agents in Claude Code and Codex,
+orchestrated through Herdr Core and proposed as a shared standard.
+It is a methodology, not a tool. The shared source is the
+[`agent-workflow` skill](skills/agent-workflow/SKILL.md), written in English;
+the five roles keep the same body in all three formats.
 
 ## How it works
 
@@ -53,13 +55,13 @@ Only one implementer writes; roles never publish, merge or change the tracker.
 N0–N2 do not invoke brainstorming or writing-plans. N3 activates them only
 for open design or more than one task, respectively. Superpowers must be
 installed for the selected practices; this package does not vendor or copy it.
-The agent installs it as described in [INSTALL.md, step 2](../../INSTALL.md#2-clone-or-update).
+The agent installs it as described in [INSTALL.md, step 2](../../INSTALL.md).
 
 ## Quick start
 
-Follow [INSTALL.md](../../INSTALL.md) to prepare tools, dependencies,
+Follow [INSTALL.md](../../INSTALL.md) to set up the methodology, tools, dependencies,
 permissions and precedence from a terminal, and check the environment with one command.
-Then, in any project, ask “use the agent-workflow methodology” or invoke
+Then, in any project, ask “use the Agent Workflow methodology” or invoke
 `$agent-workflow`. Installation and restoration details follow below.
 
 ## Local installation
