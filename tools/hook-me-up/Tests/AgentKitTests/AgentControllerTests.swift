@@ -144,6 +144,162 @@ private struct Harness {
 
 @MainActor
 @Suite struct AgentControllerTests {
+    @Test func simultaneousPermissionsArePostedInArrivalOrderAsEachIsAnswered() async {
+        let h = Harness()
+        let requests = [request(), request(), request()]
+        let connections = requests.map { _ in FakeConnection() }
+        for (request, connection) in zip(requests, connections) {
+            let id = h.controller.register(connection)
+            h.controller.received(.request(request), from: id)
+        }
+        await h.controller.settle()
+        #expect(h.presenter.posted.map(\.identifier) == [requests[0].id.uuidString])
+        #expect(h.controller.store.entries.map(\.id) == requests.map(\.id))
+        #expect(connections.allSatisfy { $0.sent.isEmpty && !$0.isClosed })
+
+        await h.respond(.action("approve"), to: requests[0].id)
+        #expect(connections[0].sent == [decided(requests[0].id, .approve)])
+        #expect(connections[0].isClosed)
+        #expect(Set(h.presenter.visible.keys) == [requests[1].id.uuidString])
+        #expect(connections[1].sent.isEmpty && !connections[1].isClosed)
+        #expect(connections[2].sent.isEmpty && !connections[2].isClosed)
+
+        await h.respond(.action("deny"), to: requests[1].id)
+        #expect(connections[1].sent == [decided(requests[1].id, .deny)])
+        #expect(connections[1].isClosed)
+        #expect(Set(h.presenter.visible.keys) == [requests[2].id.uuidString])
+        await h.respond(.action("approve"), to: requests[2].id)
+        #expect(connections[2].sent == [decided(requests[2].id, .approve)])
+        #expect(connections[2].isClosed)
+        #expect(h.presenter.posted.map(\.identifier) == requests.map { $0.id.uuidString })
+        #expect(h.presenter.posted.map(\.playsSound) == [true, true, true])
+        #expect(h.presenter.visible.isEmpty)
+        #expect(h.controller.store.entries.isEmpty)
+    }
+
+    @Test(arguments: ["close", "timeout", "open"])
+    func endingTheShownRequestPostsTheNextWithSound(ending: String) async {
+        let h = Harness()
+        let first = request()
+        let next = request()
+        let (firstConnection, firstID) = await h.send(.request(first))
+        let (nextConnection, _) = await h.send(.request(next))
+        #expect(h.presenter.posted.map(\.identifier) == [first.id.uuidString])
+
+        switch ending {
+        case "close":
+            h.controller.closed(firstID)
+        case "timeout":
+            h.controller.received(.timedOut(id: first.id), from: firstID)
+            h.controller.closed(firstID)
+        default:
+            await h.respond(.defaultClick, to: first.id)
+        }
+        await h.controller.settle()
+        #expect(h.presenter.visible[next.id.uuidString]?.playsSound == true)
+        #expect(h.presenter.posted.filter { $0.identifier == next.id.uuidString }.count == 1)
+        #expect(nextConnection.sent.isEmpty && !nextConnection.isClosed)
+        if ending == "timeout" {
+            #expect(h.presenter.visible[first.id.uuidString]?.categoryIdentifier == "timed-out")
+            #expect(h.presenter.visible[first.id.uuidString]?.playsSound == false)
+            #expect(firstConnection.sent.isEmpty)
+        } else {
+            #expect(Set(h.presenter.visible.keys) == [next.id.uuidString])
+        }
+    }
+
+    @Test func sessionsHaveIndependentQueuesEvenInTheSameProject() async {
+        let h = Harness()
+        let first = request()
+        let queued = request()
+        let other = request(session: "s2")
+        let otherQueued = request(session: "s2")
+        _ = await h.send(.request(first))
+        _ = await h.send(.request(queued))
+        _ = await h.send(.request(other))
+        let (otherConnection, _) = await h.send(.request(otherQueued))
+        #expect(h.presenter.posted.map(\.identifier) == [first.id.uuidString, other.id.uuidString])
+        await h.respond(.action("approve"), to: first.id)
+        #expect(Set(h.presenter.visible.keys) == [queued.id.uuidString, other.id.uuidString])
+        #expect(h.presenter.posted.map(\.playsSound) == [true, true, true])
+        #expect(otherConnection.sent.isEmpty && !otherConnection.isClosed)
+    }
+
+    @Test func questionsAndPlansShareTheQueueUntilTheWholeRequestIsAnswered() async {
+        let h = Harness()
+        let first = request()
+        let question = request(kind: .question, input: twoQuestions)
+        let plan = request(kind: .plan, input: .object(["plan": "# Add a cache"]))
+        _ = await h.send(.request(first))
+        let (questionConnection, _) = await h.send(.request(question))
+        let (planConnection, _) = await h.send(.request(plan))
+        #expect(h.presenter.posted.map(\.identifier) == [first.id.uuidString])
+
+        await h.respond(.action("approve"), to: first.id)
+        #expect(Set(h.presenter.visible.keys) == [question.id.uuidString])
+        #expect(h.presenter.visible[question.id.uuidString]?.playsSound == true)
+        await h.respond(.action("option-0"), to: question.id)
+        #expect(Set(h.presenter.visible.keys) == [question.id.uuidString])
+        #expect(h.presenter.visible[question.id.uuidString]?.playsSound == false)
+        #expect(questionConnection.sent.isEmpty)
+        #expect(planConnection.sent.isEmpty && !planConnection.isClosed)
+
+        await h.respond(.text(action: "reply", text: "2"), to: question.id)
+        #expect(
+            questionConnection.sent == [
+                decided(
+                    question.id,
+                    .answer([
+                        "Which colour?": "Blue", "Which do you like?": "Orange",
+                    ]))
+            ])
+        #expect(Set(h.presenter.visible.keys) == [plan.id.uuidString])
+        #expect(h.presenter.visible[plan.id.uuidString]?.playsSound == true)
+        await h.respond(.action("approve-plan"), to: plan.id)
+        #expect(planConnection.sent == [decided(plan.id, .approvePlan)])
+        #expect(h.presenter.visible.isEmpty)
+    }
+
+    @Test(arguments: [EntryKind.finished, .waiting])
+    func headsUpsDoNotWaitBehindBlockingRequests(kind: EntryKind) async {
+        let h = Harness()
+        let first = request()
+        let queued = request()
+        let (firstConnection, _) = await h.send(.request(first))
+        let (queuedConnection, _) = await h.send(.request(queued))
+        _ = await h.send(
+            .notify(
+                NotifyEnvelope(
+                    sessionID: "s1", project: acme, kind: kind, message: "Update", terminal: hint)))
+        #expect(h.presenter.visible.values.contains { $0.body == "Update" })
+        if kind == .finished {
+            #expect(firstConnection.sent == [.response(ResponseEnvelope(id: first.id, outcome: .paused))])
+            #expect(queuedConnection.sent == [.response(ResponseEnvelope(id: queued.id, outcome: .paused))])
+            #expect(firstConnection.isClosed && queuedConnection.isClosed)
+            #expect(h.controller.store.entries.map(\.kind) == [.finished])
+            #expect(!h.presenter.posted.contains { $0.identifier == queued.id.uuidString })
+        } else {
+            #expect(firstConnection.sent.isEmpty && queuedConnection.sent.isEmpty)
+            #expect(h.presenter.posted.map(\.identifier).first == first.id.uuidString)
+            #expect(!h.presenter.posted.contains { $0.identifier == queued.id.uuidString })
+        }
+    }
+
+    @Test func clearReleasesTheWholeQueueWithoutPostingItsPendingNotifications() async {
+        let h = Harness()
+        let first = request()
+        let queued = request()
+        let (firstConnection, _) = await h.send(.request(first))
+        let (queuedConnection, _) = await h.send(.request(queued))
+        _ = await h.send(.clear(sessionID: "s1"))
+        #expect(firstConnection.sent == [.response(ResponseEnvelope(id: first.id, outcome: .paused))])
+        #expect(queuedConnection.sent == [.response(ResponseEnvelope(id: queued.id, outcome: .paused))])
+        #expect(firstConnection.isClosed && queuedConnection.isClosed)
+        #expect(h.presenter.posted.map(\.identifier) == [first.id.uuidString])
+        #expect(h.presenter.visible.isEmpty)
+        #expect(h.controller.store.entries.isEmpty)
+    }
+
     @Test func aRequestIsPostedWithSoundAndApprovingItAnswersTheHookOnceAndRemovesIt() async {
         let h = Harness()
         let r = request()

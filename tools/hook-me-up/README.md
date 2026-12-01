@@ -163,6 +163,8 @@ stays outside quiet mode and delivers the final summary once the whole task is d
   you hover the notification, so the most likely answer comes first.
 - Several questions arrive one at a time; Claude gets all the answers after the last.
   A reply that can't be understood brings the question back with a hint.
+- Requests within a session queue in arrival order, showing one permission,
+  question or plan notification at a time; different sessions can notify in parallel.
 - Answering needs an unlocked Mac, so nothing can be approved from the lock screen.
 - Notifications are grouped per repository, play the default sound once, and
   disappear when the request is answered here, cancelled, or the session moves on. A

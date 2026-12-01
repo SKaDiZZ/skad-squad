@@ -13,6 +13,11 @@ make signing-check # ad-hoc and identity signing, in a temporary folder
 make editor-extension-check  # the editor extension's JavaScript with a stand-in for VS Code (needs node)
 ```
 
+`AgentControllerTests` cover per-session request queues: arrival order, sound on
+promotion after an answer, close or timeout, mixed permissions/questions/plans,
+independent sessions, unaffected heads-ups, and release of the whole queue on
+Clear or Finished without posting the pending notifications.
+
 `HookMeUpTests` write title markers to a real pseudo-terminal (`openpty`) and read them
 back from its other end, and check that `/dev/null`, a regular file, a symlink to the
 terminal and another terminal are refused; read a process's controlling terminal (one

@@ -4,7 +4,7 @@ import HookMeUpCore
 import HookMeUpIPC
 
 /// Runs the agent: accepts hook connections, feeds their messages to `AgentCore`,
-/// executes its effects and keeps one native notification per entry.
+/// executes its effects and shows the oldest live request per session plus heads-ups.
 ///
 /// Everything runs on the main actor. Socket events and notification responses are
 /// handled one at a time, in arrival order: a request waits for its authorization
@@ -331,7 +331,15 @@ public final class AgentController: ObservableObject {
     }
 
     private func syncNotifications() {
-        let desired = core.store.entries.map { entry in
+        var sessionsWithRequest: Set<String> = []
+        let visible = core.store.entries.filter { entry in
+            guard entry.state == .pending,
+                entry.kind == .permission || entry.kind == .question || entry.kind == .plan
+            else { return true }
+            // Entries are in arrival order; queued hooks keep waiting in the store.
+            return sessionsWithRequest.insert(entry.sessionID).inserted
+        }
+        let desired = visible.map { entry in
             NativeNotification.spec(
                 for: entry, request: core.request(for: entry.id),
                 progress: core.questionProgress(for: entry.id))
