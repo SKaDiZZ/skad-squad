@@ -151,7 +151,7 @@ in every command below; never use `/tmp` or a worktree for methodology symlinks.
    Fix each ✗; confirm `claude plugin list` and `codex plugin list` show Superpowers
    enabled. For a smoke test, prepare a disposable project's **own Herdr space
    using step 6**, then ask:
-   “use the `agent-workflow methodology` to fix these two specific typos
+   “use the Agent Workflow methodology to fix these two specific typos
    in known files, level N1”. Confirm N1 and a Codex tab in that space.
    A single-value change may be N0 and stay inline.
 

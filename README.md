@@ -7,8 +7,8 @@ Adding or changing modules? See [PLAYBOOK.md](PLAYBOOK.md).
 
 ## Methodology
 
-[Agent Workflow](methodology/agent-workflow/) is how I work with agents in Claude Code,
-Codex and Herdr Core. It is a way of working, not a tool.
+[Agent Workflow](methodology/agent-workflow/) is how I work with agents in Claude Code
+and Codex, orchestrated through Herdr Core. It is a way of working, not a tool.
 
 ## Tools
 
@@ -29,8 +29,8 @@ agents: one methodology and one way to answer them, whatever you run them in.
 
 - **Any TUI or desktop app.** Work from Terminal, iTerm2, Ghostty, VS Code, Cursor,
   Herdr or whatever hosts your agent session.
-- **No harness lock-in.** The same `agent-workflow` skill and roles run in Claude Code,
-  Codex and Herdr Core, and Hook Me Up answers both Claude Code and Codex CLI.
+- **No harness lock-in.** The same `agent-workflow` skill and roles work with Claude Code
+  and Codex, with Herdr Core for orchestration. Hook Me Up answers both CLIs.
 - **No model lock-in.** Each role's model is a setting, not part of the method, so
   you can switch models without changing how you work.
 
