@@ -1,8 +1,26 @@
 # Native dispatch in Claude Code
 
 Dispatch and precedence: [SKILL.md](../SKILL.md#default-assignment).
+
+## When it applies
+
+Native dispatch is the fallback whenever Herdr dispatch is not possible: the
+coordinator is not in a Herdr pane (`HERDR_ENV` is not `1`), `herdr` is missing,
+or `herdr status server --json` does not report the server running and
+compatible. Non-interactive runs (`claude -p`, unattended mode) are always native.
+Choose the dispatch once, before the first role of a task, and record it in
+private state. If Herdr fails while a Herdr role is still alive, report a blocker
+instead of switching: a native implementer would be a second writer.
+
+Before the first dispatch, tell the user:
+"Herdr unavailable (<reason>): dispatching <role> as a native Claude Code sub-agent."
+Triage, gates, rounds and delivery stay the same as with Herdr.
+
+## Dispatch
+
 Check that the agents are available in `claude agents` and that the runtime
-supports the requested model. Use the filename under `~/.claude/agents/`.
+supports the requested model. The roles are the files installed under
+`~/.claude/agents/`; use the filename (the role name) as `subagent_type`.
 
 1. Resolve the base and worktree; use EnterWorktree when appropriate and available.
    Do not copy .env or inherit data from another environment.
@@ -18,3 +36,11 @@ supports the requested model. Use the filename under `~/.claude/agents/`.
 If Agent or the model is unavailable, declare the limitation and do not present
 an inline reading as independent review. Present a human gate with a reviewable
 artifact only if approval is missing; preserve all existing approvals.
+
+## Questions
+
+Native roles cannot message the coordinator mid-turn, so they return a
+`Question: <decision> Options: … Recommended: …` in their final report. Answer
+from the brief and repo rules when possible; otherwise ask the user with
+AskUserQuestion and the role's options. Send the answer with SendMessage to the
+same agent ID. A role that returned a Question has not delivered yet.

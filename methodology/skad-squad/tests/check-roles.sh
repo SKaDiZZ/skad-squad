@@ -94,7 +94,16 @@ if check(skill.is_file(), "SKILL.md present"):
     check(bool(re.search(r"^description: Use when", skill.read_text(), re.M)), "discoverable description")
     check("[question relay](references/herdr-hc.md#question-relay)" in skill.read_text(),
           "SKILL.md points to the coordinator question relay")
+    skill_text = skill.read_text()
+    check("HERDR_ENV" in skill_text and "[Claude Code](references/claude-code.md)" in skill_text
+          and "no native substitution" not in skill_text and "no automatic fallback" not in skill_text,
+          "SKILL.md: native fallback outside Herdr")
+claude_code = (root / "skills/skad-squad/references/claude-code.md").read_text()
+check("HERDR_ENV" in claude_code and "~/.claude/agents" in claude_code, "claude-code.md: fallback conditions")
 herdr = (root / "skills/skad-squad/references/herdr-hc.md").read_text()
+before_launching = re.search(r"^## Before launching\n(.*?)(?=\n## |\Z)", herdr, re.M | re.S)
+check(before_launching is not None and "report a blocker" not in before_launching[1]
+      and "claude-code.md" in before_launching[1], "herdr-hc.md: no blocker without Herdr")
 relay_section = re.search(r"^## Question relay\n\n(.*?)(?=\n## |\Z)", herdr, re.M | re.S)
 coordinator_relay = " ".join(relay_section[1].split()) if relay_section else ""
 check(all(fragment in coordinator_relay for fragment in

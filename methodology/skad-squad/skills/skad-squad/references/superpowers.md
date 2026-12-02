@@ -2,7 +2,7 @@
 
 Triage in SKILL.md takes precedence over Superpowers descriptions. Repo skills
 replace equivalent practices when they are the adopted standard.
-The table applies to canonical Herdr dispatch. The coordinator retains control
+The table applies to Herdr and native dispatch. The coordinator retains control
 of phases; workers perform only the assigned role.
 
 | Skill | N0 | N1 | N2 | N3 |
@@ -17,8 +17,8 @@ of phases; workers perform only the assigned role.
 | executing-plans | Never | Never | Never | Never |
 | finishing-a-development-branch | Does not authorise merge, publication or closure | Same | Same | Same |
 
-With Herdr, DO NOT invoke subagent-driven-development or requesting-code-review:
-their native dispatches would duplicate roles. The reviewer is always this
+In any dispatch, DO NOT invoke subagent-driven-development or requesting-code-review:
+their own dispatches would duplicate roles. The reviewer is always this
 methodology's `reviewer` role.
 
 ## Extracted practices

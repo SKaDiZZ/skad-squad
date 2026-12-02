@@ -11,7 +11,8 @@ and never omit arguments of a mutating command to probe it.
 
 1. The coordinator must run inside a Herdr pane: `test "${HERDR_ENV:-}" = 1`. Then
    `herdr status server --json` must report the server running and compatible. Otherwise
-   report a blocker; never control the user's focused session from outside Herdr.
+   use native dispatch ([claude-code.md](claude-code.md)) and say so; never control the
+   user's session from outside Herdr.
 2. The coordinator's ID is its own pane: `coordinator="$HERDR_PANE_ID"`. Roles open in the
    coordinator's workspace, `$HERDR_WORKSPACE_ID`; do not create workspaces, worktrees or
    different cwds unless the assignment names them.

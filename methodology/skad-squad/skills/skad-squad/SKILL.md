@@ -11,12 +11,12 @@ orchestrate agents.
 
 ## Default assignment
 
-The coordinator is the user's session. The planner and reviewer use **Claude Opus**; implementers use
-**Claude**: Sonnet/high for mechanical work, Opus/high for normal work and Opus/xhigh for
-sensitive work. The canonical dispatch is [Herdr](references/herdr-hc.md): run the roles required by triage
-in order, one per phase, waiting for each result before the next. Native dispatch uses a single runtime as a
-non-interactive fallback: `claude -p`, `codex exec` or unattended mode ("Herdr does not apply"). In an
-interactive session, Herdr missing or unresponsive = report a blocker, with no automatic fallback.
+The coordinator is the user's session. Planner and reviewer use **Claude Opus**; implementers use **Claude**:
+Sonnet/high for mechanical work, Opus/high for normal work and Opus/xhigh for sensitive work. Run the roles
+required by triage in order, one per phase, waiting for each result before the next. Inside a Herdr pane
+(`HERDR_ENV=1`, server running and compatible), dispatch through [Herdr](references/herdr-hc.md); otherwise
+(no Herdr pane, herdr missing, server down or incompatible; also `claude -p`, `codex exec`, unattended mode)
+dispatch the same roles as native sub-agents ([Claude Code](references/claude-code.md)), say so, and keep triage, gates and delivery.
 
 In Claude Code, the coordinator asks the user only with AskUserQuestion; plan approval offers
 "Approve" / "Request changes". Other runtimes use their own structured question prompt when available.
@@ -68,7 +68,7 @@ Authentication, SQL, migrations, security, irreversible operations, deployment a
 
 For "plan", deliver the plan and stop without implementing, regardless of level. Always use
 verification-before-completion. At N2/N3 use test-driven-development for features/bugs and
-systematic-debugging for bugs or unexpected failures. With Herdr **DO NOT invoke subagent-driven-development
+systematic-debugging for bugs or unexpected failures. In any dispatch **DO NOT invoke subagent-driven-development
 or requesting-code-review**; use their [extracted practices](references/superpowers.md). The reviewer is
 always this methodology's reviewer role. **Never executing-plans**: the coordinator only implements at N0.
 
@@ -99,11 +99,11 @@ With a ticket, read criteria, relationships and blockers from the tracker via MC
 project identity. Tracker changes require user instructions or an explicit repo rule and are carried out by
 the coordinator.
 
-Read [roles.md](references/roles.md) for models, contracts and permissions. In interactive sessions follow
+Read [roles.md](references/roles.md) for models, contracts and permissions. Inside Herdr follow
 [Herdr](references/herdr-hc.md) and the optional overrides in `~/.config/skad-squad/HERDR.md`. Each role
 runs in its own background tab of the coordinator's Herdr workspace; the coordinator focuses it only if the
-user asks. If required Herdr is unavailable, report a blocker, with no native
-substitution.
+user asks. Outside Herdr, use native dispatch as in Default assignment. Choose the dispatch once per task
+and record it; if Herdr fails while a Herdr role is alive, report a blocker instead of switching.
 
 Native references: [Claude Code](references/claude-code.md) and [Codex](references/codex.md). This
 methodology authorises the models in roles.md for that dispatch. If you cannot delegate, declare the
