@@ -49,7 +49,7 @@ links = [(home / ('.' + runtime) / 'skills/skad-squad', package / 'skills/skad-s
 for destination, source, files in (
     ('.claude/agents', 'agents', [r + '.md' for r in roles]),
     ('.config/skad-squad/.codex/agents', 'codex/agents', [r.replace('-', '_') + '.toml' for r in roles]),
-    ('.config/herdr-core/templates', 'hc/templates', ['aw-' + r + '.md' for r in roles]),
+    ('.config/skad-squad/templates', 'herdr/templates', ['ss-' + r + '.md' for r in roles]),
 ):
     links += [(home / destination / name, package / source / name) for name in files]
 temporary = ('/tmp/', '/private/tmp/', '/var/tmp/', '/private/var/tmp/', '/var/folders/', '/private/var/folders/')
@@ -57,8 +57,8 @@ stable = (checkout / '.git').is_dir() and not str(checkout).startswith(temporary
 linked = stable and all(link.is_symlink() and source.exists() and link.resolve() == source.resolve() for link, source in links)
 report(linked, 'Methodology links (17, same stable checkout)', 'Run the methodology installer from a stable clone, not /tmp or a worktree')
 
-templates = home / '.config/herdr-core/templates'
-report(all((templates / ('aw-' + r + '.md')).is_file() for r in roles), 'Five aw-* templates readable', 'Run install.sh --only hc after reviewing its dry-run')
+templates = home / '.config/skad-squad/templates'
+report(all((templates / ('ss-' + r + '.md')).is_file() for r in roles), 'Five ss-* templates readable', 'Run install.sh --only herdr after reviewing its dry-run')
 legacy_line = 'Para trabajo de desarrollo usa la skill skad-squad; su triaje decide qué skills de Superpowers aplican.'
 line = 'For development work use the skad-squad skill; its triage decides which Superpowers skills apply.'
 for name in ('.claude/CLAUDE.md', '.codex/AGENTS.md'):

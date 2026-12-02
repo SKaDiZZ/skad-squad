@@ -104,14 +104,19 @@ in every command below; never use `/tmp` or a worktree for methodology symlinks.
    and show its dry-run plan. After approval, repeat with `--yes`.
    It links skills, roles and Herdr templates, backing up originals under
    `~/.local/share/skad-squad/backups/`. For partial setups use
-   `--only claude|codex|hc`; the checker reports omitted components.
+   `--only claude|codex|herdr`; the checker reports omitted components.
    The optional private profile field `language: es` or `language: en` controls
    deliverables: repo AGENTS.md / CLAUDE.md → profile `language` → predominant
    language of existing commits and docs → English. The coordinator states it in
    the brief; roles apply the rule if absent. This covers commits, PRs, tickets,
    plans, reviews, code comments and role reports, independently of the methodology's
-   language. Existing `language` fields need no changes. Update private HERDR.md,
-   profiles and runners (`WORKFLOW*.md`) that name old roles or `aw-*` templates:
+   language. Existing `language` fields need no changes. The Herdr templates moved
+   from `~/.config/herdr-core/templates/aw-<role>.md` to
+   `~/.config/skad-squad/templates/ss-<role>.md`: the installer migrates the links it
+   owns (`MIGRATE` lines in the dry-run), restores any original it had backed up and
+   preserves other files. Update private HERDR.md, profiles and runners
+   (`WORKFLOW*.md`) that name old roles or templates: `aw-<role>` → `ss-<role>`,
+   `~/.config/herdr-core/templates` → `~/.config/skad-squad/templates`, and
    `planificador` → `planner`, `implementador-simple` → `implementer-simple`,
    `implementador` → `implementer`, `implementador-delicado` → `implementer-sensitive`,
    `revisor` → `reviewer`. Apply these renames to template names too. For TOML
@@ -143,7 +148,7 @@ in every command below; never use `/tmp` or a worktree for methodology symlinks.
 
 6. **Herdr:** run `herdr` in a terminal and start the coordinator (Claude Code or
    Codex) inside a Herdr pane opened in the target project, so `HERDR_ENV=1`. Roles open as
-   background tabs in that workspace. Details: [Herdr protocol](methodology/skad-squad/skills/skad-squad/references/herdr-hc.md).
+   background tabs in that workspace. Details: [Herdr protocol](methodology/skad-squad/skills/skad-squad/references/herdr.md).
 
 7. **Verify:** `bash "$HOME/fde-toolkit/scripts/check-setup.sh"` (offline, read-only).
    Fix each ✗; confirm `claude plugin list` and `codex plugin list` show Superpowers

@@ -43,7 +43,7 @@ a Herdr pane, checks the server first and reads every ID from herdr's JSON respo
    squad launch "$role" "$name" "$worktree" "$brief_file"
    ```
 
-   `launch` reads the role's template, `~/.config/herdr-core/templates/aw-$role.md`. Its
+   `launch` reads the role's template, `~/.config/skad-squad/templates/ss-$role.md`. Its
    `command:` is `env HOOK_ME_UP_QUIET=1 <cli> <args…>`: the env pair goes to the tab, `<cli>`
    is the Herdr agent kind (`claude` or `codex`) and the remaining words are native arguments,
    split on single spaces, with the final `--` dropped. It opens a background tab labelled

@@ -45,7 +45,7 @@ report back to your coordinator pane. Outside Herdr (or when its server is down)
 coordinator says so and dispatches the same roles as
 [native Claude Code sub-agents](methodology/skad-squad/skills/skad-squad/references/claude-code.md).
 Full details: [methodology README](methodology/skad-squad/),
-[Herdr protocol](methodology/skad-squad/skills/skad-squad/references/herdr-hc.md) and
+[Herdr protocol](methodology/skad-squad/skills/skad-squad/references/herdr.md) and
 [INSTALL.md](INSTALL.md). To remove everything: `install.sh --uninstall --yes`.
 
 ## What's different from upstream

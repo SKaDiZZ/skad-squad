@@ -13,8 +13,8 @@ import tempfile
 
 root = Path(sys.argv[1])
 script = root / "skills/skad-squad/scripts/squad"
-templates_dir = root / "hc/templates"
-template_prefix = "aw-"
+templates_dir = root / "herdr/templates"
+template_prefix = "ss-"
 roles = ("planner", "implementer-simple", "implementer", "implementer-sensitive", "reviewer")
 failures = []
 

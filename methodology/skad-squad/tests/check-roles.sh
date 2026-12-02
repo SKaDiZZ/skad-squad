@@ -26,25 +26,25 @@ def markdown(path):
 for folder, suffix, names in (
         ("agents", ".md", set(roles)),
         ("codex/agents", ".toml", {role.replace("-", "_") for role in roles}),
-        ("hc/templates", ".md", {f"aw-{role}" for role in roles})):
+        ("herdr/templates", ".md", {f"ss-{role}" for role in roles})):
     check({p.stem for p in (root / folder).glob(f"*{suffix}")} == names,
           f"{folder}: exactly the five expected roles")
 for role in roles:
     try:
         native = markdown(root / f"agents/{role}.md")
-        hc_path = root / f"hc/templates/aw-{role}.md"
-        hc = markdown(hc_path)
+        herdr_path = root / f"herdr/templates/ss-{role}.md"
+        template = markdown(herdr_path)
         toml = (root / f"codex/agents/{role.replace('-', '_')}.toml").read_text()
         body = re.search(r'developer_instructions = """\n(.*?)\n"""', toml, re.S)
-        check(hc.count(question_relay) == 1, f"{role}: decision relay ends the turn and resumes in the same session")
-        shared_hc = hc.replace(question_relay + "\n\n", "", 1)
-        check(body is not None and native == shared_hc == body[1].strip(),
+        check(template.count(question_relay) == 1, f"{role}: decision relay ends the turn and resumes in the same session")
+        shared = template.replace(question_relay + "\n\n", "", 1)
+        check(body is not None and native == shared == body[1].strip(),
               f"{role}: shared body parity across three runtimes, apart from the Herdr decision relay")
         contract = " ".join(native.split("## Delivery contract", 1)[-1].split())
         check("## Delivery contract" in native and "brief file" in contract
               and "report path given in the assignment" in contract,
               f"{role}: delivery contract: brief file and report path")
-        command = hc_path.read_text().split("command: ", 1)[1].splitlines()[0]
+        command = herdr_path.read_text().split("command: ", 1)[1].splitlines()[0]
         tab_argv = command.split(" ")
         check(tab_argv[:2] == ["env", "HOOK_ME_UP_QUIET=1"], f"{role}: quiet Herdr worker")
         check(all(tab_argv) and len(tab_argv) == len(shlex.split(command)),
@@ -96,7 +96,7 @@ skill = root / "skills/skad-squad/SKILL.md"
 if check(skill.is_file(), "SKILL.md present"):
     check(len(skill.read_text().splitlines()) <= 120, "SKILL.md at most 120 lines")
     check(bool(re.search(r"^description: Use when", skill.read_text(), re.M)), "discoverable description")
-    check("[question relay](references/herdr-hc.md#question-relay)" in skill.read_text(),
+    check("[question relay](references/herdr.md#question-relay)" in skill.read_text(),
           "SKILL.md points to the coordinator question relay")
     skill_text = skill.read_text()
     check("HERDR_ENV" in skill_text and "[Claude Code](references/claude-code.md)" in skill_text
@@ -104,10 +104,10 @@ if check(skill.is_file(), "SKILL.md present"):
           "SKILL.md: native fallback outside Herdr")
 claude_code = (root / "skills/skad-squad/references/claude-code.md").read_text()
 check("HERDR_ENV" in claude_code and "~/.claude/agents" in claude_code, "claude-code.md: fallback conditions")
-herdr = (root / "skills/skad-squad/references/herdr-hc.md").read_text()
+herdr = (root / "skills/skad-squad/references/herdr.md").read_text()
 before_launching = re.search(r"^## Before launching\n(.*?)(?=\n## |\Z)", herdr, re.M | re.S)
 check(before_launching is not None and "report a blocker" not in before_launching[1]
-      and "claude-code.md" in before_launching[1], "herdr-hc.md: no blocker without Herdr")
+      and "claude-code.md" in before_launching[1], "herdr.md: no blocker without Herdr")
 relay_section = re.search(r"^## Question relay\n\n(.*?)(?=\n## |\Z)", herdr, re.M | re.S)
 coordinator_relay = " ".join(relay_section[1].split()) if relay_section else ""
 check(all(fragment in coordinator_relay for fragment in
@@ -130,7 +130,7 @@ paths = [skill, root / "skills/skad-squad/references/delivery.md"] + [
     root / folder / name for role in roles for folder, name in (
         ("agents", role + ".md"),
         ("codex/agents", role.replace("-", "_") + ".toml"),
-        ("hc/templates", "aw-" + role + ".md"))]
+        ("herdr/templates", "ss-" + role + ".md"))]
 for path in paths:
     content = path.read_text() if path.is_file() else ""
     paragraph = next((part for part in re.split(r"\n\s*\n", content) if "`language`" in part), "")
@@ -144,6 +144,22 @@ for path in paths:
     check(position >= 0 and "Spanish" not in paragraph
           and all(word in content for word in ("PRs", "tickets", "es|en")),
           f"project-language rule in {path.relative_to(root)}")
+def anchors(path):
+    # GitHub-style heading anchors: lowercase, punctuation dropped, spaces to hyphens.
+    return {re.sub(r"[^\w\- ]", "", heading.strip().lower()).replace(" ", "-")
+            for heading in re.findall(r"^#{1,6} (.+)$", path.read_text(), re.M)}
+broken = []
+documents = sorted(set(root.rglob("*.md")) | {repo / name for name in ("README.md", "INSTALL.md", "PLAYBOOK.md", "AGENTS.md")})
+for document in documents:
+    text = re.sub(r"```.*?```", "", document.read_text(), flags=re.S)
+    for link in re.findall(r"\]\(([^)\s]+)\)", text):
+        if re.match(r"[a-z][a-z0-9+.-]*:", link):
+            continue
+        target, _, anchor = link.partition("#")
+        resolved = (document.parent / target).resolve() if target else document
+        if not resolved.exists() or (anchor and resolved.suffix == ".md" and anchor not in anchors(resolved)):
+            broken.append(f"{document.relative_to(repo)} -> {link}")
+check(not broken, "relative Markdown links resolve" + (": " + ", ".join(broken) if broken else ""))
 if failures:
     sys.exit(1)
 print("check-roles: all checks pass")

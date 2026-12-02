@@ -14,7 +14,7 @@ orchestrate agents.
 The coordinator is the user's session. Planner and reviewer use **Claude Opus**; implementers use **Claude**:
 Sonnet/high for mechanical work, Opus/high for normal work and Opus/xhigh for sensitive work. Run the roles
 required by triage in order, one per phase, waiting for each result before the next. Inside a Herdr pane
-(`HERDR_ENV=1`, server running and compatible), dispatch through [Herdr](references/herdr-hc.md); otherwise
+(`HERDR_ENV=1`, server running and compatible), dispatch through [Herdr](references/herdr.md); otherwise
 (no Herdr pane, herdr missing, server down or incompatible; also `claude -p`, `codex exec`, unattended mode)
 dispatch the same roles as native sub-agents ([Claude Code](references/claude-code.md)), say so, and keep triage, gates and delivery.
 
@@ -23,7 +23,7 @@ In Claude Code, the coordinator asks the user only with AskUserQuestion; plan ap
 Never end a turn with a plain-text question when a structured prompt exists. Wait for roles inside
 the turn: end it only to ask or deliver the final summary for the whole task. Roles report doubts
 and blockers only to the coordinator, never to the user.
-For a role's Question, follow the [question relay](references/herdr-hc.md#question-relay):
+For a role's Question, follow the [question relay](references/herdr.md#question-relay):
 answer locally or ask through the structured prompt; preserve the role's session until final delivery.
 
 ## Precedence and skill selection
@@ -100,7 +100,7 @@ project identity. Tracker changes require user instructions or an explicit repo 
 the coordinator.
 
 Read [roles.md](references/roles.md) for models, contracts and permissions. Inside Herdr follow
-[Herdr](references/herdr-hc.md) and the optional overrides in `~/.config/skad-squad/HERDR.md`. Each role
+[Herdr](references/herdr.md) and the optional overrides in `~/.config/skad-squad/HERDR.md`. Each role
 runs in its own background tab of the coordinator's Herdr workspace; the coordinator focuses it only if the
 user asks. Outside Herdr, use native dispatch as in Default assignment. Choose the dispatch once per task
 and record it; if Herdr fails while a Herdr role is alive, report a blocker instead of switching.

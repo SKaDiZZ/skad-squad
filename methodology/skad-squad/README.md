@@ -79,18 +79,18 @@ From a stable checkout, run:
 bash methodology/skad-squad/install.sh                 # dry-run
 bash methodology/skad-squad/install.sh --yes           # apply
 bash methodology/skad-squad/install.sh --only codex    # preview Codex only
-bash methodology/skad-squad/install.sh --yes --only hc
+bash methodology/skad-squad/install.sh --yes --only herdr
 bash methodology/skad-squad/install.sh --uninstall  # dry-run
 bash methodology/skad-squad/install.sh --yes --uninstall
 ```
 
-`--only claude|codex|hc` limits installation and removal. Without `--yes` it creates
+`--only claude|codex|herdr` limits installation and removal. Without `--yes` it creates
 or changes no files. With `--yes` it creates these symlinks:
 
 - Claude: `~/.claude/skills/skad-squad` and five `~/.claude/agents/*.md`.
 - Codex: `~/.codex/skills/skad-squad` and five TOMLs in
   `~/.config/skad-squad/.codex/agents/` (does not change global config).
-- Herdr: five `~/.config/herdr-core/templates/aw-*.md`.
+- Herdr: five `~/.config/skad-squad/templates/ss-*.md`.
 
 Originals stay in `~/.local/share/skad-squad/backups/`; the main manifest
 is at `~/.local/share/skad-squad/install-manifest.json`.
@@ -117,8 +117,13 @@ and role reports). Precedence: repo AGENTS.md / CLAUDE.md → profile `language`
 → predominant language of existing commits and docs → English. The coordinator
 states it in the brief; roles apply this rule if absent. The methodology's
 language does not override this decision. Existing `language` fields need no changes.
+Earlier installs linked the Herdr templates as
+`~/.config/herdr-core/templates/aw-<role>.md`; the installer migrates the links it
+owns to `~/.config/skad-squad/templates/ss-<role>.md` (`MIGRATE` lines in the
+dry-run), restores any original it had backed up and preserves other files.
 Update private HERDR.md, profiles and runners (`WORKFLOW*.md`) that name old roles
-or `aw-*` templates: `planificador` → `planner`, `implementador-simple` →
+or templates: `aw-<role>` → `ss-<role>`, `~/.config/herdr-core/templates` →
+`~/.config/skad-squad/templates`, `planificador` → `planner`, `implementador-simple` →
 `implementer-simple`, `implementador` → `implementer`, `implementador-delicado` →
 `implementer-sensitive`, `revisor` → `reviewer`. Apply these renames to template
 names too. For TOML names/files, use `implementador_simple` → `implementer_simple`

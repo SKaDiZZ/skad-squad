@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # squad: dispatch Skad Squad roles through the herdr 0.8 CLI from the coordinator's pane.
-# Protocol: ../references/herdr-hc.md. Bash 3.2 compatible; requires jq, herdr and git.
+# Protocol: ../references/herdr.md. Bash 3.2 compatible; requires jq, herdr and git.
 set -euo pipefail
 
-templates_dir=${SQUAD_TEMPLATES_DIR:-$HOME/.config/herdr-core/templates}
-template_prefix=aw-
+templates_dir=${SQUAD_TEMPLATES_DIR:-$HOME/.config/skad-squad/templates}
+template_prefix=ss-
 roles="planner implementer-simple implementer implementer-sensitive reviewer"
 default_timeout=540000
 
