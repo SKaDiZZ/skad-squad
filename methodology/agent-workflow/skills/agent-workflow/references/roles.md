@@ -52,13 +52,13 @@ the TOML is an instruction source, not a permission guarantee. In Herdr, impleme
 use `--sandbox danger-full-access`: `workspace-write` makes `.git` read-only in
 this flow and blocks commits. The contract limits their actions to the assignment.
 `--no-daemon` and `-c approval_policy="never"` are mandatory for Codex inside
-hc. Together with danger-full-access, they prevent invisible approvals blocking
+Herdr. Together with danger-full-access, they prevent invisible approvals blocking
 the worker; they do not expand scope or authorise new actions.
 
 In Herdr, planner and reviewer use `--permission-mode dontAsk`, allow
 `Bash,Read,Grep,Glob,WebFetch,WebSearch` and deny
 `Edit,Write,NotebookEdit,Agent,Skill,AskUserQuestion,ExitPlanMode,Workflow,Artifact,SendMessage`.
-Both commands end in ` --` to separate the prompt from variadic lists.
+Both commands end in ` --`; Herdr drops it because the brief is sent with `herdr agent prompt`.
 They do not use plan mode. Bash remains unrestricted: read-only is a role contract,
 not technical isolation.
 Native Claude agents retain their frontmatter and their own limits.

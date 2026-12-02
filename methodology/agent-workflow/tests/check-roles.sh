@@ -11,7 +11,7 @@ root = Path(sys.argv[1])
 roles = ("planner", "implementer-simple", "implementer", "implementer-sensitive", "reviewer")
 question_relay = '''When a decision cannot be made from the brief (not a routine doubt), and a
 coordinator ID is provided, send one message:
-`hc send <coordinator-id> "Question: <decision> Options: 1) … 2) … Recommended: …"`
+`herdr agent prompt <coordinator-id> "Question: <decision> Options: 1) … 2) … Recommended: …"`
 Then end your turn; never wait or poll for the reply. The answer arrives later
 in this same session; continue from there. Without a coordinator ID, put the
 decision in your final report.'''
@@ -51,7 +51,7 @@ for role in roles:
                   f"{role}: git permissions, no daemon or invisible approvals")
         if role in ("planner", "reviewer"):
             argv = shlex.split(command)
-            check(command.endswith(" --"), f"{role}: final separator protects the tab.new prompt")
+            check(command.endswith(" --"), f"{role}: final separator, dropped by the Herdr launcher")
             flags = {flag: argv[argv.index(flag) + 1] for flag in
                      ("--model", "--permission-mode", "--allowedTools", "--disallowedTools") if flag in argv}
             check(flags.get("--model") == "opus" and flags.get("--permission-mode") == "dontAsk",
@@ -99,11 +99,11 @@ coordinator_relay = " ".join(relay_section[1].split()) if relay_section else ""
 check(all(fragment in coordinator_relay for fragment in
           ("brief/repo rules", "runtime's structured prompt", "role's options")),
       "coordinator answers locally or relays the role's options through a structured prompt")
-check('Run `hc wait "$t"` until the role\'s Question turn ends before sending the answer '
-      'with `hc send --wait "$t" "$answer"` to the same terminal.' in coordinator_relay,
+check('Run `herdr agent wait "$name"` until the role\'s Question turn ends before sending the answer '
+      'with `herdr agent prompt "$name" "$answer" --wait` to the same agent.' in coordinator_relay,
       "coordinator waits for the Question turn, then sends and waits for the answer turn on the same terminal")
 check('A role idle after a Question is not delivery: do not record it as delivered or run '
-      '`hc kill` / `hc rm` on it.' in coordinator_relay,
+      '`herdr tab close` on it.' in coordinator_relay,
       "idle Question roles are not delivered or cleaned up")
 paths = [skill, root / "skills/agent-workflow/references/delivery.md"] + [
     root / folder / name for role in roles for folder, name in (

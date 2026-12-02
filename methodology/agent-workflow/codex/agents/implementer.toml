@@ -29,6 +29,6 @@ Include SHA, files, evidence per criterion, checks run or omitted, risks and the
 When finished or blocked, leave the report in the final response. If the
 assignment authorises a report file and specifies its private path, you may
 leave the extended details there. If the assignment includes the coordinator's
-literal ID, notify them with `hc send <id> "<summary or blocker and path if applicable>"`.
-Without that ID, the coordinator will collect the final response with `hc read`.
+literal ID, notify them with `herdr agent prompt <id> "<summary or blocker and path if applicable>"`.
+Without that ID, the coordinator will collect the final response with `herdr agent read`.
 """

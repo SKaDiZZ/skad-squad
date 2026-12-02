@@ -66,8 +66,8 @@ Then, in any project, ask “use the Agent Workflow methodology” or invoke
 
 ## Local installation
 
-Requires Bash and Python 3.9+, available on macOS/Linux. For Herdr, Core 0.1.22
-(`hc`) and Desktop (`herdr-app`); Claude Code/Codex must support the models and flags
+Requires Bash and Python 3.9+, available on macOS/Linux. For Herdr, the `herdr`
+terminal workspace manager 0.8.x; Claude Code/Codex must support the models and flags
 listed in [roles.md](skills/agent-workflow/references/roles.md).
 From a stable checkout, run:
 

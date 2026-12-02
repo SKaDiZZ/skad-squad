@@ -25,7 +25,7 @@ def read_command(*args):
         return None
 
 report(sys.version_info >= (3, 9), 'Python 3.9+', 'See INSTALL.md, step 1')
-for tool in ('git', 'claude', 'codex', 'herdr-app', 'herdr-core', 'jq'):
+for tool in ('git', 'claude', 'codex', 'herdr', 'jq'):
     report(bool(shutil.which(tool)), tool + ' on PATH', 'Install it or fix PATH; see INSTALL.md, step 1')
 for runtime in ('claude', 'codex'):
     cache = home / ('.' + runtime) / 'plugins/cache'
@@ -57,12 +57,8 @@ stable = (checkout / '.git').is_dir() and not str(checkout).startswith(temporary
 linked = stable and all(link.is_symlink() and source.exists() and link.resolve() == source.resolve() for link, source in links)
 report(linked, 'Methodology links (17, same stable checkout)', 'Run the methodology installer from a stable clone, not /tmp or a worktree')
 
-result = read_command('herdr-core', 'templates', '--json')
-try:
-    names = {t['name'] for t in json.loads(result.stdout)['templates']} if result and result.returncode == 0 else set()
-except (ValueError, KeyError, TypeError):
-    names = set()
-report(all('aw-' + r in names for r in roles), 'Five aw-* templates visible', 'Run install.sh --only hc after reviewing its dry-run')
+templates = home / '.config/herdr-core/templates'
+report(all((templates / ('aw-' + r + '.md')).is_file() for r in roles), 'Five aw-* templates readable', 'Run install.sh --only hc after reviewing its dry-run')
 legacy_line = 'Para trabajo de desarrollo usa la skill agent-workflow; su triaje decide qué skills de Superpowers aplican.'
 line = 'For development work use the agent-workflow skill; its triage decides which Superpowers skills apply.'
 for name in ('.claude/CLAUDE.md', '.codex/AGENTS.md'):
@@ -74,10 +70,14 @@ for name in ('.claude/CLAUDE.md', '.codex/AGENTS.md'):
     action = ('Outdated Spanish line: replace it with the English line in INSTALL.md, step 5'
               if outdated else 'Ask permission to add the line in INSTALL.md, step 5')
     report(line in lines and not outdated, 'Precedence in ~/' + name, action)
-result = read_command('herdr-core', 'server', 'status')
-report(result is not None and result.returncode == 0, 'Herdr Core server responding', 'Open Herdr Desktop; see INSTALL.md, step 6')
-result = read_command('herdr-app', 'ls')
-report(result is not None and result.returncode == 0, 'Herdr Desktop window responding', 'Open Herdr Desktop; see INSTALL.md, step 6')
+result = read_command('herdr', 'status', 'server', '--json')
+try:
+    server = json.loads(result.stdout) if result and result.returncode == 0 else {}
+    server = server.get('server', server)
+    ready = server.get('status') == 'running' and server.get('compatible') in (True, 'yes')
+except (ValueError, AttributeError):
+    ready = False
+report(ready, 'Herdr server running and compatible', 'Start Herdr (run `herdr` in a terminal); see INSTALL.md, step 6')
 print('Detection only: confirm `claude plugin list` and `codex plugin list` show Superpowers enabled; no login or agent was started.')
 sys.exit(1 if failed else 0)
 PY

@@ -5,7 +5,7 @@ description: Use when the user asks to plan or carry out development with the mu
 
 # Multi-agent methodology
 
-Scale the process to the scope and consequences. The same source serves Claude Code, Codex and Herdr Core.
+Scale the process to the scope and consequences. The same source serves Claude Code, Codex and Herdr.
 If the first message assigns a role, perform only that role and return its delivery contract; do not
 orchestrate agents.
 
@@ -101,8 +101,8 @@ the coordinator.
 
 Read [roles.md](references/roles.md) for models, contracts and permissions. In interactive sessions follow
 [Herdr](references/herdr-hc.md) and the optional overrides in `~/.config/agent-workflow/HERDR.md`. Each role
-appears under its parent in the sidebar agent list; inspect it with `terminal.peek` and convert it to a tab
-with `terminal.keep` if requested. If required Herdr is unavailable, report a blocker, with no native
+runs in its own background tab of the coordinator's Herdr workspace; the coordinator focuses it only if the
+user asks. If required Herdr is unavailable, report a blocker, with no native
 substitution.
 
 Native references: [Claude Code](references/claude-code.md) and [Codex](references/codex.md). This

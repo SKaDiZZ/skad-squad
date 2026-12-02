@@ -141,11 +141,9 @@ in every command below; never use `/tmp` or a worktree for methodology symlinks.
    PYTHON
    ```
 
-6. **Herdr:** open Desktop and run `herdr-app ls`. Reuse the space named after
-   the target repo; stop if ambiguous. Only if absent, after permission, run this
-   with the command's working directory set to that project:
-   `herdr-app do space.new --name "$(basename "$(git rev-parse --show-toplevel)")" --folder "$(git rev-parse --show-toplevel)"`.
-   Optional private `herdr_space` overrides: [Herdr protocol](methodology/agent-workflow/skills/agent-workflow/references/herdr-hc.md).
+6. **Herdr:** run `herdr` in a terminal and start the coordinator (Claude Code or
+   Codex) inside a Herdr pane opened in the target project, so `HERDR_ENV=1`. Roles open as
+   background tabs in that workspace. Details: [Herdr protocol](methodology/agent-workflow/skills/agent-workflow/references/herdr-hc.md).
 
 7. **Verify:** `bash "$HOME/fde-toolkit/scripts/check-setup.sh"` (offline, read-only).
    Fix each ✗; confirm `claude plugin list` and `codex plugin list` show Superpowers

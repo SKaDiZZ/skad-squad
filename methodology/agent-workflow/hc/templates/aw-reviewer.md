@@ -21,7 +21,7 @@ in your final report.
 
 When a decision cannot be made from the brief (not a routine doubt), and a
 coordinator ID is provided, send one message:
-`hc send <coordinator-id> "Question: <decision> Options: 1) … 2) … Recommended: …"`
+`herdr agent prompt <coordinator-id> "Question: <decision> Options: 1) … 2) … Recommended: …"`
 Then end your turn; never wait or poll for the reply. The answer arrives later
 in this same session; continue from there. Without a coordinator ID, put the
 decision in your final report.
@@ -38,5 +38,5 @@ Include reviewed SHA, verdict, findings by priority and validation limitations.
 When finished or blocked, leave the report in the final response. If the
 assignment authorises a report file and specifies its private path, you may
 leave the extended details there. If the assignment includes the coordinator's
-literal ID, notify them with `hc send <id> "<summary or blocker and path if applicable>"`.
-Without that ID, the coordinator will collect the final response with `hc read`.
+literal ID, notify them with `herdr agent prompt <id> "<summary or blocker and path if applicable>"`.
+Without that ID, the coordinator will collect the final response with `herdr agent read`.
