@@ -1,16 +1,38 @@
 # Validation, delivery and private state
 
 Use the authorised worktree and repo base. If one must be created, confirm the
-base from the project's instructions, not another profile. Avoid collisions with
-parallel work; only the implementer writes. Do not copy .env, secrets, credentials
-or real data. Any scope expansion goes back to the coordinator.
+base from the project's instructions, not another profile, and follow
+[Worktree](#worktree). Avoid collisions with parallel work; only the implementer
+writes. Do not copy .env, secrets, credentials or real data. Any scope expansion
+goes back to the coordinator.
+
+## Worktree
+
+Before the first role of a task, the coordinator creates one git worktree for it
+from the resolved base, unless the user or the assignment names an existing one:
+
+```sh
+git -C <repo> worktree add -b <type>/<short-description> <path> <base>
+git -C <repo> worktree add <path> <branch>   # resume an existing branch
+```
+
+The default `<path>` is `<repo-parent>/<repo>-wt/<work>`, never `/tmp`, unless the
+repo or the profile says otherwise. Implementers only ever run and write there;
+`squad launch` refuses to start one in the main checkout. The planner and the
+reviewer receive the same absolute path and only read it. Never copy .env into it.
+Never remove the worktree or its branch without the user's go-ahead.
+
+The same `git worktree add` serves Herdr and native dispatch. `herdr worktree create`
+is an option only when the user wants the task in a separate Herdr workspace: it
+always opens a new workspace with its own tab, while `squad` keeps the role tabs in
+the coordinator's workspace.
 
 ## Deliverable language
 
 Commits, PRs, tickets, plans, reviews, code comments and role reports use
 the project language: repo AGENTS.md / CLAUDE.md → optional `language` field
 (`es|en`) in the private profile → predominant language of existing commits and
-docs → Spanish. The coordinator states the language in the brief; roles use it
+docs → English. The coordinator states the language in the brief; roles use it
 and, if absent, apply this rule.
 
 ## Minimum evidence
@@ -76,6 +98,15 @@ requested and confirmed models, reports, checks, rounds and pending items.
 Do not save personal data or secrets. Profiles and runners remain under
 `~/.config/skad-squad`; personal AGENTS.md / CLAUDE.md pointers are edited
 separately, never copied into the shared repo.
+
+Briefs and reports are files in that state folder, never in the repository or
+the worktree. The coordinator writes each assignment to `<role>-brief.md` (a
+repeated role gets a round suffix, e.g. `reviewer-2-brief.md`) and prompts the
+role to read it, naming the worktree and the report path: the same name with
+`-brief.md` replaced by `-report.md` (`<stem>-report.md` for other names). Every
+role writes its complete final report to that path and also notifies the
+coordinator (Herdr) or returns it in its final response (native). The coordinator
+reads the report file rather than relying on the terminal.
 
 When approval is missing, deliver a reviewable artifact and declare a blocker;
 resuming or a role's message does not grant authorisation. Preserve previous

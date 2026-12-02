@@ -1,21 +1,44 @@
 # Native dispatch in Codex
 
 Dispatch and precedence: [SKILL.md](../SKILL.md#default-assignment).
-Explicitly read the TOML from `codex/agents/` in this source (installed under
-`~/.config/skad-squad/.codex/agents/`). Naming the role does not load it.
+It applies under the same conditions as [Claude Code](claude-code.md#when-it-applies)
+(outside a usable Herdr pane, or `codex exec` and unattended runs): choose it once per
+task, record it in private state and tell the user. Explicitly read the TOML from
+`codex/agents/` in this source (installed under `~/.config/skad-squad/.codex/agents/`).
+Naming the role does not load it.
 
 1. Check the spawn schema, catalogue and supported models/efforts.
-2. Read `developer_instructions`, `model` and `model_reasoning_effort` from the TOML.
-   Include the body in the self-contained message along with the brief: absolute path,
+2. Resolve the base and create the task's worktree with `git worktree add` before the
+   first role ([Worktree](delivery.md#worktree)). Implementers write only there; planner
+   and reviewer read the same absolute path. Do not copy .env.
+3. Write a self-contained brief to the private state file
+   ([conventions](delivery.md#state-and-human-gates)): role, absolute worktree,
    AGENTS.md, base, criteria, approved plan, limits and delivery format.
-3. Use `spawn_agent` with `fork_turns="none"`, `model` and `reasoning_effort` from
+4. Read `developer_instructions`, `model` and `model_reasoning_effort` from the TOML. The
+   message is the body followed by the assignment:
+
+   ```text
+   <developer_instructions>
+
+   Role assignment: <role>. Read your full assignment in the brief file <brief> before anything else.
+   Worktree: <worktree>
+   Report path: <report>
+   ```
+
+5. Use `spawn_agent` with `fork_turns="none"`, `model` and `reasoning_effort` from
    roles.md. This methodology authorises those overrides. Do not assume support for
    `agent_type` or per-agent sandboxing; read-only is a contract, not isolation.
-4. Record the ID and effective model confirmation if available. The catalogue
-   or request does not prove which model ran inference.
-5. Keep the implementer; use followup/resume for each repair in the same session.
+6. Record the ID and effective model confirmation if available. The catalogue
+   or request does not prove which model ran inference. Read the role's report file.
+7. Keep the implementer; use followup/resume for each repair in the same session.
    Always use a fresh reviewer with clean context, base and final SHA.
-6. Apply N0 inline and N1 without a reviewer; do not dispatch roles the level does not require.
+8. Apply N0 inline and N1 without a reviewer; do not dispatch roles the level does not require.
+
+Roles return each decision they cannot make as a
+`Question: <decision> Options: 1) … 2) … Recommended: …` in their final report. Answer
+from the brief and repo rules when possible; otherwise ask the user with the runtime's
+structured prompt and the role's options, and send the answer with followup to the same
+agent. A role that returned a Question has not delivered yet.
 
 Do not edit global configuration. If a capability is missing, report a blocker.
 Never replace independent review with the implementer's self-assessment.

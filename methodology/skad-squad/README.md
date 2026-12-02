@@ -9,8 +9,12 @@ the five roles keep the same body in all three formats.
 ## How it works
 
 Your session is the coordinator: it triages the request, then dispatches only the
-roles that level needs, one at a time, waiting for each result. Models shown are the
-Herdr defaults; native dispatch uses the ones in [roles.md](skills/skad-squad/references/roles.md).
+roles that level needs, one at a time, waiting for each result. Inside a Herdr pane
+roles run as background Herdr tabs; outside Herdr, or when its server is down, the
+coordinator says so and dispatches the same roles as native sub-agents
+([Claude Code](skills/skad-squad/references/claude-code.md)), with the same triage,
+gates and delivery. Models shown are the Herdr defaults; native dispatch uses the
+ones in [roles.md](skills/skad-squad/references/roles.md).
 
 ```mermaid
 flowchart TD
@@ -75,25 +79,28 @@ From a stable checkout, run:
 bash methodology/skad-squad/install.sh                 # dry-run
 bash methodology/skad-squad/install.sh --yes           # apply
 bash methodology/skad-squad/install.sh --only codex    # preview Codex only
-bash methodology/skad-squad/install.sh --yes --only hc
+bash methodology/skad-squad/install.sh --yes --only herdr
 bash methodology/skad-squad/install.sh --uninstall  # dry-run
 bash methodology/skad-squad/install.sh --yes --uninstall
 ```
 
-`--only claude|codex|hc` limits installation and removal. Without `--yes` it creates
+`--only claude|codex|herdr` limits installation and removal. Without `--yes` it creates
 or changes no files. With `--yes` it creates these symlinks:
 
 - Claude: `~/.claude/skills/skad-squad` and five `~/.claude/agents/*.md`.
 - Codex: `~/.codex/skills/skad-squad` and five TOMLs in
   `~/.config/skad-squad/.codex/agents/` (does not change global config).
-- Herdr: five `~/.config/herdr-core/templates/aw-*.md`.
+- Herdr: five `~/.config/skad-squad/templates/ss-*.md`.
 
 Originals stay in `~/.local/share/skad-squad/backups/`; the main manifest
 is at `~/.local/share/skad-squad/install-manifest.json`.
 Repeating installation is idempotent; removal restores originals.
 Legacy role backups are kept, not restored; the installer reports their paths.
 Destinations no longer owned by the installer are preserved and reported. If a backup
-is missing, it warns and removes the owned link; unresolved records are kept.
+is missing, it warns and removes the owned link; unresolved records are kept. Known
+limitation: a kept record, such as an old `aw-*` template destination, is reported
+again on every run (with `MIGRATE` and a warning) until you move the foreign file away
+or put the missing backup back at the reported path and run the installer again.
 It never follows or deletes foreign links; on failure, it preserves originals and backups.
 
 Keep the checkout path: deleting a worktree breaks the links. The installer
@@ -110,11 +117,16 @@ are maintained separately.
 The optional private profile field `language: es` or `language: en` sets the
 language of deliverables (commits, PRs, tickets, plans, reviews, code comments
 and role reports). Precedence: repo AGENTS.md / CLAUDE.md → profile `language`
-→ predominant language of existing commits and docs → Spanish. The coordinator
+→ predominant language of existing commits and docs → English. The coordinator
 states it in the brief; roles apply this rule if absent. The methodology's
 language does not override this decision. Existing `language` fields need no changes.
+Earlier installs linked the Herdr templates as
+`~/.config/herdr-core/templates/aw-<role>.md`; the installer migrates the links it
+owns to `~/.config/skad-squad/templates/ss-<role>.md` (`MIGRATE` lines in the
+dry-run), restores any original it had backed up and preserves other files.
 Update private HERDR.md, profiles and runners (`WORKFLOW*.md`) that name old roles
-or `aw-*` templates: `planificador` → `planner`, `implementador-simple` →
+or templates: `aw-<role>` → `ss-<role>`, `~/.config/herdr-core/templates` →
+`~/.config/skad-squad/templates`, `planificador` → `planner`, `implementador-simple` →
 `implementer-simple`, `implementador` → `implementer`, `implementador-delicado` →
 `implementer-sensitive`, `revisor` → `reviewer`. Apply these renames to template
 names too. For TOML names/files, use `implementador_simple` → `implementer_simple`
@@ -125,9 +137,15 @@ and `implementador_delicado` → `implementer_sensitive`.
 ```sh
 bash methodology/skad-squad/tests/check-roles.sh
 bash methodology/skad-squad/tests/test-install.sh
+bash methodology/skad-squad/tests/test-squad.sh
+bash methodology/skad-squad/tests/test-check-setup.sh
 ```
 
-Installer tests use only a temporary HOME. The role check
+Installer tests use only a temporary HOME. The `squad` helper test runs the
+[Herdr dispatch helper](skills/skad-squad/scripts/squad) against a fake `herdr` that
+records every call, from bash and zsh; it never talks to a real Herdr. The setup
+checker test runs `scripts/check-setup.sh` with stub tools in a fake HOME (Codex is
+optional: ⚠, never ✗). The role check
 verifies parity, Herdr models and flags, and generic privacy in this package
 (including the [unattended contract](skills/skad-squad/references/unattended.md))
 and in the root AGENTS.md / CLAUDE.md, INSTALL.md and setup checker. If

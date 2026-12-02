@@ -14,7 +14,7 @@ import textwrap
 
 root = Path(sys.argv[1])
 count = 0
-with tempfile.TemporaryDirectory(prefix="aw-test-") as temporary:
+with tempfile.TemporaryDirectory(prefix="ss-test-") as temporary:
     home = Path(temporary) / "home with spaces"
     home.mkdir()
     env = dict(os.environ, HOME=str(home))
@@ -54,12 +54,10 @@ with tempfile.TemporaryDirectory(prefix="aw-test-") as temporary:
     launcher_bin.mkdir()
     for cli in ("claude", "codex"):
         stub = launcher_bin / cli
-        stub.write_text(f"#!{sys.executable}\n" +
-                        "import json, os, sys\nprint(json.dumps([os.environ.get('HOOK_ME_UP_QUIET'), sys.argv[1:]]))\n")
+        stub.write_text(f"#!{sys.executable}\n" + "import json, sys\nprint(json.dumps(sys.argv[1:]))\n")
         stub.chmod(0o755)
     launch_env = dict(env, PATH=str(launcher_bin) + os.pathsep + os.defpath)
-    launch_env.pop("HOOK_ME_UP_QUIET", None)
-    templates = sorted((home / ".config/herdr-core/templates").glob("aw-*.md"))
+    templates = sorted((home / ".config/skad-squad/templates").glob("ss-*.md"))
     assert len(templates) == 5
     for template in templates:
         command = template.read_text().split("command: ", 1)[1].splitlines()[0]
@@ -67,9 +65,8 @@ with tempfile.TemporaryDirectory(prefix="aw-test-") as temporary:
         brief = "Synthetic assignment with spaces"
         result = subprocess.run([*argv, brief], env=launch_env, text=True, capture_output=True)
         assert result.returncode == 0, (template.name, result.stdout, result.stderr)
-        quiet, received_args = json.loads(result.stdout)
-        assert quiet == "1", (template.name, quiet)
-        assert received_args == [*argv[3:], brief], (template.name, received_args)
+        received_args = json.loads(result.stdout)
+        assert received_args == [*argv[1:], brief], (template.name, received_args)
     before, manifest = snapshot(), state.read_text()
     run("--uninstall")
     assert snapshot() == before and state.read_text() == manifest
@@ -144,15 +141,16 @@ Path.rename, Path.symlink_to = fail_rename, fail_symlink
                     "implementador-delicado", "revisor")
     english_roles = ("planner", "implementer-simple", "implementer",
                      "implementer-sensitive", "reviewer")
-    def role_paths(roles):
+    def role_paths(roles, herdr):
         return [(runtime, home / destination / (prefix + role.replace("-", separator) + suffix))
                 for runtime, destination, prefix, separator, suffix in (
                     ("claude", ".claude/agents", "", "-", ".md"),
                     ("codex", ".config/skad-squad/.codex/agents", "", "_", ".toml"),
-                    ("hc", ".config/herdr-core/templates", "aw-", "-", ".md"))
+                    (*herdr, "-", ".md"))
                 for role in roles]
-    legacy_paths = role_paths(legacy_roles)
-    new_paths = role_paths(english_roles)
+    # Legacy role names were only ever installed with the old hc runtime and herdr-core paths.
+    legacy_paths = role_paths(legacy_roles, ("hc", ".config/herdr-core/templates", "aw-"))
+    new_paths = role_paths(english_roles, ("herdr", ".config/skad-squad/templates", "ss-"))
     legacy_backups = {}
     def seed_legacy(source_base=root, include_skills=False):
         records = {}
@@ -289,9 +287,99 @@ Path.rename, Path.symlink_to = fail_rename, fail_symlink
     assert tracked_file.read_text() == "user file" and untracked.is_symlink()
     assert tracked_link.resolve() == foreign.resolve() and foreign.read_text() == "preserve"
     assert not os.path.lexists(removed) and original_backup.read_text() == "saved original"
+    # Migration from hc/herdr-core to herdr/skad-squad: owned links move, saved originals
+    # return, foreign and untracked files stay.
+    for path in (tracked_file, tracked_link, untracked):
+        path.unlink()  # Reset the earlier fixture and the records it left on purpose.
+    state.write_text(json.dumps({"version": 1, "entries": {}}))
+    run("--yes", "--only", "claude")
+    run("--yes", "--only", "codex")
+    old_templates = home / ".config/herdr-core/templates"
+    new_templates = home / ".config/skad-squad/templates"
+    old_paths = {role: old_templates / f"aw-{role}.md" for role in english_roles}
+    new_links = [new_templates / f"ss-{role}.md" for role in english_roles]
+    custom = old_templates / "aw-custom.md"
+    hc_backups = state.parent / "backups/hc-migration"
+    def seed_hc():
+        records = json.loads(state.read_text())
+        hc_backups.mkdir(parents=True, exist_ok=True)
+        for role, path in old_paths.items():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            if os.path.lexists(path):
+                path.unlink()
+            target = str(root / "hc/templates" / path.name)  # Broken after the rename, still owned.
+            path.symlink_to(target)
+            record = {"runtime": "hc", "target": target, "backup": None}
+            backup = hc_backups / path.name
+            if role == "planner":
+                backup.write_text("user template")
+                record["backup"] = str(backup)
+            elif role == "implementer-sensitive":
+                record["backup"] = str(backup)  # Its backup is missing.
+            elif role == "reviewer":
+                del record["backup"]  # A plain owned link with a minimal record.
+            records["entries"][str(path)] = record
+        old_paths["implementer"].unlink()
+        old_paths["implementer"].write_text("user file")  # Replaced by the user, still tracked.
+        custom.write_text("untracked custom template")
+        state.write_text(json.dumps(records))
+    seed_hc()
+    before, manifest = snapshot(), state.read_text()
+    output = run()
+    assert snapshot() == before and state.read_text() == manifest
+    assert all(f"MIGRATE {path} -> {new_templates}" in output for path in old_paths.values()), output
+    output = run("--yes", "--only", "claude")
+    assert snapshot() == before and state.read_text() == manifest and "MIGRATE" not in output
+    output = run("--yes", "--only", "herdr")
+    entries = json.loads(state.read_text())["entries"]
+    assert not old_paths["planner"].is_symlink() and old_paths["planner"].read_text() == "user template"
+    assert not any(os.path.lexists(old_paths[role]) for role in ("implementer-simple", "implementer-sensitive", "reviewer"))
+    assert old_paths["implementer"].read_text() == "user file"
+    assert f"WARNING: foreign destination, preserved with its record: {old_paths['implementer']}" in output
+    assert "WARNING: missing backup" in output and str(old_paths["implementer-sensitive"]) in output
+    assert custom.read_text() == "untracked custom template" and old_templates.is_dir()
+    assert all(link.is_symlink() and link.resolve() == root / "herdr/templates" / link.name for link in new_links)
+    assert all(entries[str(link)]["runtime"] == "herdr" for link in new_links)
+    assert {path for path, entry in entries.items() if entry["runtime"] == "hc"} == {
+        str(old_paths["implementer"]), str(old_paths["implementer-sensitive"])}
+    assert len(entries) == 17 + 2
+    before, manifest = snapshot(), state.read_text()
+    for args in (("--yes", "--only", "herdr"), ("--yes",)):
+        run(*args)
+        assert snapshot() == before and state.read_text() == manifest, args
+    output = run("--yes", "--uninstall")
+    assert not any(os.path.lexists(link) for link in new_links)
+    assert old_paths["implementer"].read_text() == "user file" and "foreign destination" in output
+    assert old_paths["planner"].read_text() == "user template" and custom.read_text() == "untracked custom template"
+    assert set(json.loads(state.read_text())["entries"]) == {
+        str(old_paths["implementer"]), str(old_paths["implementer-sensitive"])}
+    # A direct uninstall of an hc-only manifest restores originals the same way.
+    for path in old_paths.values():
+        path.unlink(missing_ok=True)
+    state.write_text(json.dumps({"version": 1, "entries": {}}))
+    seed_hc()
+    output = run("--yes", "--uninstall")
+    assert "MIGRATE" not in output
+    assert not old_paths["planner"].is_symlink() and old_paths["planner"].read_text() == "user template"
+    assert not any(os.path.lexists(old_paths[role]) for role in ("implementer-simple", "implementer-sensitive", "reviewer"))
+    assert old_paths["implementer"].read_text() == "user file" and custom.read_text() == "untracked custom template"
+    assert set(json.loads(state.read_text())["entries"]) == {
+        str(old_paths["implementer"]), str(old_paths["implementer-sensitive"])}
+    # The old runtime name is rejected without changing anything; a clean install still has 17 links.
+    before, manifest = snapshot(), state.read_text()
+    assert "invalid choice" in run("--yes", "--only", "hc", ok=False)
+    assert snapshot() == before and state.read_text() == manifest
+    for path in (*old_paths.values(), custom):
+        path.unlink(missing_ok=True)
+    state.write_text(json.dumps({"version": 1, "entries": {}}))
+    run("--yes")
+    assert len(json.loads(state.read_text())["entries"]) == 17
+    assert all(link.is_symlink() for link in new_links) and not any(old_templates.iterdir())
+    run("--yes", "--uninstall")
+    assert json.loads(state.read_text())["entries"] == {}
     # Run the documented migration and real checker without any external tools.
     install_doc = (root.parent.parent / "INSTALL.md").read_text()
-    step = install_doc.split("5. **Personal precedence", 1)[1].split("6. **Herdr", 1)[0]
+    step = install_doc.split("4. **Personal precedence", 1)[1].split("5. **Herdr", 1)[0]
     migration = textwrap.dedent(re.search(r"```sh\n(.*?)```", step, re.S)[1])
     legacy_line = "Para trabajo de desarrollo usa la skill skad-squad; su triaje decide qué skills de Superpowers aplican."
     line = "For development work use the skad-squad skill; its triage decides which Superpowers skills apply."
@@ -328,6 +416,7 @@ Path.rename, Path.symlink_to = fail_rename, fail_symlink
     state.write_text('{"version": 1, "entries": {"invalid": {"target": 123}}}')
     assert "manifest" in run("--yes", ok=False)
 print(f"test-install: {count} invocations verified in fake HOME")
-print("test-install: all five installed Herdr templates launch quiet with tab fallback argv")
+print("test-install: all five installed Herdr templates launch with their single-space argv")
+print("test-install: hc/herdr-core links migrate to herdr/skad-squad, preserving foreign files")
 print("test-setup: 4 precedence cases verified with the real checker and repeated documented migration")
 PY

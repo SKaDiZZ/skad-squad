@@ -1,0 +1,537 @@
+#!/usr/bin/env bash
+# squad: dispatch Skad Squad roles through the herdr 0.8 CLI from the coordinator's pane.
+# Protocol: ../references/herdr.md. Bash 3.2 compatible; requires jq, herdr and git.
+set -euo pipefail
+
+templates_dir=${SQUAD_TEMPLATES_DIR:-$HOME/.config/skad-squad/templates}
+template_prefix=ss-
+roles="planner implementer-simple implementer implementer-sensitive reviewer"
+default_timeout=540000
+
+usage() {
+    cat <<'EOF'
+Usage: squad <command> [options] [arguments]
+
+Dispatch Skad Squad roles as background Herdr tabs of the coordinator's workspace.
+Run it from the coordinator's own Herdr pane (HERDR_ENV=1).
+
+Commands:
+  launch [--report PATH] <role> <name> <worktree> <brief-file>
+      Open a background tab in <worktree> (implementers: a linked git worktree, never
+      the main checkout), start the role's agent from its template and send the
+      template body plus an assignment naming the brief file, the worktree, the
+      report path and the coordinator ID. The brief stays in private state outside
+      the worktree; the report defaults to <role>-report.md next to <role>-brief.md
+      (<stem>-report.md for other names); a --report PATH is resolved, .. included,
+      and must also be outside the worktree. Prints one JSON line.
+  prompt [--wait] [--timeout MS] <name> (<text> | --file PATH)
+      Send follow-up text to a live role; with --wait, print the settled status.
+  wait [--timeout MS] <name>
+      Wait for the role's turn to settle (default 540000 ms) and print its status.
+  read [--lines N] [--source visible|recent|recent-unwrapped|detection] <name>
+      Print the role's recent output (defaults: 200 lines, recent-unwrapped).
+  status [<name>]
+      Print name, status, tab and pane (tab-separated) for one role or for every
+      named agent in the coordinator's workspace.
+  close <name>
+      Close the role's tab after checking it belongs to this dispatch: in the
+      coordinator's workspace, labelled <name>, not the coordinator's own tab. When
+      no live agent has that name (e.g. after agent_not_ready), close the unique tab
+      of the workspace labelled <name> instead; refuse when there are several.
+  help
+      Print this help.
+
+Options may appear anywhere; -- ends options.
+
+Exit codes:
+  0 ok; 1 unexpected herdr error; 2 usage or validation; 3 environment (outside Herdr,
+  missing tool or template, server down); 4 name taken or close refused; 5 agent not
+  found; 6 needs attention (blocked); 7 prompt stalled; 124 wait timeout or still working.
+EOF
+}
+
+die() {
+    local code=$1
+    shift
+    printf 'squad: error: %s\n' "$*" >&2
+    exit "$code"
+}
+
+note() {
+    printf 'squad: %s\n' "$*" >&2
+}
+
+# herdr output of the last call: $out (stdout), $err (stderr), $rc (exit status).
+out=
+err=
+rc=0
+err_file=
+cleanup() {
+    if [ -n "$err_file" ]; then
+        rm -f "$err_file"
+    fi
+}
+trap cleanup EXIT
+
+call() {
+    if [ -z "$err_file" ]; then
+        err_file=$(mktemp "${TMPDIR:-/tmp}/squad.XXXXXX")
+    fi
+    rc=0
+    out=$(herdr "$@" 2>"$err_file") || rc=$?
+    err=$(cat "$err_file")
+}
+
+error_code() {
+    printf '%s' "$err" | jq -r '.error.code // empty' 2>/dev/null || true
+}
+
+error_message() {
+    local message
+    message=$(printf '%s' "$err" | jq -r '.error.message // empty' 2>/dev/null || true)
+    printf '%s' "${message:-$err}"
+}
+
+# Exit for a failed herdr call, mapping not-found errors to 5.
+fail() {
+    local code
+    code=$(error_code)
+    case $code in
+        *not_found*) die 5 "$1: not found ($code): $(error_message)" ;;
+    esac
+    die 1 "$1 failed (${code:-exit $rc}): $(error_message)"
+}
+
+json() {
+    printf '%s' "$out" | jq -er "$@" 2>/dev/null
+}
+
+preflight() {
+    [ "${HERDR_ENV:-}" = 1 ] ||
+        die 3 "not inside a Herdr pane (HERDR_ENV != 1); use native dispatch (references/claude-code.md)"
+    command -v jq >/dev/null 2>&1 || die 3 "jq is not on PATH"
+    command -v herdr >/dev/null 2>&1 || die 3 "herdr is not on PATH"
+    [ -n "${HERDR_WORKSPACE_ID:-}" ] && [ -n "${HERDR_TAB_ID:-}" ] && [ -n "${HERDR_PANE_ID:-}" ] ||
+        die 3 "HERDR_WORKSPACE_ID, HERDR_TAB_ID and HERDR_PANE_ID must be set by Herdr"
+    # The protocol is tested with herdr 0.8.x; other versions only warn.
+    local version pattern='([0-9]+)\.([0-9]+)\.([0-9]+)'
+    version=$(herdr --version 2>/dev/null || true)
+    if [[ $version =~ $pattern ]]; then
+        if [ "${BASH_REMATCH[1]}" -ne 0 ] || [ "${BASH_REMATCH[2]}" -ne 8 ]; then
+            note "warning: herdr ${BASH_REMATCH[0]} is outside the tested 0.8.x range"
+        fi
+    else
+        note "warning: herdr version unknown; the protocol is tested with 0.8.x"
+    fi
+    call status server --json
+    if [ "$rc" -ne 0 ] ||
+        ! json '(.server // .) | .status == "running" and (.compatible == true or .compatible == "yes")' >/dev/null; then
+        die 3 "the Herdr server is not running and compatible (herdr status server --json)"
+    fi
+}
+
+valid_name() {
+    local pattern='^[a-z][a-z0-9_-]{0,31}$'
+    [[ $1 =~ $pattern ]] || die 2 "invalid name '$1': it must match [a-z][a-z0-9_-]{0,31}"
+}
+
+positive_integer() {
+    case $2 in
+        '' | *[!0-9]* | 0*) die 2 "$1 needs a positive integer, got '$2'" ;;
+    esac
+}
+
+# Print an absolute form of $1: existing directories are resolved physically (symlinks
+# and ..), the components that do not exist yet lexically, as mkdir -p would create them.
+resolve_path() {
+    local path=$1 resolved=/ part missing=0 parts=() rest=()
+    case $path in
+        /*) ;;
+        *) path="$PWD/$path" ;;
+    esac
+    IFS=/ read -r -a parts <<<"$path"
+    for part in ${parts[@]+"${parts[@]}"}; do
+        case $part in
+            '' | .) continue ;;
+        esac
+        if [ "$missing" -eq 0 ]; then
+            if [ "$part" = .. ]; then
+                resolved=$(cd "${resolved%/}/.." && pwd -P) || return 1
+            elif [ -d "${resolved%/}/$part" ]; then
+                resolved=$(cd "${resolved%/}/$part" && pwd -P) || return 1
+            else
+                missing=1
+                rest+=("$part")
+            fi
+        elif [ "$part" = .. ]; then
+            rest=("${rest[@]:0:${#rest[@]}-1}")
+            [ ${#rest[@]} -gt 0 ] || missing=0
+        else
+            rest+=("$part")
+        fi
+    done
+    [ ${#rest[@]} -gt 0 ] || return 1
+    printf '%s/%s\n' "${resolved%/}" "$(IFS=/; printf '%s' "${rest[*]}")"
+}
+
+# Print the settled status and exit 0 (idle, done), 6 (blocked) or 124 (anything else).
+finish_status() {
+    local status
+    status=$(json '.result.agent.agent_status') || die 1 "unexpected herdr response: $out"
+    printf '%s\n' "$status"
+    case $status in
+        idle | done) exit 0 ;;
+        blocked) note "$1 is blocked at a dialog; inspect it with squad read and ask the user"; exit 6 ;;
+        *) exit 124 ;;
+    esac
+}
+
+cmd_launch() {
+    local positional=() report=
+    while [ $# -gt 0 ]; do
+        case $1 in
+            --report) [ $# -ge 2 ] && [ -n "$2" ] || die 2 "--report needs a path"; report=$2; shift 2 ;;
+            --) shift; positional+=("$@"); break ;;
+            -*) die 2 "unknown option for launch: $1" ;;
+            *) positional+=("$1"); shift ;;
+        esac
+    done
+    [ ${#positional[@]} -eq 4 ] || die 2 "usage: squad launch [--report PATH] <role> <name> <worktree> <brief-file>"
+    local role=${positional[0]} name=${positional[1]} worktree=${positional[2]} brief=${positional[3]}
+    case $role in
+        planner | implementer-simple | implementer | implementer-sensitive | reviewer) ;;
+        *) die 2 "unknown role '$role'; expected one of: $roles" ;;
+    esac
+    valid_name "$name"
+    command -v git >/dev/null 2>&1 || die 3 "git is not on PATH"
+    [ -d "$worktree" ] || die 2 "worktree is not a directory: $worktree"
+    worktree=$(cd "$worktree" && pwd -P)
+    [ "$(git -C "$worktree" rev-parse --is-inside-work-tree 2>/dev/null || true)" = true ] ||
+        die 2 "worktree is not inside a git work tree: $worktree"
+    local top git_dir common_dir
+    top=$(cd "$worktree" && cd "$(git rev-parse --show-toplevel)" && pwd -P)
+    case $role in
+        implementer*)
+            # A linked worktree has its own git dir; the main checkout's equals the common dir.
+            git_dir=$(cd "$worktree" && cd "$(git rev-parse --git-dir)" && pwd -P)
+            common_dir=$(cd "$worktree" && cd "$(git rev-parse --git-common-dir)" && pwd -P)
+            [ "$git_dir" != "$common_dir" ] ||
+                die 2 "implementers run only in a linked worktree, not the main checkout $top; create one with git worktree add (references/delivery.md#worktree)"
+            ;;
+    esac
+    [ -f "$brief" ] && [ -s "$brief" ] || die 2 "brief is not an existing, non-empty file: $brief"
+    brief="$(cd "$(dirname "$brief")" && pwd -P)/$(basename "$brief")"
+    case $brief in
+        "$top"/*) die 2 "the brief must live in private state outside the worktree: $brief" ;;
+    esac
+    # The report goes next to the brief: <role>-brief.md -> <role>-report.md, other names -> <stem>-report.md.
+    if [ -n "$report" ]; then
+        report=$(resolve_path "$report") || die 2 "the report path must name a file that can be created: $report"
+    else
+        case $brief in
+            *-brief.md) report="${brief%-brief.md}-report.md" ;;
+            *) report=$(basename "$brief"); report="$(dirname "$brief")/${report%.*}-report.md" ;;
+        esac
+    fi
+    case $report in
+        "$top"/*) die 2 "the report must live in private state outside the worktree: $report" ;;
+        "$brief") die 2 "the report path must differ from the brief: $report" ;;
+    esac
+
+    call agent list
+    [ "$rc" -eq 0 ] || fail "agent list"
+    if printf '%s' "$out" | jq -e --arg name "$name" '[.result.agents[]? | select(.name == $name)] | length > 0' >/dev/null; then
+        die 4 "an agent named '$name' already exists; reuse it with squad prompt or choose another name"
+    fi
+
+    local template="$templates_dir/$template_prefix$role.md"
+    [ -f "$template" ] || die 3 "missing template $template; run install.sh"
+    local command_line
+    command_line=$(awk '/^---$/{if (++n == 2) exit} n == 1 && /^command: /{sub(/^command: /, ""); print}' "$template")
+    local words=()
+    IFS=' ' read -r -a words <<<"$command_line"
+    local kind=${words[0]:-}
+    case $kind in
+        claude | codex) ;;
+        *) die 2 "the command in $template must start with claude or codex, got '$kind'" ;;
+    esac
+    local args=() index=1
+    while [ "$index" -lt ${#words[@]} ]; do
+        args+=("${words[$index]}")
+        index=$((index + 1))
+    done
+    if [ ${#args[@]} -gt 0 ] && [ "${args[${#args[@]} - 1]}" = -- ]; then
+        unset "args[${#args[@]} - 1]"
+    fi
+    local body
+    body=$(awk '/^---$/{if (++n == 2) {body = 1; next}} body && (started || NF) {started = 1; print}' "$template")
+
+    call tab create --workspace "$HERDR_WORKSPACE_ID" --cwd "$worktree" --label "$name" --no-focus
+    [ "$rc" -eq 0 ] || fail "tab create"
+    local tab pane
+    tab=$(json '.result.tab.tab_id') || die 1 "tab create returned no tab_id: $out"
+    if ! pane=$(json '.result.root_pane.pane_id'); then
+        if herdr tab close "$tab" >/dev/null 2>&1; then
+            die 1 "tab create returned no root pane: $out; closed the tab it had opened ($tab)"
+        fi
+        die 1 "tab create returned no root pane: $out; could not close the tab it had opened ($tab): check it and close it"
+    fi
+    note "opened tab $tab, pane $pane"
+
+    call agent start "$name" --kind "$kind" --pane "$pane" --timeout 60000 -- ${args[@]+"${args[@]}"}
+    if [ "$rc" -ne 0 ]; then
+        if [ "$(error_code)" = agent_not_ready ]; then
+            die 6 "$name is blocked at startup in tab $tab, pane $pane, and has not received the assignment; inspect it with squad read $name and ask the user before answering any dialog, then run squad close $name and launch again"
+        fi
+        local code message
+        code=$(error_code)
+        message=$(error_message)
+        if herdr tab close "$tab" >/dev/null 2>&1; then
+            die 1 "agent start failed (${code:-exit $rc}): $message; closed the tab it had opened ($tab)"
+        fi
+        die 1 "agent start failed (${code:-exit $rc}): $message; could not close the tab it had opened ($tab): check it and close it"
+    fi
+    note "started $name ($kind)"
+
+    local text
+    text=$(printf '%s\n\nRole assignment: %s. Read your full assignment in the brief file %s before anything else.\nWorktree: %s\nReport path: %s\nCoordinator ID: %s' \
+        "$body" "$role" "$brief" "$worktree" "$report" "$HERDR_PANE_ID")
+    call agent prompt "$name" "$text"
+    if [ "$rc" -ne 0 ]; then
+        case $(error_code) in
+            agent_prompt_stalled) die 7 "the assignment did not start within five seconds; inspect $name with squad read and resend only if it did not arrive" ;;
+            agent_blocked) die 6 "$name is blocked at a dialog; inspect it with squad read and ask the user" ;;
+        esac
+        fail "agent prompt"
+    fi
+    note "sent the assignment to $name"
+    jq -cn --arg name "$name" --arg role "$role" --arg kind "$kind" --arg workspace "$HERDR_WORKSPACE_ID" \
+        --arg tab "$tab" --arg pane "$pane" --arg worktree "$worktree" --arg brief "$brief" \
+        --arg report "$report" --arg coordinator "$HERDR_PANE_ID" \
+        '{name: $name, role: $role, kind: $kind, workspace: $workspace, tab: $tab, pane: $pane,
+          worktree: $worktree, brief: $brief, report: $report, coordinator: $coordinator}'
+}
+
+cmd_prompt() {
+    local positional=() wait=0 timeout= file=
+    while [ $# -gt 0 ]; do
+        case $1 in
+            --wait) wait=1; shift ;;
+            --timeout) [ $# -ge 2 ] || die 2 "--timeout needs a value"; timeout=$2; shift 2 ;;
+            --file) [ $# -ge 2 ] || die 2 "--file needs a path"; file=$2; shift 2 ;;
+            --) shift; positional+=("$@"); break ;;
+            -*) die 2 "unknown option for prompt: $1" ;;
+            *) positional+=("$1"); shift ;;
+        esac
+    done
+    local text
+    if [ -n "$file" ]; then
+        [ ${#positional[@]} -eq 1 ] || die 2 "usage: squad prompt [--wait] [--timeout MS] <name> (<text> | --file PATH)"
+        [ -f "$file" ] && [ -s "$file" ] || die 2 "not an existing, non-empty file: $file"
+        text=$(cat "$file")
+    else
+        [ ${#positional[@]} -eq 2 ] || die 2 "usage: squad prompt [--wait] [--timeout MS] <name> (<text> | --file PATH)"
+        text=${positional[1]}
+    fi
+    [ -n "$text" ] || die 2 "empty prompt"
+    local name=${positional[0]}
+    valid_name "$name"
+    if [ -n "$timeout" ]; then
+        [ "$wait" -eq 1 ] || die 2 "--timeout needs --wait"
+        positive_integer --timeout "$timeout"
+    fi
+    if [ "$wait" -eq 1 ]; then
+        call agent prompt "$name" "$text" --wait --timeout "${timeout:-$default_timeout}"
+    else
+        call agent prompt "$name" "$text"
+    fi
+    if [ "$rc" -ne 0 ]; then
+        case $(error_code) in
+            agent_prompt_stalled) die 7 "the prompt did not start a turn within five seconds; inspect $name with squad read and resend only if it did not arrive" ;;
+            agent_blocked) die 6 "$name is blocked at a dialog; inspect it with squad read and ask the user" ;;
+            *timeout*) printf 'working\n'; exit 124 ;;
+        esac
+        fail "agent prompt"
+    fi
+    if [ "$wait" -eq 1 ]; then
+        finish_status "$name"
+    fi
+    note "prompted $name"
+}
+
+cmd_wait() {
+    local positional=() timeout=$default_timeout
+    while [ $# -gt 0 ]; do
+        case $1 in
+            --timeout) [ $# -ge 2 ] || die 2 "--timeout needs a value"; timeout=$2; shift 2 ;;
+            --) shift; positional+=("$@"); break ;;
+            -*) die 2 "unknown option for wait: $1" ;;
+            *) positional+=("$1"); shift ;;
+        esac
+    done
+    [ ${#positional[@]} -eq 1 ] || die 2 "usage: squad wait [--timeout MS] <name>"
+    positive_integer --timeout "$timeout"
+    valid_name "${positional[0]}"
+    call agent wait "${positional[0]}" --timeout "$timeout"
+    if [ "$rc" -ne 0 ]; then
+        case $(error_code) in
+            *timeout*) printf 'working\n'; exit 124 ;;
+        esac
+        fail "agent wait"
+    fi
+    finish_status "${positional[0]}"
+}
+
+cmd_read() {
+    local positional=() lines=200 source=recent-unwrapped
+    while [ $# -gt 0 ]; do
+        case $1 in
+            --lines) [ $# -ge 2 ] || die 2 "--lines needs a value"; lines=$2; shift 2 ;;
+            --source) [ $# -ge 2 ] || die 2 "--source needs a value"; source=$2; shift 2 ;;
+            --) shift; positional+=("$@"); break ;;
+            -*) die 2 "unknown option for read: $1" ;;
+            *) positional+=("$1"); shift ;;
+        esac
+    done
+    [ ${#positional[@]} -eq 1 ] || die 2 "usage: squad read [--lines N] [--source SOURCE] <name>"
+    positive_integer --lines "$lines"
+    case $source in
+        visible | recent | recent-unwrapped | detection) ;;
+        *) die 2 "unknown source '$source': use visible, recent, recent-unwrapped or detection" ;;
+    esac
+    valid_name "${positional[0]}"
+    call agent read "${positional[0]}" --source "$source" --lines "$lines"
+    [ "$rc" -eq 0 ] || fail "agent read"
+    local text
+    if text=$(json '.result.read.text'); then
+        printf '%s\n' "$text"
+    else
+        printf '%s\n' "$out"
+    fi
+}
+
+cmd_status() {
+    local positional=()
+    while [ $# -gt 0 ]; do
+        case $1 in
+            --) shift; positional+=("$@"); break ;;
+            -*) die 2 "unknown option for status: $1" ;;
+            *) positional+=("$1"); shift ;;
+        esac
+    done
+    local row='[.name, .agent_status, .tab_id, .pane_id] | map(. // "") | @tsv'
+    case ${#positional[@]} in
+        0)
+            call agent list
+            [ "$rc" -eq 0 ] || fail "agent list"
+            printf '%s' "$out" | jq -r --arg workspace "$HERDR_WORKSPACE_ID" \
+                ".result.agents[]? | select(.workspace_id == \$workspace and .name != null) | $row" ||
+                die 1 "unexpected herdr response: $out"
+            ;;
+        1)
+            valid_name "${positional[0]}"
+            call agent get "${positional[0]}"
+            [ "$rc" -eq 0 ] || fail "agent get"
+            json ".result.agent | $row" || die 1 "unexpected herdr response: $out"
+            ;;
+        *) die 2 "usage: squad status [<name>]" ;;
+    esac
+}
+
+# Without a live agent of that name (e.g. after agent_not_ready), close the unique tab of the
+# coordinator's workspace labelled with the name; never the coordinator's own tab.
+close_labelled_tab() {
+    local name=$1 tabs count tab attempt=0
+    call tab list --workspace "$HERDR_WORKSPACE_ID"
+    [ "$rc" -eq 0 ] || fail "tab list"
+    tabs=$(printf '%s' "$out" | jq -c --arg workspace "$HERDR_WORKSPACE_ID" --arg name "$name" \
+        '[.result.tabs[]? | select(.workspace_id == $workspace and .label == $name) | .tab_id]') ||
+        die 1 "unexpected herdr response: $out"
+    count=$(printf '%s' "$tabs" | jq 'length')
+    [ "$count" -gt 0 ] ||
+        die 5 "no live agent named $name and no tab labelled $name in workspace $HERDR_WORKSPACE_ID"
+    if printf '%s' "$tabs" | jq -e --arg own "$HERDR_TAB_ID" 'index($own) != null' >/dev/null; then
+        die 4 "refusing to close $name: the coordinator's own tab $HERDR_TAB_ID is labelled $name"
+    fi
+    [ "$count" -eq 1 ] ||
+        die 4 "refusing to close $name: $count tabs in workspace $HERDR_WORKSPACE_ID are labelled $name ($(printf '%s' "$tabs" | jq -r 'join(", ")')); ask the user which one belongs to this dispatch"
+    tab=$(printf '%s' "$tabs" | jq -r '.[0]')
+    note "no live agent named $name; closing the tab labelled $name ($tab)"
+    call tab close "$tab"
+    [ "$rc" -eq 0 ] || fail "tab close"
+    while :; do
+        call tab list --workspace "$HERDR_WORKSPACE_ID"
+        [ "$rc" -eq 0 ] || fail "tab list"
+        if ! printf '%s' "$out" | jq -e --arg tab "$tab" '[.result.tabs[]? | select(.tab_id == $tab)] | length > 0' >/dev/null; then
+            break
+        fi
+        attempt=$((attempt + 1))
+        [ "$attempt" -lt 5 ] || die 1 "closed tab $tab but herdr tab list still shows it"
+        sleep 0.2
+    done
+    printf 'closed %s %s\n' "$name" "$tab"
+}
+
+cmd_close() {
+    local positional=()
+    while [ $# -gt 0 ]; do
+        case $1 in
+            --) shift; positional+=("$@"); break ;;
+            -*) die 2 "unknown option for close: $1" ;;
+            *) positional+=("$1"); shift ;;
+        esac
+    done
+    [ ${#positional[@]} -eq 1 ] || die 2 "usage: squad close <name>"
+    local name=${positional[0]}
+    valid_name "$name"
+    call agent get "$name"
+    if [ "$rc" -ne 0 ]; then
+        case $(error_code) in
+            *not_found*) close_labelled_tab "$name"; return ;;
+        esac
+        fail "agent get"
+    fi
+    local tab workspace label
+    tab=$(json '.result.agent.tab_id') || die 1 "agent get returned no tab_id: $out"
+    workspace=$(json '.result.agent.workspace_id') || die 1 "agent get returned no workspace_id: $out"
+    call tab get "$tab"
+    [ "$rc" -eq 0 ] || fail "tab get"
+    label=$(json '.result.tab.label') || label=
+    [ "$workspace" = "$HERDR_WORKSPACE_ID" ] ||
+        die 4 "refusing to close $name: it runs in workspace $workspace, not the coordinator's $HERDR_WORKSPACE_ID"
+    [ "$label" = "$name" ] ||
+        die 4 "refusing to close $name: tab $tab is labelled '$label', not '$name', so it is not from this dispatch"
+    [ "$tab" != "$HERDR_TAB_ID" ] || die 4 "refusing to close $name: tab $tab is the coordinator's own tab"
+    call tab close "$tab"
+    [ "$rc" -eq 0 ] || fail "tab close"
+    local attempt=0
+    while :; do
+        call agent list
+        [ "$rc" -eq 0 ] || fail "agent list"
+        if ! printf '%s' "$out" | jq -e --arg name "$name" '[.result.agents[]? | select(.name == $name)] | length > 0' >/dev/null; then
+            break
+        fi
+        attempt=$((attempt + 1))
+        [ "$attempt" -lt 5 ] || die 1 "closed tab $tab but $name is still listed by herdr agent list"
+        sleep 0.2
+    done
+    printf 'closed %s %s\n' "$name" "$tab"
+}
+
+main() {
+    if [ $# -eq 0 ]; then
+        usage >&2
+        exit 2
+    fi
+    local command=$1
+    shift
+    case $command in
+        help | -h | --help) usage; exit 0 ;;
+        launch | prompt | wait | read | status | close) ;;
+        *) usage >&2; die 2 "unknown command: $command" ;;
+    esac
+    preflight
+    "cmd_$command" "$@"
+}
+
+main "$@"

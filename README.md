@@ -41,8 +41,11 @@ Then run `herdr`, open a pane in your project, start `claude` and ask, for examp
 > Use the Skad Squad methodology to fix the typo in README.md, level N1.
 
 Roles appear as background tabs named `<task>-<role>` in the same Herdr workspace and
-report back to your coordinator pane. Full details: [methodology README](methodology/skad-squad/),
-[Herdr protocol](methodology/skad-squad/skills/skad-squad/references/herdr-hc.md) and
+report back to your coordinator pane. Outside Herdr (or when its server is down) the
+coordinator says so and dispatches the same roles as
+[native Claude Code sub-agents](methodology/skad-squad/skills/skad-squad/references/claude-code.md).
+Full details: [methodology README](methodology/skad-squad/),
+[Herdr protocol](methodology/skad-squad/skills/skad-squad/references/herdr.md) and
 [INSTALL.md](INSTALL.md). To remove everything: `install.sh --uninstall --yes`.
 
 ## What's different from upstream
@@ -56,7 +59,7 @@ This is a fork of [robertodf99/fde-toolkit](https://github.com/robertodf99/fde-t
 - **Claude-only roles.** Implementers run Claude Code instead of Codex; Codex-native
   dispatch files are kept but optional.
 - **Renamed** to Skad Squad (skill `skad-squad`, config in `~/.config/skad-squad`).
-- [Hook Me Up](tools/hook-me-up/) (macOS notifications) is unchanged and optional.
+- **Hook Me Up removed**; this fork is methodology-only.
 
 ## License
 

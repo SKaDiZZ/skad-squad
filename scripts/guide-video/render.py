@@ -7,7 +7,7 @@ sped up or slowed down, with blurred areas, highlight boxes and a caption. See
 scripts/guide-video/README.md for the format.
 
 Usage:
-  python3 scripts/guide-video/render.py --recordings ~/Desktop tools/hook-me-up/docs/guides/*.json
+  python3 scripts/guide-video/render.py --recordings ~/Desktop <module>/docs/guides/*.json
   python3 scripts/guide-video/render.py --recordings ~/Desktop --stills SPEC   # key frames only
 
 Output (per spec): .build/guides/<module>-<name>.mp4 (1920x1080, 30 fps, H.264, silent),

@@ -1,37 +1,31 @@
 # FDE Toolkit playbook
 
-Keep this public toolkit simple: each tool or methodology owns what it needs,
-and the root helps people discover, install and check those modules.
+Keep this public toolkit simple: each methodology owns what it needs, and the
+root helps people discover, install and check those modules.
 Start with [README.md](README.md), follow [INSTALL.md](INSTALL.md) for setup,
 and read [AGENTS.md](AGENTS.md) before making changes.
 
 ## Repository layout
 
 ```text
-tools/<tool>/                     Tool source, docs, tests and packaging
 methodology/<name>/               Methodology, skills, roles and tests
 scripts/                          Small checks shared by the toolkit
-.github/workflows/                Module CI and release workflows
+.github/workflows/                Module CI workflows
 README.md / INSTALL.md            Discovery / user setup
 AGENTS.md / Makefile              Contributor instructions / task shortcuts
 ```
 
-- `tools/<tool>/` holds a small, installable helper and owns its implementation,
-  dependencies, build and release assets.
-  [Hook Me Up](tools/hook-me-up/README.md) is the current example.
 - `methodology/<name>/` defines a way of working and owns its practices, runtime
   adapters and validation. [Skad Squad](methodology/skad-squad/README.md)
   is the current example.
 - Root [scripts](scripts/) cover shared concerns: local setup and guide videos. Keep
   module-specific scripts inside their module.
-- The root [Makefile](Makefile) delegates tool tasks and exposes shared checks.
-  Build details stay in the module's own build files.
+- The root [Makefile](Makefile) exposes shared checks; `make test` runs the
+  methodology tests. Details stay in the module's own files.
 
 ## Add a module
 
-- [ ] Choose a tool (an installable helper) or a methodology (a way of working).
-      Create `tools/<tool>/` or `methodology/<name>/`, respectively, with only the
-      files it needs.
+- [ ] Create `methodology/<name>/` with only the files it needs.
 - [ ] Write its README: purpose, requirements, usage, checks and removal if installed.
       Link to deeper docs rather than duplicating them or adding empty scaffolding.
 - [ ] Optionally add a usage guide video so people can see in a minute whether the
@@ -40,16 +34,13 @@ AGENTS.md / Makefile              Contributor instructions / task shortcuts
       Installation is for agents (INSTALL.md), so modules have no install video.
 - [ ] Add its own tests and document how to run them; test installers in a fake HOME.
 - [ ] Add an installer/uninstaller if needed, following the consent rules below.
-- [ ] Add it to the matching Methodology or Tools section in the root [README](README.md).
+- [ ] Add it to the root [README](README.md).
 - [ ] Add its own CI workflow with path filters for the module and shared dependencies.
-      See [Hook Me Up CI](.github/workflows/ci.yml) and
-      [methodology CI](.github/workflows/methodology.yml).
+      See the [methodology CI](.github/workflows/methodology.yml).
 - [ ] Add a root [Makefile](Makefile) shortcut if useful; prefix new targets with the
-      module name to avoid collisions with Hook Me Up's generic targets.
+      module name to avoid collisions.
 - [ ] Add an [INSTALL.md](INSTALL.md) step if users must install anything.
 
-Tools: if they publish packages, add their own release workflow triggered by
-`<tool>-vX.Y.Z` tags; see [Hook Me Up's release workflow](.github/workflows/release.yml).
 Methodologies: preview installation and restore originals on removal; keep private
 profiles, overrides and run state outside the repository.
 
@@ -59,10 +50,7 @@ profiles, overrides and run state outside the repository.
   show the proposed diff or dry-run and ask for approval. Use `--yes` only after
   an explicit yes. Follow [INSTALL.md](INSTALL.md).
 - **Preserve user files.** Back up originals, write configuration atomically,
-  and reject a write if the file changed since it was read. See Hook Me Up's
-  [security model](tools/hook-me-up/README.md#security-model).
-- **Fail open.** Hook errors must leave the normal terminal approval flow usable;
-  an error is never an approval or denial. See the same security model.
+  and reject a write if the file changed since it was read.
 - **Keep public content generic.** No secrets, credentials, real customer data or
   customer names. Keep private profiles and reports outside this repository;
   follow the [delivery rules](methodology/skad-squad/skills/skad-squad/references/delivery.md).
@@ -89,7 +77,7 @@ the [README](README.md).
 | [Herdr Desktop + Core](https://herdr.dev/download/) | Dispatch roles into visible terminals and exchange task results. |
 | [Superpowers](https://github.com/obra/superpowers#installation) | Supply the development practices selected by Skad Squad's triage. |
 | [jq](https://jqlang.org/download/) | Inspect JSON output, including Herdr space discovery. |
-| [gh](https://cli.github.com/) | Work with GitHub PRs and releases, and verify release attestations. |
+| [gh](https://cli.github.com/) | Work with GitHub PRs. |
 
 ## Before handing off
 

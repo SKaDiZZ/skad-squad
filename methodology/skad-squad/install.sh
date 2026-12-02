@@ -16,7 +16,7 @@ import uuid
 parser = argparse.ArgumentParser(description="Install skad-squad; dry-run by default.")
 parser.add_argument("--yes", action="store_true", help="apply the plan")
 parser.add_argument("--uninstall", action="store_true", help="remove owned links and restore originals")
-parser.add_argument("--only", choices=("claude", "codex", "hc"), help="limit the runtime")
+parser.add_argument("--only", choices=("claude", "codex", "herdr"), help="limit the runtime")
 root = Path(sys.argv[1]).resolve()
 args = parser.parse_args(sys.argv[2:])
 home = Path.home()
@@ -25,6 +25,10 @@ state_path = state_dir / "install-manifest.json"
 
 def exists(path):
     return os.path.lexists(path)
+
+def runtime_of(entry):
+    # Installs before the rename recorded the Herdr templates under the runtime "hc".
+    return "herdr" if entry["runtime"] == "hc" else entry["runtime"]
 
 def owned(path, entry):
     return entry is not None and path.is_symlink() and os.readlink(path) == entry["target"]
@@ -48,7 +52,7 @@ try:
 except (OSError, ValueError) as error:
     sys.exit(f"ERROR: unreadable manifest: {error}")
 entries = state["entries"]
-selected = (args.only,) if args.only else ("claude", "codex", "hc")
+selected = (args.only,) if args.only else ("claude", "codex", "herdr")
 mappings = []
 for runtime in selected:
     if runtime in ("claude", "codex"):
@@ -56,11 +60,12 @@ for runtime in selected:
     folder, destination, pattern = {
         "claude": ("agents", ".claude/agents", "*.md"),
         "codex": ("codex/agents", ".config/skad-squad/.codex/agents", "*.toml"),
-        "hc": ("hc/templates", ".config/herdr-core/templates", "aw-*.md"),
+        "herdr": ("herdr/templates", ".config/skad-squad/templates", "ss-*.md"),
     }[runtime]
     mappings.extend((runtime, source, home / destination / source.name) for source in sorted((root / folder).glob(pattern)))
 
-# Legacy role names are removed only through the existing ownership manifest.
+# Legacy role names are removed only through the existing ownership manifest; they were
+# installed with the old "hc" runtime and herdr-core paths, as old manifests record them.
 legacy_roles = ("planificador", "implementador-simple", "implementador",
                 "implementador-delicado", "revisor")
 legacy_paths = {
@@ -82,12 +87,17 @@ print("APPLY" if args.yes else "DRY-RUN: nothing is written (use --yes).")
 backup_dir = state_dir / "backups" / (datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S") + "-" + uuid.uuid4().hex[:8])
 actions, errors = [], []
 for destination, entry in entries.items():
-    if entry["runtime"] not in selected:
+    if runtime_of(entry) not in selected:
         continue
     legacy = legacy_paths.get(destination) == entry["runtime"]
-    if args.uninstall or legacy:
+    # Templates linked as herdr-core/templates/aw-<role>.md move to skad-squad/templates/ss-<role>.md:
+    # the old link is uninstalled (original restored) and the new one is linked below.
+    moved = entry["runtime"] == "hc" and not legacy
+    if args.uninstall or legacy or moved:
         path = Path(destination)
         backup = Path(entry["backup"]) if entry.get("backup") else None
+        if moved and not args.uninstall:
+            print(f"MIGRATE {path} -> {home / '.config/skad-squad/templates'}")
         intact = entry.get("pending") and backup and not exists(backup) and exists(path) and not owned(path, entry)
         if exists(path) and not owned(path, entry) and not intact:
             print(f"WARNING: foreign destination, preserved with its record: {path}")

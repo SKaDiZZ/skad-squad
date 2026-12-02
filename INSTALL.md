@@ -2,8 +2,8 @@
 
 Tell your agent: **“Follow https://github.com/robertodf99/fde-toolkit/blob/main/INSTALL.md”.**
 
-Set up Skad Squad, the shared methodology for working with agents, and Hook Me Up,
-a small tool that makes daily work more efficient with macOS notifications you can answer.
+Set up Skad Squad, the shared methodology for working with agents in Claude Code
+(Codex optional), with roles dispatched through Herdr.
 
 **Agent rules:** ask before installing software or changing user configuration;
 show proposed changes first. Never read, paste or use credentials, buy a plan,
@@ -83,35 +83,25 @@ in every command below; never use `/tmp` or a worktree for methodology symlinks.
    ```
 
    If a command fails, use that runtime's interactive plugin menu as a fallback.
-   [gh](https://cli.github.com/) is optional. Hook Me Up needs macOS 14+
-   (`sw_vers -productVersion`); on Linux skip it.
+   [gh](https://cli.github.com/) is optional.
 
-3. **Hook Me Up, after permission to install the app.** Preview the hooks without
-   `/dev/tty` prompts, clearing any inherited auto-yes flag:
-
-   ```sh
-   env -u HOOK_ME_UP_YES HOOK_ME_UP_NO_TTY=1 bash "$HOME/fde-toolkit/tools/hook-me-up/install.sh"
-   ```
-
-   This installs the app, login agent and editor extension but leaves hook settings
-   alone. Show the diff for `~/.claude/settings.json`; **only after explicit yes**:
-   `HOOK_ME_UP_YES=1 bash "$HOME/fde-toolkit/tools/hook-me-up/install.sh"`.
-   Allow notifications, choose **Alerts**, restart Claude Code sessions, then run
-   `"$HOME/Applications/Hook Me Up.app/Contents/MacOS/hook-me-up-setup" doctor`.
-   [First-run details](tools/hook-me-up/README.md#first-run).
-
-4. **Skad Squad methodology:** run `bash "$HOME/fde-toolkit/methodology/skad-squad/install.sh"`
+3. **Skad Squad methodology:** run `bash "$HOME/fde-toolkit/methodology/skad-squad/install.sh"`
    and show its dry-run plan. After approval, repeat with `--yes`.
    It links skills, roles and Herdr templates, backing up originals under
    `~/.local/share/skad-squad/backups/`. For partial setups use
-   `--only claude|codex|hc`; the checker reports omitted components.
+   `--only claude|codex|herdr`; the checker reports omitted components.
    The optional private profile field `language: es` or `language: en` controls
    deliverables: repo AGENTS.md / CLAUDE.md → profile `language` → predominant
-   language of existing commits and docs → Spanish. The coordinator states it in
+   language of existing commits and docs → English. The coordinator states it in
    the brief; roles apply the rule if absent. This covers commits, PRs, tickets,
    plans, reviews, code comments and role reports, independently of the methodology's
-   language. Existing `language` fields need no changes. Update private HERDR.md,
-   profiles and runners (`WORKFLOW*.md`) that name old roles or `aw-*` templates:
+   language. Existing `language` fields need no changes. The Herdr templates moved
+   from `~/.config/herdr-core/templates/aw-<role>.md` to
+   `~/.config/skad-squad/templates/ss-<role>.md`: the installer migrates the links it
+   owns (`MIGRATE` lines in the dry-run), restores any original it had backed up and
+   preserves other files. Update private HERDR.md, profiles and runners
+   (`WORKFLOW*.md`) that name old roles or templates: `aw-<role>` → `ss-<role>`,
+   `~/.config/herdr-core/templates` → `~/.config/skad-squad/templates`, and
    `planificador` → `planner`, `implementador-simple` → `implementer-simple`,
    `implementador` → `implementer`, `implementador-delicado` → `implementer-sensitive`,
    `revisor` → `reviewer`. Apply these renames to template names too. For TOML
@@ -119,7 +109,7 @@ in every command below; never use `/tmp` or a worktree for methodology symlinks.
    `implementador_delicado` → `implementer_sensitive`.
    [Installation details](methodology/skad-squad/README.md#local-installation).
 
-5. **Personal precedence, only with permission.** This prevents Superpowers
+4. **Personal precedence, only with permission.** This prevents Superpowers
    routing before the methodology loads. Replace the old Spanish line with the
    English line below; add it only if neither exists. This preserves other content
    and avoids duplicates:
@@ -141,22 +131,19 @@ in every command below; never use `/tmp` or a worktree for methodology symlinks.
    PYTHON
    ```
 
-6. **Herdr:** run `herdr` in a terminal and start the coordinator (Claude Code or
+5. **Herdr:** run `herdr` in a terminal and start the coordinator (Claude Code or
    Codex) inside a Herdr pane opened in the target project, so `HERDR_ENV=1`. Roles open as
-   background tabs in that workspace. Details: [Herdr protocol](methodology/skad-squad/skills/skad-squad/references/herdr-hc.md).
+   background tabs in that workspace. Details: [Herdr protocol](methodology/skad-squad/skills/skad-squad/references/herdr.md).
 
-7. **Verify:** `bash "$HOME/fde-toolkit/scripts/check-setup.sh"` (offline, read-only).
-   Fix each ✗; confirm `claude plugin list` and `codex plugin list` show Superpowers
-   enabled. For a smoke test, prepare a disposable project's **own Herdr space
-   using step 6**, then ask:
+6. **Verify:** `bash "$HOME/fde-toolkit/scripts/check-setup.sh"` (offline, read-only).
+   Fix each ✗ (⚠ marks optional parts, such as Codex); confirm `claude plugin list`
+   and, if you use Codex, `codex plugin list` show Superpowers enabled. For a smoke
+   test, prepare a disposable project's **own Herdr space using step 5**, then ask:
    “use the Skad Squad methodology to fix these two specific typos
    in known files, level N1”. Confirm N1 and a Codex tab in that space.
    A single-value change may be N0 and stay inline.
 
-8. **Update/remove:** repeat step 2, then steps 3–4, including dry-run and consent.
-   To remove Hook Me Up, after permission, preview hook removal without prompts:
-   `env -u HOOK_ME_UP_YES HOOK_ME_UP_NO_TTY=1 bash "$HOME/fde-toolkit/tools/hook-me-up/uninstall.sh"`.
-   After explicit yes, run `HOOK_ME_UP_YES=1 bash "$HOME/fde-toolkit/tools/hook-me-up/uninstall.sh"`.
+7. **Update/remove:** repeat step 2, then step 3, including dry-run and consent.
    Preview methodology removal with `bash "$HOME/fde-toolkit/methodology/skad-squad/install.sh" --uninstall`;
    after approval repeat with `--yes`. Legacy role backups are kept, not restored;
    the installer reports their paths. Uninstall restores other originals; destinations

@@ -11,19 +11,19 @@ orchestrate agents.
 
 ## Default assignment
 
-The coordinator is the user's session. The planner and reviewer use **Claude Opus**; implementers use
-**Claude**: Sonnet/high for mechanical work, Opus/high for normal work and Opus/xhigh for
-sensitive work. The canonical dispatch is [Herdr](references/herdr-hc.md): run the roles required by triage
-in order, one per phase, waiting for each result before the next. Native dispatch uses a single runtime as a
-non-interactive fallback: `claude -p`, `codex exec` or unattended mode ("Herdr does not apply"). In an
-interactive session, Herdr missing or unresponsive = report a blocker, with no automatic fallback.
+The coordinator is the user's session. Planner and reviewer use **Claude Opus**; implementers use **Claude**:
+Sonnet/high for mechanical work, Opus/high for normal work and Opus/xhigh for sensitive work. Run the roles
+required by triage in order, one per phase, waiting for each result before the next. Inside a Herdr pane
+(`HERDR_ENV=1`, server running and compatible), dispatch through [Herdr](references/herdr.md); otherwise
+(no Herdr pane, herdr missing, server down or incompatible; also `claude -p`, `codex exec`, unattended mode)
+dispatch the same roles as native sub-agents ([Claude Code](references/claude-code.md), [Codex](references/codex.md)), say so, and keep triage, gates and delivery.
 
 In Claude Code, the coordinator asks the user only with AskUserQuestion; plan approval offers
 "Approve" / "Request changes". Other runtimes use their own structured question prompt when available.
 Never end a turn with a plain-text question when a structured prompt exists. Wait for roles inside
 the turn: end it only to ask or deliver the final summary for the whole task. Roles report doubts
 and blockers only to the coordinator, never to the user.
-For a role's Question, follow the [question relay](references/herdr-hc.md#question-relay):
+For a role's Question, follow the [question relay](references/herdr.md#question-relay):
 answer locally or ask through the structured prompt; preserve the role's session until final delivery.
 
 ## Precedence and skill selection
@@ -68,7 +68,7 @@ Authentication, SQL, migrations, security, irreversible operations, deployment a
 
 For "plan", deliver the plan and stop without implementing, regardless of level. Always use
 verification-before-completion. At N2/N3 use test-driven-development for features/bugs and
-systematic-debugging for bugs or unexpected failures. With Herdr **DO NOT invoke subagent-driven-development
+systematic-debugging for bugs or unexpected failures. In any dispatch **DO NOT invoke subagent-driven-development
 or requesting-code-review**; use their [extracted practices](references/superpowers.md). The reviewer is
 always this methodology's reviewer role. **Never executing-plans**: the coordinator only implements at N0.
 
@@ -86,24 +86,24 @@ Escalate new scope and sensitive areas before editing.
 
 ## Context and dispatch
 
-Identify the repo by its worktree and instructions. Resolve the base branch before creating a worktree or
-PR. A private profile under `~/.config/skad-squad/profiles/` is optional; if it contradicts the repo,
-clarify before writing. Without a profile, the brief suffices. Do not inherit architecture, business rules,
-standards, states or prefixes from other projects.
+Identify the repo by its worktree and instructions. Resolve the base branch before creating the task's
+[worktree](references/delivery.md#worktree) (before the first role; implementers write only there) or PR.
+A private profile under `~/.config/skad-squad/profiles/` is optional; if it contradicts the repo, clarify
+before writing. Without a profile, the brief suffices. Do not inherit architecture, business rules, standards, states or prefixes from other projects.
 
 Project language: repo AGENTS.md / CLAUDE.md → optional `language` field (`es|en`) in the private profile →
-predominant language of existing commits and docs → Spanish. The coordinator states the language in the
+predominant language of existing commits and docs → English. The coordinator states the language in the
 brief; if absent, roles apply this rule.
 
 With a ticket, read criteria, relationships and blockers from the tracker via MCP (e.g. Linear) and verify
 project identity. Tracker changes require user instructions or an explicit repo rule and are carried out by
 the coordinator.
 
-Read [roles.md](references/roles.md) for models, contracts and permissions. In interactive sessions follow
-[Herdr](references/herdr-hc.md) and the optional overrides in `~/.config/skad-squad/HERDR.md`. Each role
+Read [roles.md](references/roles.md) for models, contracts and permissions. Inside Herdr follow
+[Herdr](references/herdr.md) and the optional overrides in `~/.config/skad-squad/HERDR.md`. Each role
 runs in its own background tab of the coordinator's Herdr workspace; the coordinator focuses it only if the
-user asks. If required Herdr is unavailable, report a blocker, with no native
-substitution.
+user asks. Outside Herdr, use native dispatch as in Default assignment. Choose the dispatch once per task
+and record it; if Herdr fails while a Herdr role is alive, report a blocker instead of switching.
 
 Native references: [Claude Code](references/claude-code.md) and [Codex](references/codex.md). This
 methodology authorises the models in roles.md for that dispatch. If you cannot delegate, declare the
@@ -115,6 +115,6 @@ Commits, PRs, tickets, plans, reviews, code comments and role reports use the pr
 above. Follow [delivery.md](references/delivery.md): SHA, files, evidence per criterion (a screenshot for visual changes), actual and omitted
 checks, risks, rounds and disposition of each finding. The coordinator independently verifies the SHA, diff,
 worktree status and evidence, and always delivers an **open PR**, at every level including N0
-(branch `feat/`, `fix/`, `chore/`…; base feature → development → main) or the direct commit the user asks for. Record IDs, requested/confirmed models and approvals without secrets in
-private state, never in the public repo. Optional private unattended mode: [contract and
-approvals](references/unattended.md).
+(branch `feat/`, `fix/`, `chore/`…; base feature → development → main) or the direct commit the user asks for. Briefs and role reports are
+[files in private state](references/delivery.md#state-and-human-gates); record IDs, requested/confirmed models and approvals
+there without secrets, never in the public repo. Optional private unattended mode: [contract and approvals](references/unattended.md).

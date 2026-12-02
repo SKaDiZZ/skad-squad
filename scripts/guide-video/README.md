@@ -19,7 +19,7 @@ is drawn.
 ```sh
 python3 -m pip install Pillow          # once; ffmpeg from Homebrew: brew install ffmpeg
 make guides RECORDINGS=~/Desktop       # every module's specs
-python3 scripts/guide-video/render.py --recordings ~/Desktop tools/hook-me-up/docs/guides/usage.json
+python3 scripts/guide-video/render.py --recordings ~/Desktop <module>/docs/guides/usage.json
 ```
 
 While editing a spec, check the layout before rendering everything:
@@ -38,7 +38,7 @@ Text uses Inter when it is installed (`brew install --cask font-inter`, or the
 ```jsonc
 {
   "name": "usage",                       // output: .build/guides/<module>-usage.mp4
-  "brand": "Hook Me Up",                 // top-left title
+  "brand": "My Module",                  // top-left title
   "guide": "Usage guide",
   "logo": { "file": "../images/social-preview.png", "crop": [110, 140, 360, 360], "round": 0.225 },
   "theme": { "light": "#1fa6ab" },       // optional colour overrides (see DEFAULT_THEME)
@@ -93,7 +93,7 @@ rendered video, not just the stills:
 
 1. Record the screen (`⌘⇧5`) using the module day to day. Installation is for agents,
    so modules have no install guide.
-2. Write `<module>/docs/guides/usage.json`, starting from Hook Me Up's.
+2. Write `<module>/docs/guides/usage.json`, starting from the spec above.
    A good guide opens with what the module is for and who it suits, shows each step
    with one sentence on what is happening, and closes with what you have now and what
    else it can do.
