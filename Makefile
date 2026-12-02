@@ -11,5 +11,10 @@ test:
 	bash methodology/skad-squad/tests/test-check-setup.sh
 
 # Guide videos for every module with docs/guides/*.json (recordings are never committed).
+GUIDE_SPECS := $(wildcard methodology/*/docs/guides/*.json)
 guides:
-	python3 scripts/guide-video/render.py --recordings "$(RECORDINGS)" $(wildcard methodology/*/docs/guides/*.json)
+	@if [ -z "$(strip $(GUIDE_SPECS))" ]; then \
+		echo "guides: no guide specs (<module>/docs/guides/*.json); nothing to render"; \
+	else \
+		python3 scripts/guide-video/render.py --recordings "$(RECORDINGS)" $(GUIDE_SPECS); \
+	fi

@@ -5,7 +5,10 @@ python3 - "$root" <<'PY'
 from pathlib import Path
 import re
 import shlex
+import shutil
+import subprocess
 import sys
+import tempfile
 
 root = Path(sys.argv[1])
 roles = ("planner", "implementer-simple", "implementer", "implementer-sensitive", "reviewer")
@@ -161,6 +164,18 @@ for document in documents:
         if not resolved.exists() or (anchor and resolved.suffix == ".md" and anchor not in anchors(resolved)):
             broken.append(f"{document.relative_to(repo)} -> {link}")
 check(not broken, "relative Markdown links resolve" + (": " + ", ".join(broken) if broken else ""))
+# `make guides` must not fail just because no module has guide specs yet.
+if shutil.which("make"):
+    specs = sorted(str(path.relative_to(repo)) for path in repo.glob("methodology/*/docs/guides/*.json"))
+    with tempfile.TemporaryDirectory(prefix="guides-check-") as recordings:
+        # With specs, only print the command: rendering needs recordings, Pillow and ffmpeg.
+        guides = subprocess.run(["make", "-s", "-C", str(repo), *(["-n"] if specs else []), "guides",
+                                 f"RECORDINGS={recordings}"], text=True, capture_output=True, timeout=60)
+    output = guides.stdout + guides.stderr
+    check(guides.returncode == 0 and (all(spec in output for spec in specs) if specs else "no guide specs" in output),
+          "make guides succeeds without specs and passes every spec otherwise" + ("" if guides.returncode == 0 else f": {output.strip()}"))
+else:
+    print("SKIP make guides: make is not installed")
 if failures:
     sys.exit(1)
 print("check-roles: all checks pass")
