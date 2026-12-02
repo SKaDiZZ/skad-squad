@@ -33,7 +33,10 @@ Commands:
       Print name, status, tab and pane (tab-separated) for one role or for every
       named agent in the coordinator's workspace.
   close <name>
-      Close the role's tab after checking it belongs to this dispatch.
+      Close the role's tab after checking it belongs to this dispatch: in the
+      coordinator's workspace, labelled <name>, not the coordinator's own tab. When
+      no live agent has that name (e.g. after agent_not_ready), close the unique tab
+      of the workspace labelled <name> instead; refuse when there are several.
   help
       Print this help.
 
@@ -402,6 +405,40 @@ cmd_status() {
     esac
 }
 
+# Without a live agent of that name (e.g. after agent_not_ready), close the unique tab of the
+# coordinator's workspace labelled with the name; never the coordinator's own tab.
+close_labelled_tab() {
+    local name=$1 tabs count tab attempt=0
+    call tab list --workspace "$HERDR_WORKSPACE_ID"
+    [ "$rc" -eq 0 ] || fail "tab list"
+    tabs=$(printf '%s' "$out" | jq -c --arg workspace "$HERDR_WORKSPACE_ID" --arg name "$name" \
+        '[.result.tabs[]? | select(.workspace_id == $workspace and .label == $name) | .tab_id]') ||
+        die 1 "unexpected herdr response: $out"
+    count=$(printf '%s' "$tabs" | jq 'length')
+    [ "$count" -gt 0 ] ||
+        die 5 "no live agent named $name and no tab labelled $name in workspace $HERDR_WORKSPACE_ID"
+    if printf '%s' "$tabs" | jq -e --arg own "$HERDR_TAB_ID" 'index($own) != null' >/dev/null; then
+        die 4 "refusing to close $name: the coordinator's own tab $HERDR_TAB_ID is labelled $name"
+    fi
+    [ "$count" -eq 1 ] ||
+        die 4 "refusing to close $name: $count tabs in workspace $HERDR_WORKSPACE_ID are labelled $name ($(printf '%s' "$tabs" | jq -r 'join(", ")')); ask the user which one belongs to this dispatch"
+    tab=$(printf '%s' "$tabs" | jq -r '.[0]')
+    note "no live agent named $name; closing the tab labelled $name ($tab)"
+    call tab close "$tab"
+    [ "$rc" -eq 0 ] || fail "tab close"
+    while :; do
+        call tab list --workspace "$HERDR_WORKSPACE_ID"
+        [ "$rc" -eq 0 ] || fail "tab list"
+        if ! printf '%s' "$out" | jq -e --arg tab "$tab" '[.result.tabs[]? | select(.tab_id == $tab)] | length > 0' >/dev/null; then
+            break
+        fi
+        attempt=$((attempt + 1))
+        [ "$attempt" -lt 5 ] || die 1 "closed tab $tab but herdr tab list still shows it"
+        sleep 0.2
+    done
+    printf 'closed %s %s\n' "$name" "$tab"
+}
+
 cmd_close() {
     local positional=()
     while [ $# -gt 0 ]; do
@@ -415,7 +452,12 @@ cmd_close() {
     local name=${positional[0]}
     valid_name "$name"
     call agent get "$name"
-    [ "$rc" -eq 0 ] || fail "agent get"
+    if [ "$rc" -ne 0 ]; then
+        case $(error_code) in
+            *not_found*) close_labelled_tab "$name"; return ;;
+        esac
+        fail "agent get"
+    fi
     local tab workspace label
     tab=$(json '.result.agent.tab_id') || die 1 "agent get returned no tab_id: $out"
     workspace=$(json '.result.agent.workspace_id') || die 1 "agent get returned no workspace_id: $out"

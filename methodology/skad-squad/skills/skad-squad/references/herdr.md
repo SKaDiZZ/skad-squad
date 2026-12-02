@@ -68,7 +68,8 @@ installed usage before relying on it.
    - 6: blocked at startup (`agent_not_ready`, e.g. a trust or login dialog) before the
      assignment was sent. The tab stays open: inspect it with `squad read "$name"` and ask the
      user before answering any dialog; once it is resolved, run `squad close "$name"` and
-     launch again.
+     launch again. `close` works even if Herdr never registered the agent's name
+     ([cleanup](#follow-up-verification-and-cleanup)).
    - 7: the assignment did not start within five seconds (`agent_prompt_stalled`). Inspect
      with `squad status "$name"` and `squad read "$name"`; resend with `squad prompt` only if
      you confirm the task did not arrive.
@@ -111,6 +112,9 @@ Follow [SKILL.md](../SKILL.md#default-assignment) for coordinator questions, wai
    private state. An agent status does not verify the result.
 4. After recording your planner's or reviewer's report, run `squad close "$name"`. It closes
    the role's tab only if it is in the coordinator's workspace, is labelled `$name` and is not
-   the coordinator's own tab (exit 4 otherwise), then confirms the agent is gone. Keep the
+   the coordinator's own tab (exit 4 otherwise), then confirms the agent is gone. When no live
+   agent has that name (e.g. after `agent_not_ready`), it closes the unique tab of the
+   coordinator's workspace labelled `$name` instead; several such tabs, or the coordinator's
+   own, exit 4 and none exits 5, without closing anything. Keep the
    implementer alive until delivery. **Never close, restart or relaunch workspaces, tabs or
    panes outside your dispatch, and never run `herdr server stop`.**

@@ -54,6 +54,7 @@ defaults = {
     "agent read": ok({"type": "pane_read", "read": {"text": "role output line\nsecond line"}}),
     "agent get": ok({"type": "agent_info", "agent": agent(target)}),
     "tab get": ok({"type": "tab_info", "tab": {"tab_id": target, "label": "task-planner"}}),
+    "tab list": ok({"type": "tab_list", "tabs": []}),
     "tab close": ok({"type": "ok"}),
 }
 response = scenario.get(key, defaults.get(key, {"stdout": "", "stderr": json.dumps({"id": "cli:1", "error": {"code": "unexpected", "message": "no fake for " + key}}), "code": 1}))
@@ -350,6 +351,39 @@ with tempfile.TemporaryDirectory(prefix="squad-test-") as temporary:
           "close succeeds; refuses foreign workspace, mismatched label, or own tab (no tab close call)")
     result, calls = run("close", "task-planner", scenario=close_scenario(remaining=("task-planner",)))
     check(result.returncode == 1, "close fails when the agent is still listed afterwards")
+
+    # Without a live agent of that name (e.g. after agent_not_ready), close falls back to the
+    # unique tab of the coordinator's workspace labelled with the name, never its own tab.
+    def tab(tab_id, label, workspace="w1"):
+        return {"tab_id": tab_id, "label": label, "workspace_id": workspace, "number": 1, "focused": False,
+                "pane_count": 1, "agent_status": "unknown"}
+    def fallback_scenario(*tabs, after=None):
+        listing = ok({"type": "tab_list", "tabs": list(tabs)})
+        remaining = ok({"type": "tab_list", "tabs": list(after if after is not None else [])})
+        return {"agent get": herdr_error("agent_not_found"), "tab list": [listing, remaining]}
+    coordinator_tab, other_tab = tab("w1:t1", "coordinator"), tab("w1:t6", "task-reviewer")
+    result, calls = run("close", "task-planner", scenario=fallback_scenario(
+        coordinator_tab, tab("w1:t5", "task-planner"), other_tab, tab("w2:t5", "task-planner", "w2"),
+        after=[coordinator_tab, other_tab]))
+    check(result.returncode == 0 and result.stdout.strip() == "closed task-planner w1:t5"
+          and called(calls, "tab", "list")[0] == ["tab", "list", "--workspace", "w1"]
+          and called(calls, "tab", "close") == [["tab", "close", "w1:t5"]],
+          "close falls back to the unique labelled tab when no agent has the name")
+    result, calls = run("close", "task-planner", scenario=fallback_scenario(
+        tab("w1:t5", "task-planner"), tab("w1:t7", "task-planner")))
+    ambiguous = result.returncode == 4 and not called(calls, "tab", "close")
+    result, calls = run("close", "task-planner", scenario=fallback_scenario(tab("w1:t1", "task-planner")))
+    check(ambiguous and result.returncode == 4 and "own tab" in result.stderr and not called(calls, "tab", "close"),
+          "close fallback refuses several labelled tabs and the coordinator's own tab")
+    result, calls = run("close", "task-planner", scenario=fallback_scenario(coordinator_tab, tab("w2:t5", "task-planner", "w2")))
+    none = result.returncode == 5 and not called(calls, "tab", "close")
+    result, calls = run("close", "task-planner", scenario={"agent get": herdr_error("server_error")})
+    check(none and result.returncode == 1 and not called(calls, "tab", "list") and not called(calls, "tab", "close"),
+          "close fallback: no labelled tab → exit 5; other agent get errors do not fall back")
+    result, calls = run("close", "task-planner", scenario=fallback_scenario(
+        tab("w1:t5", "task-planner"), after=[tab("w1:t5", "task-planner")]))
+    check(result.returncode == 1 and called(calls, "tab", "close") == [["tab", "close", "w1:t5"]],
+          "close fallback fails when the tab is still listed afterwards")
 
     # Invocation from other shells.
     for shell in ("bash", "zsh"):
