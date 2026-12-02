@@ -162,6 +162,16 @@ with tempfile.TemporaryDirectory(prefix="squad-test-") as temporary:
     result, calls = run("status", scenario={"status server": {"stdout": json.dumps({"status": "running", "compatible": False}), "code": 0}})
     check(result.returncode == 3, "incompatible server → exit 3")
 
+    # Herdr version: the protocol is tested with 0.8.x; other versions only warn.
+    result, calls = run("status", scenario={"--version": {"stdout": "herdr 0.9.0", "code": 0}})
+    check(result.returncode == 0 and "squad: warning: herdr 0.9.0 is outside the tested 0.8.x range" in result.stderr
+          and called(calls, "--version"), "herdr 0.9.0 warns on stderr, still exit 0")
+    result, calls = run("status", scenario={"--version": {"stdout": "herdr 0.8.5", "code": 0}})
+    check(result.returncode == 0 and "warning" not in result.stderr, "herdr 0.8.5 no warning")
+    result, calls = run("status", scenario={"--version": {"stdout": "", "code": 1}})
+    check(result.returncode == 0 and "squad: warning: herdr version unknown" in result.stderr,
+          "unknown herdr version warns, still exit 0")
+
     # Launch every role from its template.
     for role in roles:
         env_pairs, kind, args, body = template_parts(role)

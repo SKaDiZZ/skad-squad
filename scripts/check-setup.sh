@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -85,6 +86,17 @@ try:
 except (ValueError, AttributeError):
     ready = False
 report(ready, 'Herdr server running and compatible', 'Start Herdr (run `herdr` in a terminal); see INSTALL.md, step 6')
+if shutil.which('herdr'):
+    # The dispatch protocol is tested with herdr 0.8.x; other versions only warn.
+    result = read_command('herdr', '--version')
+    match = re.search(r'(\d+)\.(\d+)\.(\d+)', result.stdout if result and result.returncode == 0 else '')
+    if not match:
+        print('⚠ Herdr version unknown — the protocol is tested with 0.8.x; check `herdr --version`', flush=True)
+    elif (int(match[1]), int(match[2])) == (0, 8):
+        print('✓ Herdr ' + match[0] + ' (protocol tested with 0.8.x)', flush=True)
+    else:
+        print('⚠ Herdr ' + match[0] + ' is outside the tested 0.8.x range — dispatch may behave differently; '
+              'see methodology/skad-squad/skills/skad-squad/references/herdr.md', flush=True)
 print('Detection only: confirm `claude plugin list` and, if you use Codex, `codex plugin list` show Superpowers enabled; no login or agent was started.')
 sys.exit(1 if failed else 0)
 PY

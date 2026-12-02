@@ -109,6 +109,16 @@ preflight() {
     command -v herdr >/dev/null 2>&1 || die 3 "herdr is not on PATH"
     [ -n "${HERDR_WORKSPACE_ID:-}" ] && [ -n "${HERDR_TAB_ID:-}" ] && [ -n "${HERDR_PANE_ID:-}" ] ||
         die 3 "HERDR_WORKSPACE_ID, HERDR_TAB_ID and HERDR_PANE_ID must be set by Herdr"
+    # The protocol is tested with herdr 0.8.x; other versions only warn.
+    local version pattern='([0-9]+)\.([0-9]+)\.([0-9]+)'
+    version=$(herdr --version 2>/dev/null || true)
+    if [[ $version =~ $pattern ]]; then
+        if [ "${BASH_REMATCH[1]}" -ne 0 ] || [ "${BASH_REMATCH[2]}" -ne 8 ]; then
+            note "warning: herdr ${BASH_REMATCH[0]} is outside the tested 0.8.x range"
+        fi
+    else
+        note "warning: herdr version unknown; the protocol is tested with 0.8.x"
+    fi
     call status server --json
     if [ "$rc" -ne 0 ] ||
         ! json '(.server // .) | .status == "running" and (.compatible == true or .compatible == "yes")' >/dev/null; then

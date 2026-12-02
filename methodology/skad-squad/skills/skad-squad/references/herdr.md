@@ -12,6 +12,9 @@ stands for `~/.claude/skills/skad-squad/scripts/squad` (Codex: `~/.codex/skills/
 call it by that path, because shell variables and functions may not persist between tool calls.
 `squad help` prints its commands and exit codes. It works from bash or zsh, refuses to run outside
 a Herdr pane, checks the server first and reads every ID from herdr's JSON responses.
+The protocol is tested with herdr 0.8.x: for any other `herdr --version`, `squad` and
+`scripts/check-setup.sh` print a warning and continue; check this protocol against the
+installed usage before relying on it.
 
 ## Before launching
 

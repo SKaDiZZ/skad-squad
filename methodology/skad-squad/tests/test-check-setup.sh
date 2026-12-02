@@ -78,7 +78,26 @@ esac''')
           "missing claude is still ✗")
     stub("claude")
 
-    results = (without, with_codex, without_claude)
+    def version_lines(lines):
+        return [line for line in lines if line[2:].startswith("Herdr ") and "server" not in line]
+
+    versions = {version: run(FAKE_HERDR_VERSION=version) for version in ("herdr 0.8.2", "herdr 0.9.0", "garbage")}
+    check(version_lines(versions["herdr 0.8.2"][1]) == ["✓ Herdr 0.8.2 (protocol tested with 0.8.x)"],
+          "herdr 0.8.2 shows ✓")
+    newer, newer_lines = versions["herdr 0.9.0"]
+    check(len(version_lines(newer_lines)) == 1 and version_lines(newer_lines)[0].startswith("⚠ Herdr 0.9.0 is outside the tested 0.8.x range")
+          and failed_lines(newer_lines) == failed_lines(with_lines) and newer.returncode == with_codex.returncode,
+          "herdr 0.9.0 shows ⚠ without ✗ and the exit code is unaffected")
+    garbage_lines = version_lines(versions["garbage"][1])
+    check(len(garbage_lines) == 1 and garbage_lines[0].startswith("⚠ Herdr version unknown"),
+          "unparsable herdr version shows ⚠ unknown")
+    (bin_dir / "herdr").rename(base / "herdr-parked")
+    no_herdr, no_herdr_lines = run()
+    check(not version_lines(no_herdr_lines) and any(line.startswith("✗ herdr on PATH") for line in no_herdr_lines),
+          "herdr missing → no version line (and herdr on PATH stays ✗)")
+    (base / "herdr-parked").rename(bin_dir / "herdr")
+
+    results = (without, with_codex, without_claude, no_herdr, *(result for result, _ in versions.values()))
     check(all((result.returncode != 0) == bool(failed_lines(result.stdout.splitlines())) for result in results),
           "exit code is non-zero iff a ✗ line exists")
 
