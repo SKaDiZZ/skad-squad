@@ -22,7 +22,8 @@ Commands:
       template body plus an assignment naming the brief file, the worktree, the
       report path and the coordinator ID. The brief stays in private state outside
       the worktree; the report defaults to <role>-report.md next to <role>-brief.md
-      (<stem>-report.md for other names). Prints one JSON line.
+      (<stem>-report.md for other names); a --report PATH is resolved, .. included,
+      and must also be outside the worktree. Prints one JSON line.
   prompt [--wait] [--timeout MS] <name> (<text> | --file PATH)
       Send follow-up text to a live role; with --wait, print the settled status.
   wait [--timeout MS] <name>
@@ -140,6 +141,39 @@ positive_integer() {
     esac
 }
 
+# Print an absolute form of $1: existing directories are resolved physically (symlinks
+# and ..), the components that do not exist yet lexically, as mkdir -p would create them.
+resolve_path() {
+    local path=$1 resolved=/ part missing=0 parts=() rest=()
+    case $path in
+        /*) ;;
+        *) path="$PWD/$path" ;;
+    esac
+    IFS=/ read -r -a parts <<<"$path"
+    for part in ${parts[@]+"${parts[@]}"}; do
+        case $part in
+            '' | .) continue ;;
+        esac
+        if [ "$missing" -eq 0 ]; then
+            if [ "$part" = .. ]; then
+                resolved=$(cd "${resolved%/}/.." && pwd -P) || return 1
+            elif [ -d "${resolved%/}/$part" ]; then
+                resolved=$(cd "${resolved%/}/$part" && pwd -P) || return 1
+            else
+                missing=1
+                rest+=("$part")
+            fi
+        elif [ "$part" = .. ]; then
+            rest=("${rest[@]:0:${#rest[@]}-1}")
+            [ ${#rest[@]} -gt 0 ] || missing=0
+        else
+            rest+=("$part")
+        fi
+    done
+    [ ${#rest[@]} -gt 0 ] || return 1
+    printf '%s/%s\n' "${resolved%/}" "$(IFS=/; printf '%s' "${rest[*]}")"
+}
+
 # Print the settled status and exit 0 (idle, done), 6 (blocked) or 124 (anything else).
 finish_status() {
     local status
@@ -192,13 +226,7 @@ cmd_launch() {
     esac
     # The report goes next to the brief: <role>-brief.md -> <role>-report.md, other names -> <stem>-report.md.
     if [ -n "$report" ]; then
-        case $report in
-            /*) ;;
-            *) report="$PWD/$report" ;;
-        esac
-        if [ -d "$(dirname "$report")" ]; then
-            report="$(cd "$(dirname "$report")" && pwd -P)/$(basename "$report")"
-        fi
+        report=$(resolve_path "$report") || die 2 "the report path must name a file that can be created: $report"
     else
         case $brief in
             *-brief.md) report="${brief%-brief.md}-report.md" ;;
@@ -242,7 +270,12 @@ cmd_launch() {
     [ "$rc" -eq 0 ] || fail "tab create"
     local tab pane
     tab=$(json '.result.tab.tab_id') || die 1 "tab create returned no tab_id: $out"
-    pane=$(json '.result.root_pane.pane_id') || die 1 "tab create returned no root pane (tab $tab): $out"
+    if ! pane=$(json '.result.root_pane.pane_id'); then
+        if herdr tab close "$tab" >/dev/null 2>&1; then
+            die 1 "tab create returned no root pane: $out; closed the tab it had opened ($tab)"
+        fi
+        die 1 "tab create returned no root pane: $out; could not close the tab it had opened ($tab): check it and close it"
+    fi
     note "opened tab $tab, pane $pane"
 
     call agent start "$name" --kind "$kind" --pane "$pane" --timeout 60000 -- ${args[@]+"${args[@]}"}

@@ -150,6 +150,10 @@ with tempfile.TemporaryDirectory(prefix="squad-test-") as temporary:
     outside = [run(*command, drop_env=("HERDR_ENV",)) for command in commands]
     check(all(r.returncode == 3 and "not inside a Herdr pane" in r.stderr and not c for r, c in outside),
           "outside Herdr refuses with exit 3 and no herdr calls")
+    missing_ids = {variable: run("status", drop_env=(variable,))
+                   for variable in ("HERDR_WORKSPACE_ID", "HERDR_TAB_ID", "HERDR_PANE_ID")}
+    check(all(r.returncode == 3 and variable in r.stderr and not c for variable, (r, c) in missing_ids.items()),
+          "missing HERDR_WORKSPACE_ID, HERDR_TAB_ID or HERDR_PANE_ID → exit 3, no herdr calls")
     result, calls = run("status", scenario={"status server": {"stdout": json.dumps({"status": "stopped", "compatible": True}), "code": 0}})
     stopped = result.returncode == 3
     result, calls = run("status", scenario={"status server": herdr_error("server_unavailable")})
@@ -207,11 +211,19 @@ with tempfile.TemporaryDirectory(prefix="squad-test-") as temporary:
     check(all(derived.values()), "report derived from <role>-brief.md, or <stem>-report.md for other names")
     custom = base / "other state" / "custom report.md"
     result, calls = run("launch", "planner", "task-planner", "--report", str(custom), str(worktree), str(brief))
-    custom_ok = (result.returncode == 0 and json.loads(result.stdout)["report"] == str(custom)
-                 and f"Report path: {custom}" in called(calls, "agent", "prompt")[0][3])
+    custom_ok = (result.returncode == 0 and json.loads(result.stdout)["report"] == os.path.realpath(custom)
+                 and f"Report path: {os.path.realpath(custom)}" in called(calls, "agent", "prompt")[0][3])
     result, calls = run("launch", "planner", "task-planner", str(worktree), str(brief), "--report", str(worktree / "r.md"))
     check(custom_ok and result.returncode == 2 and not called(calls, "tab", "create"),
           "--report overrides; a report inside the worktree → exit 2")
+    escape = base / "state" / ".." / "repo-wt" / "task one" / "new dir" / "r.md"
+    result, calls = run("launch", "planner", "task-planner", "--report", str(escape), str(worktree), str(brief))
+    escaped = result.returncode == 2 and "outside the worktree" in result.stderr and not called(calls, "tab", "create")
+    dotted = base / "state" / "not yet" / ".." / "." / "dotted-report.md"
+    result, calls = run("launch", "planner", "task-planner", "--report", str(dotted), str(worktree), str(brief))
+    check(escaped and result.returncode == 0
+          and json.loads(result.stdout)["report"] == os.path.realpath(base / "state" / "dotted-report.md"),
+          "--report is resolved before the worktree check: a ../ escape into the worktree → exit 2")
 
     # Validation happens before any tab is created.
     inside_brief = worktree / "brief.md"
@@ -278,6 +290,15 @@ with tempfile.TemporaryDirectory(prefix="squad-test-") as temporary:
                         scenario={"agent start": herdr_error("agent_start_failed"), "tab close": herdr_error("tab_busy")})
     check(closed_tab and result.returncode == 1 and "could not close the tab" in result.stderr,
           "agent start failure → created tab closed (or reported if it cannot be), exit 1")
+
+    result, calls = run("launch", "planner", "task-planner", str(worktree), str(brief), scenario={
+        "tab create": ok({"type": "tab_created", "tab": {"tab_id": "w1:t9", "label": "task-planner"}, "root_pane": {}})})
+    no_pane = (result.returncode == 1 and called(calls, "tab", "close") == [["tab", "close", "w1:t9"]]
+               and not called(calls, "agent", "start"))
+    result, calls = run("launch", "planner", "task-planner", str(worktree), str(brief), scenario={
+        "tab create": ok({"type": "tab_created", "tab": {}, "root_pane": {"pane_id": "w1:p9"}})})
+    check(no_pane and result.returncode == 1 and not called(calls, "tab", "close") and not called(calls, "agent", "start"),
+          "tab create without a pane id → the created tab is closed, exit 1; without a tab id nothing is closed")
 
     result, calls = run("launch", "planner", "task-planner", str(worktree), str(brief),
                         scenario={"agent prompt": herdr_error("agent_prompt_stalled")})

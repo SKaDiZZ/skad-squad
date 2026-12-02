@@ -60,7 +60,7 @@ installed usage before relying on it.
    ```
 
    The report path is `<role>-report.md` next to the brief unless `--report PATH` overrides it;
-   both stay outside the worktree. On success `launch` prints one JSON line with `name`, `role`,
+   both stay outside the worktree (`launch` resolves `PATH`, `..` included, before checking). On success `launch` prints one JSON line with `name`, `role`,
    `kind`, `workspace`, `tab`, `pane`, `worktree`, `brief`, `report` and `coordinator`: record them.
 3. Exit codes that need action:
    - 4: the name is taken. Locate and reuse your own agent for the same assignment and turn
