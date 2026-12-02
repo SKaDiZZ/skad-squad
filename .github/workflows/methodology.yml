@@ -27,6 +27,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Role parity and privacy
-        run: bash methodology/agent-workflow/tests/check-roles.sh
+        run: bash methodology/skad-squad/tests/check-roles.sh
       - name: Installer in a fake HOME
-        run: bash methodology/agent-workflow/tests/test-install.sh
+        run: bash methodology/skad-squad/tests/test-install.sh

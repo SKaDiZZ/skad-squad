@@ -1,40 +1,63 @@
-# FDE Toolkit
+# Skad Squad
 
-This repo intends to be an environment agnostic framework to improve the way of working with agents. For now it is just made of tools and methodologies but as the toolkit grows new entities might be defined. It follows a KISS principle, it sets the groundowork upon which anyone can add configurations that best suit their needs.
+A multi-agent development methodology for Claude Code, with roles that run in
+background tabs of the [Herdr](https://herdr.dev) terminal workspace manager.
 
-Setting up with an agent? Point it to [INSTALL.md](INSTALL.md).
-Adding or changing modules? See [PLAYBOOK.md](PLAYBOOK.md).
+Your Claude Code session is the coordinator. It triages each request into a level
+(N0–N3), then dispatches only the roles that level needs, one at a time:
 
-## Methodologies
+| Role | Model | Job |
+|---|---|---|
+| planner | Claude Opus | Read-only: current behaviour, criteria, plan |
+| implementer-simple | Claude Sonnet, high effort | Mechanical, low-risk changes |
+| implementer | Claude Opus, high effort | Normal features and bug fixes |
+| implementer-sensitive | Claude Opus, xhigh effort | Auth, data, migrations, security, deployment |
+| reviewer | Claude Opus | Read-only, fresh-context review of the final diff |
 
-[Agent Workflow](methodology/agent-workflow/) is a common way of working with agents in
-Claude Code and Codex, orchestrated through Herdr Core and proposed as a shared standard.
-It is a way of working, not a tool.
+Only one implementer writes code; reviews always run in fresh context; nothing merges,
+deploys or touches your tracker without you.
 
-## Tools
+## Quick start
 
-Tools are small, installable helpers that make the methodology's day-to-day work
-more efficient.
+Requirements: Linux or macOS, Git, Python 3.9+, `jq`, [Claude Code](https://code.claude.com/docs/en/setup),
+the [Superpowers](https://github.com/obra/superpowers#installation) plugin and
+[Herdr](https://herdr.dev) 0.8+.
 
-- [Hook Me Up](tools/hook-me-up/): answer Claude Code and Codex CLI from native macOS
-  notifications.
+```sh
+git clone https://github.com/SKaDiZZ/skad-squad ~/fde-toolkit
+bash ~/fde-toolkit/methodology/skad-squad/install.sh         # dry run: shows the links it will create
+bash ~/fde-toolkit/methodology/skad-squad/install.sh --yes   # apply (backs up anything it replaces)
+bash ~/fde-toolkit/scripts/check-setup.sh                    # verify
+```
 
-Each module's README links its usage guide video, where it has one.
+Optionally add this line to `~/.claude/CLAUDE.md` so the methodology routes before Superpowers:
 
-## Why this toolkit
+```
+For development work use the skad-squad skill; its triage decides which Superpowers skills apply.
+```
 
-The kit's main goal, and its biggest benefit, is being environment-agnostic: it runs
-in any TUI or desktop app, with no vendor lock-in for models or harness. Rather than
-a plugin built for one set of tools, it defines a reusable interface for working with
-agents: one methodology and one way to answer them, whatever you run them in.
+Then run `herdr`, open a pane in your project, start `claude` and ask, for example:
 
-- **Any TUI or desktop app.** Work from Terminal, iTerm2, Ghostty, VS Code, Cursor,
-  Herdr or whatever hosts your agent session.
-- **No harness lock-in.** The same `agent-workflow` skill and roles work with Claude Code
-  and Codex, with Herdr Core for orchestration. Hook Me Up answers both CLIs.
-- **No model lock-in.** Each role's model is a setting, not part of the method, so
-  you can switch models without changing how you work.
+> Use the Skad Squad methodology to fix the typo in README.md, level N1.
+
+Roles appear as background tabs named `<task>-<role>` in the same Herdr workspace and
+report back to your coordinator pane. Full details: [methodology README](methodology/skad-squad/),
+[Herdr protocol](methodology/skad-squad/skills/skad-squad/references/herdr-hc.md) and
+[INSTALL.md](INSTALL.md). To remove everything: `install.sh --uninstall --yes`.
+
+## What's different from upstream
+
+This is a fork of [robertodf99/fde-toolkit](https://github.com/robertodf99/fde-toolkit)
+(where the methodology is called Agent Workflow):
+
+- **Herdr TUI instead of Herdr Core/Desktop.** Dispatch uses the `herdr` 0.8 CLI
+  (`tab create`, `agent start`, `agent prompt`, `agent wait`, `agent read`) instead of
+  `hc` and `herdr-app`.
+- **Claude-only roles.** Implementers run Claude Code instead of Codex; Codex-native
+  dispatch files are kept but optional.
+- **Renamed** to Skad Squad (skill `skad-squad`, config in `~/.config/skad-squad`).
+- [Hook Me Up](tools/hook-me-up/) (macOS notifications) is unchanged and optional.
 
 ## License
 
-[MIT](LICENSE).
+[MIT](LICENSE). Original work © 2026 Roberto Delgado; modifications by SKaDiZZ.

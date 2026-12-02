@@ -41,14 +41,14 @@ if platform.system() == 'Darwin':
 else:
     print('⚠ Hook Me Up skipped: requires macOS 14+; methodology checks continue')
 
-skill = home / '.codex/skills/agent-workflow'
+skill = home / '.codex/skills/skad-squad'
 target = skill.resolve()
 checkout = target.parents[3] if len(target.parents) > 3 else target
-package = checkout / 'methodology/agent-workflow'
-links = [(home / ('.' + runtime) / 'skills/agent-workflow', package / 'skills/agent-workflow') for runtime in ('claude', 'codex')]
+package = checkout / 'methodology/skad-squad'
+links = [(home / ('.' + runtime) / 'skills/skad-squad', package / 'skills/skad-squad') for runtime in ('claude', 'codex')]
 for destination, source, files in (
     ('.claude/agents', 'agents', [r + '.md' for r in roles]),
-    ('.config/agent-workflow/.codex/agents', 'codex/agents', [r.replace('-', '_') + '.toml' for r in roles]),
+    ('.config/skad-squad/.codex/agents', 'codex/agents', [r.replace('-', '_') + '.toml' for r in roles]),
     ('.config/herdr-core/templates', 'hc/templates', ['aw-' + r + '.md' for r in roles]),
 ):
     links += [(home / destination / name, package / source / name) for name in files]
@@ -59,8 +59,8 @@ report(linked, 'Methodology links (17, same stable checkout)', 'Run the methodol
 
 templates = home / '.config/herdr-core/templates'
 report(all((templates / ('aw-' + r + '.md')).is_file() for r in roles), 'Five aw-* templates readable', 'Run install.sh --only hc after reviewing its dry-run')
-legacy_line = 'Para trabajo de desarrollo usa la skill agent-workflow; su triaje decide qué skills de Superpowers aplican.'
-line = 'For development work use the agent-workflow skill; its triage decides which Superpowers skills apply.'
+legacy_line = 'Para trabajo de desarrollo usa la skill skad-squad; su triaje decide qué skills de Superpowers aplican.'
+line = 'For development work use the skad-squad skill; its triage decides which Superpowers skills apply.'
 for name in ('.claude/CLAUDE.md', '.codex/AGENTS.md'):
     try:
         lines = (home / name).read_text().splitlines()

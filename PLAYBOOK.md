@@ -20,7 +20,7 @@ AGENTS.md / Makefile              Contributor instructions / task shortcuts
   dependencies, build and release assets.
   [Hook Me Up](tools/hook-me-up/README.md) is the current example.
 - `methodology/<name>/` defines a way of working and owns its practices, runtime
-  adapters and validation. [Agent Workflow](methodology/agent-workflow/README.md)
+  adapters and validation. [Skad Squad](methodology/skad-squad/README.md)
   is the current example.
 - Root [scripts](scripts/) cover shared concerns: local setup and guide videos. Keep
   module-specific scripts inside their module.
@@ -65,20 +65,20 @@ profiles, overrides and run state outside the repository.
   an error is never an approval or denial. See the same security model.
 - **Keep public content generic.** No secrets, credentials, real customer data or
   customer names. Keep private profiles and reports outside this repository;
-  follow the [delivery rules](methodology/agent-workflow/skills/agent-workflow/references/delivery.md).
+  follow the [delivery rules](methodology/skad-squad/skills/skad-squad/references/delivery.md).
 - **Keep maintenance small.** Write short docs that link to the source of truth.
   Keep scripts focused, with shared checks at the root and tool scripts local.
 - **Isolate each change.** Use a worktree per change, one writer and the independent
-  review required by the [`agent-workflow` skill](methodology/agent-workflow/skills/agent-workflow/SKILL.md).
+  review required by the [`skad-squad` skill](methodology/skad-squad/skills/skad-squad/SKILL.md).
   Follow its triage and role contracts instead of duplicating them here.
   Make small, focused commits and submit changes through PRs.
 - **Verify before claiming success.** Reproduce bugs before fixing them, run real
   behavior checks, and report omitted checks. Types or a build alone do not prove
-  behavior; see the methodology's [verification practices](methodology/agent-workflow/skills/agent-workflow/references/superpowers.md).
+  behavior; see the methodology's [verification practices](methodology/skad-squad/skills/skad-squad/references/superpowers.md).
 
 ## Useful tools
 
-External tools used to follow Agent Workflow and work on this toolkit (setup in
+External tools used to follow Skad Squad and work on this toolkit (setup in
 [INSTALL.md](INSTALL.md)). The toolkit's own methodology and helpers are listed in
 the [README](README.md).
 
@@ -87,7 +87,7 @@ the [README](README.md).
 | [Claude Code](https://code.claude.com/docs/en/setup) | Work on repositories with an agent and skills. |
 | [Codex CLI](https://developers.openai.com/codex/cli) | Run coding tasks and the methodology's implementation roles. |
 | [Herdr Desktop + Core](https://herdr.dev/download/) | Dispatch roles into visible terminals and exchange task results. |
-| [Superpowers](https://github.com/obra/superpowers#installation) | Supply the development practices selected by Agent Workflow's triage. |
+| [Superpowers](https://github.com/obra/superpowers#installation) | Supply the development practices selected by Skad Squad's triage. |
 | [jq](https://jqlang.org/download/) | Inspect JSON output, including Herdr space discovery. |
 | [gh](https://cli.github.com/) | Work with GitHub PRs and releases, and verify release attestations. |
 

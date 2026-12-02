@@ -618,12 +618,12 @@ if download_run latest "" hook-me-up-v0.5.0-rc.1; then status=0; else status=$?;
 check "latest installs from the tool tag returned by the API" \
   '[ "$status" = 0 ] && [ "$(cat "$LOGS/download-latest.urls")" = "$(printf "%s\n%s\n%s" "https://api.github.com/repos/robertodf99/fde-toolkit/releases/latest" "$BASE" "$BASE.sha256")" ]'
 DOWNLOAD_STATE="$(tree_state)"
-for available in agent-workflow-v1.0.0 hook-me-up-v vunknown v0.5.0-rc.1; do
+for available in skad-squad-v1.0.0 hook-me-up-v vunknown v0.5.0-rc.1; do
   if download_run "reject-$available" "" "$available"; then status=0; else status=$?; fi
   check "latest $available is rejected before any asset is downloaded" \
     '[ "$status" != 0 ] && [ "$(wc -l <"$LOGS/download-reject-$available.urls" | tr -d " ")" = 1 ] && same_tree "$DOWNLOAD_STATE"'
 done
-for requested in hook-me-up-vv0.5.0-rc.1 agent-workflow-v1.0.0 '../0.5.0' v0.5.0-rc.1; do
+for requested in hook-me-up-vv0.5.0-rc.1 skad-squad-v1.0.0 '../0.5.0' v0.5.0-rc.1; do
   if download_run invalid "$requested" missing; then status=0; else status=$?; fi
   check "invalid explicit version $requested is rejected before downloading" \
     '[ "$status" != 0 ] && [ ! -s "$LOGS/download-invalid.urls" ] && same_tree "$DOWNLOAD_STATE"'

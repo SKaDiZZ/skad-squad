@@ -2,7 +2,7 @@
 
 Tell your agent: **“Follow https://github.com/robertodf99/fde-toolkit/blob/main/INSTALL.md”.**
 
-Set up Agent Workflow, the shared methodology for working with agents, and Hook Me Up,
+Set up Skad Squad, the shared methodology for working with agents, and Hook Me Up,
 a small tool that makes daily work more efficient with macOS notifications you can answer.
 
 **Agent rules:** ask before installing software or changing user configuration;
@@ -100,10 +100,10 @@ in every command below; never use `/tmp` or a worktree for methodology symlinks.
    `"$HOME/Applications/Hook Me Up.app/Contents/MacOS/hook-me-up-setup" doctor`.
    [First-run details](tools/hook-me-up/README.md#first-run).
 
-4. **Agent Workflow methodology:** run `bash "$HOME/fde-toolkit/methodology/agent-workflow/install.sh"`
+4. **Skad Squad methodology:** run `bash "$HOME/fde-toolkit/methodology/skad-squad/install.sh"`
    and show its dry-run plan. After approval, repeat with `--yes`.
    It links skills, roles and Herdr templates, backing up originals under
-   `~/.local/share/agent-workflow/backups/`. For partial setups use
+   `~/.local/share/skad-squad/backups/`. For partial setups use
    `--only claude|codex|hc`; the checker reports omitted components.
    The optional private profile field `language: es` or `language: en` controls
    deliverables: repo AGENTS.md / CLAUDE.md → profile `language` → predominant
@@ -117,7 +117,7 @@ in every command below; never use `/tmp` or a worktree for methodology symlinks.
    `revisor` → `reviewer`. Apply these renames to template names too. For TOML
    names/files, use `implementador_simple` → `implementer_simple` and
    `implementador_delicado` → `implementer_sensitive`.
-   [Installation details](methodology/agent-workflow/README.md#local-installation).
+   [Installation details](methodology/skad-squad/README.md#local-installation).
 
 5. **Personal precedence, only with permission.** This prevents Superpowers
    routing before the methodology loads. Replace the old Spanish line with the
@@ -128,8 +128,8 @@ in every command below; never use `/tmp` or a worktree for methodology symlinks.
    python3 - <<'PYTHON'
    from pathlib import Path
 
-   legacy_line = 'Para trabajo de desarrollo usa la skill agent-workflow; su triaje decide qué skills de Superpowers aplican.'
-   line = 'For development work use the agent-workflow skill; its triage decides which Superpowers skills apply.'
+   legacy_line = 'Para trabajo de desarrollo usa la skill skad-squad; su triaje decide qué skills de Superpowers aplican.'
+   line = 'For development work use the skad-squad skill; its triage decides which Superpowers skills apply.'
    for name in (".claude/CLAUDE.md", ".codex/AGENTS.md"):
        path = Path.home() / name
        lines = path.read_text().splitlines() if path.exists() else []
@@ -143,13 +143,13 @@ in every command below; never use `/tmp` or a worktree for methodology symlinks.
 
 6. **Herdr:** run `herdr` in a terminal and start the coordinator (Claude Code or
    Codex) inside a Herdr pane opened in the target project, so `HERDR_ENV=1`. Roles open as
-   background tabs in that workspace. Details: [Herdr protocol](methodology/agent-workflow/skills/agent-workflow/references/herdr-hc.md).
+   background tabs in that workspace. Details: [Herdr protocol](methodology/skad-squad/skills/skad-squad/references/herdr-hc.md).
 
 7. **Verify:** `bash "$HOME/fde-toolkit/scripts/check-setup.sh"` (offline, read-only).
    Fix each ✗; confirm `claude plugin list` and `codex plugin list` show Superpowers
    enabled. For a smoke test, prepare a disposable project's **own Herdr space
    using step 6**, then ask:
-   “use the Agent Workflow methodology to fix these two specific typos
+   “use the Skad Squad methodology to fix these two specific typos
    in known files, level N1”. Confirm N1 and a Codex tab in that space.
    A single-value change may be N0 and stay inline.
 
@@ -157,9 +157,9 @@ in every command below; never use `/tmp` or a worktree for methodology symlinks.
    To remove Hook Me Up, after permission, preview hook removal without prompts:
    `env -u HOOK_ME_UP_YES HOOK_ME_UP_NO_TTY=1 bash "$HOME/fde-toolkit/tools/hook-me-up/uninstall.sh"`.
    After explicit yes, run `HOOK_ME_UP_YES=1 bash "$HOME/fde-toolkit/tools/hook-me-up/uninstall.sh"`.
-   Preview methodology removal with `bash "$HOME/fde-toolkit/methodology/agent-workflow/install.sh" --uninstall`;
+   Preview methodology removal with `bash "$HOME/fde-toolkit/methodology/skad-squad/install.sh" --uninstall`;
    after approval repeat with `--yes`. Legacy role backups are kept, not restored;
    the installer reports their paths. Uninstall restores other originals; destinations
    no longer owned are preserved and reported. Missing backups are reported;
    owned links are still removed and unresolved entries stay in the manifest.
-   Keep the checkout until its links are removed. [Details](methodology/agent-workflow/README.md#local-installation).
+   Keep the checkout until its links are removed. [Details](methodology/skad-squad/README.md#local-installation).
