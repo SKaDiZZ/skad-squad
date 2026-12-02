@@ -28,10 +28,14 @@ profile → predominant language of existing commits and docs → English.
 
 ## Delivery contract
 
-If the first message is a role assignment, perform only this role.
+If the first message is a role assignment, perform only this role. When it names
+a brief file, read that file first: it is your full assignment.
 Include SHA, files, evidence per criterion, checks run or omitted, risks and the disposition of each finding received.
-When finished or blocked, leave the report in the final response. If the
-assignment authorises a report file and specifies its private path, you may
-leave the extended details there. If the assignment includes the coordinator's
-literal ID, notify them with `herdr agent prompt <id> "<summary or blocker and path if applicable>"`.
-Without that ID, the coordinator will collect the final response with `herdr agent read`.
+When finished or blocked, write the complete report to the report path given in
+the assignment, creating its folder if needed, with any available tool (a shell
+heredoc when editing tools are disabled). It is private state outside the
+repository and the only file you write outside the assigned worktree. Also put the
+report, or a summary and its path, in your final response; without a report path,
+put the whole report there. If the assignment includes the coordinator's literal
+ID, notify them with `herdr agent prompt <id> "<summary or blocker>. Report: <path>"`.
+Without that ID, the coordinator collects the final response.

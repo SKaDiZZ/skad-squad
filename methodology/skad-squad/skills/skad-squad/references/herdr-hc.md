@@ -33,9 +33,10 @@ a Herdr pane, checks the server first and reads every ID from herdr's JSON respo
 
 ## Launching
 
-1. Write the brief to a file in private state, outside the worktree. It includes role,
-   absolute worktree, base, scope, criteria, plan, validation, limits and delivery. If
-   authorising a long report, provide its private path; otherwise archive the final response.
+1. Write the brief to `~/.local/share/skad-squad/interactive/<repo>/<work>/<role>-brief.md`
+   (private state, outside the worktree; [conventions](delivery.md#state-and-human-gates)). It
+   includes role, absolute worktree, base, scope, criteria, plan, validation, limits and
+   delivery.
 2. Launch the role:
 
    ```sh
@@ -47,9 +48,18 @@ a Herdr pane, checks the server first and reads every ID from herdr's JSON respo
    is the Herdr agent kind (`claude` or `codex`) and the remaining words are native arguments,
    split on single spaces, with the final `--` dropped. It opens a background tab labelled
    `$name` in `$worktree` without stealing focus, starts the agent in the tab's root pane and
-   sends the template body, the brief and `Coordinator ID: $HERDR_PANE_ID`. On success it
-   prints one JSON line with `name`, `role`, `kind`, `workspace`, `tab`, `pane`, `worktree`,
-   `brief` and `coordinator`: record them.
+   sends the template body followed by the assignment:
+
+   ```text
+   Role assignment: <role>. Read your full assignment in the brief file <brief> before anything else.
+   Worktree: <worktree>
+   Report path: <report>
+   Coordinator ID: <HERDR_PANE_ID>
+   ```
+
+   The report path is `<role>-report.md` next to the brief unless `--report PATH` overrides it;
+   both stay outside the worktree. On success `launch` prints one JSON line with `name`, `role`,
+   `kind`, `workspace`, `tab`, `pane`, `worktree`, `brief`, `report` and `coordinator`: record them.
 3. Exit codes that need action:
    - 4: the name is taken. Locate and reuse your own agent for the same assignment and turn
      with `squad prompt`; do not duplicate it.
@@ -93,8 +103,8 @@ Follow [SKILL.md](../SKILL.md#default-assignment) for coordinator questions, wai
    base, plan, SHA and stable diff; each review uses fresh context. Follow the
    triage and round counter in SKILL.md, preserving existing approvals.
 3. Independently verify SHA, diff against the base, worktree status and checks.
-   Collect long responses with `squad read "$name" --lines N`; if the agent's alternate
-   screen hides part of it, ask the role to write it to a private file and reply with the path.
+   Read the role's report file; `squad read "$name" --lines N` shows its terminal. If the
+   report file is missing, ask the role to write it to the report path and reply with it.
    Record names, tab/pane IDs, requested/confirmed models, SHAs, reports and pending items in
    private state. An agent status does not verify the result.
 4. After recording your planner's or reviewer's report, run `squad close "$name"`. It closes

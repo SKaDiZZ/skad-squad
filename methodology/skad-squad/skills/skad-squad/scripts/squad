@@ -16,10 +16,13 @@ Dispatch Skad Squad roles as background Herdr tabs of the coordinator's workspac
 Run it from the coordinator's own Herdr pane (HERDR_ENV=1).
 
 Commands:
-  launch <role> <name> <worktree> <brief-file>
+  launch [--report PATH] <role> <name> <worktree> <brief-file>
       Open a background tab in <worktree> (implementers: a linked git worktree, never
       the main checkout), start the role's agent from its template and send the
-      template body, the brief and the coordinator ID. Prints one JSON line.
+      template body plus an assignment naming the brief file, the worktree, the
+      report path and the coordinator ID. The brief stays in private state outside
+      the worktree; the report defaults to <role>-report.md next to <role>-brief.md
+      (<stem>-report.md for other names). Prints one JSON line.
   prompt [--wait] [--timeout MS] <name> (<text> | --file PATH)
       Send follow-up text to a live role; with --wait, print the settled status.
   wait [--timeout MS] <name>
@@ -137,15 +140,16 @@ finish_status() {
 }
 
 cmd_launch() {
-    local positional=()
+    local positional=() report=
     while [ $# -gt 0 ]; do
         case $1 in
+            --report) [ $# -ge 2 ] && [ -n "$2" ] || die 2 "--report needs a path"; report=$2; shift 2 ;;
             --) shift; positional+=("$@"); break ;;
             -*) die 2 "unknown option for launch: $1" ;;
             *) positional+=("$1"); shift ;;
         esac
     done
-    [ ${#positional[@]} -eq 4 ] || die 2 "usage: squad launch <role> <name> <worktree> <brief-file>"
+    [ ${#positional[@]} -eq 4 ] || die 2 "usage: squad launch [--report PATH] <role> <name> <worktree> <brief-file>"
     local role=${positional[0]} name=${positional[1]} worktree=${positional[2]} brief=${positional[3]}
     case $role in
         planner | implementer-simple | implementer | implementer-sensitive | reviewer) ;;
@@ -172,6 +176,25 @@ cmd_launch() {
     brief="$(cd "$(dirname "$brief")" && pwd -P)/$(basename "$brief")"
     case $brief in
         "$top"/*) die 2 "the brief must live in private state outside the worktree: $brief" ;;
+    esac
+    # The report goes next to the brief: <role>-brief.md -> <role>-report.md, other names -> <stem>-report.md.
+    if [ -n "$report" ]; then
+        case $report in
+            /*) ;;
+            *) report="$PWD/$report" ;;
+        esac
+        if [ -d "$(dirname "$report")" ]; then
+            report="$(cd "$(dirname "$report")" && pwd -P)/$(basename "$report")"
+        fi
+    else
+        case $brief in
+            *-brief.md) report="${brief%-brief.md}-report.md" ;;
+            *) report=$(basename "$brief"); report="$(dirname "$brief")/${report%.*}-report.md" ;;
+        esac
+    fi
+    case $report in
+        "$top"/*) die 2 "the report must live in private state outside the worktree: $report" ;;
+        "$brief") die 2 "the report path must differ from the brief: $report" ;;
     esac
 
     call agent list
@@ -237,7 +260,8 @@ cmd_launch() {
     note "started $name ($kind)"
 
     local text
-    text=$(printf '%s\n\n%s\nCoordinator ID: %s' "$body" "$(cat "$brief")" "$HERDR_PANE_ID")
+    text=$(printf '%s\n\nRole assignment: %s. Read your full assignment in the brief file %s before anything else.\nWorktree: %s\nReport path: %s\nCoordinator ID: %s' \
+        "$body" "$role" "$brief" "$worktree" "$report" "$HERDR_PANE_ID")
     call agent prompt "$name" "$text"
     if [ "$rc" -ne 0 ]; then
         case $(error_code) in
@@ -249,9 +273,9 @@ cmd_launch() {
     note "sent the assignment to $name"
     jq -cn --arg name "$name" --arg role "$role" --arg kind "$kind" --arg workspace "$HERDR_WORKSPACE_ID" \
         --arg tab "$tab" --arg pane "$pane" --arg worktree "$worktree" --arg brief "$brief" \
-        --arg coordinator "$HERDR_PANE_ID" \
+        --arg report "$report" --arg coordinator "$HERDR_PANE_ID" \
         '{name: $name, role: $role, kind: $kind, workspace: $workspace, tab: $tab, pane: $pane,
-          worktree: $worktree, brief: $brief, coordinator: $coordinator}'
+          worktree: $worktree, brief: $brief, report: $report, coordinator: $coordinator}'
 }
 
 cmd_prompt() {

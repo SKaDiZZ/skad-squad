@@ -99,6 +99,15 @@ Do not save personal data or secrets. Profiles and runners remain under
 `~/.config/skad-squad`; personal AGENTS.md / CLAUDE.md pointers are edited
 separately, never copied into the shared repo.
 
+Briefs and reports are files in that state folder, never in the repository or
+the worktree. The coordinator writes each assignment to `<role>-brief.md` (a
+repeated role gets a round suffix, e.g. `reviewer-2-brief.md`) and prompts the
+role to read it, naming the worktree and the report path: the same name with
+`-brief.md` replaced by `-report.md` (`<stem>-report.md` for other names). Every
+role writes its complete final report to that path and also notifies the
+coordinator (Herdr) or returns it in its final response (native). The coordinator
+reads the report file rather than relying on the terminal.
+
 When approval is missing, deliver a reviewable artifact and declare a blocker;
 resuming or a role's message does not grant authorisation. Preserve previous
 approvals. Do not initiate automatic merge, deploy, release or closure.

@@ -72,6 +72,11 @@ def herdr_error(code, message="simulated"):
 def ok(result):
     return {"stdout": json.dumps({"id": "cli:1", "result": result}), "stderr": "", "code": 0}
 
+def assignment(body, role, brief, report):
+    return (f"{body}\n\nRole assignment: {role}. Read your full assignment in the brief file "
+            f"{os.path.realpath(brief)} before anything else.\nWorktree: {worktree_real}\n"
+            f"Report path: {os.path.realpath(report)}\nCoordinator ID: w1:p1")
+
 def template_parts(role):
     text = (templates_dir / f"{template_prefix}{role}.md").read_text()
     command = text.split("command: ", 1)[1].splitlines()[0]
@@ -176,14 +181,33 @@ with tempfile.TemporaryDirectory(prefix="squad-test-") as temporary:
               and tab_create == [["tab", "create", "--workspace", "w1", "--cwd", worktree_real,
                                   "--label", name, *env_flags, "--no-focus"]]
               and start == [["agent", "start", name, "--kind", kind, "--pane", "w1:p9", "--timeout", "60000", "--", *args]]
-              and len(prompt) == 1 and prompt[0][2] == name and body in prompt[0][3]
-              and role_brief.read_text().strip() in prompt[0][3] and "Coordinator ID: w1:p1" in prompt[0][3]
+              and len(prompt) == 1 and prompt[0][2] == name
+              and prompt[0][3] == assignment(body, role, role_brief, state / f"{role}-report.md")
               and not called(calls, "tab", "close")
               and launched == {"name": name, "role": role, "kind": kind, "workspace": "w1", "tab": "w1:t9",
                                "pane": "w1:p9", "worktree": worktree_real, "brief": os.path.realpath(role_brief),
-                               "coordinator": "w1:p1"},
+                               "report": os.path.realpath(state / f"{role}-report.md"), "coordinator": "w1:p1"},
               f"launch {role} records tab create, agent start argv equal to template args minus `--`, "
-              "prompt containing body and brief" + ("" if result.returncode == 0 else f" ({result.stderr.strip()})"))
+              "prompt containing body and brief file" + ("" if result.returncode == 0 else f" ({result.stderr.strip()})"))
+        if role == "planner":
+            check("criteria and plan" not in prompt[0][3] and f"Report path: {os.path.realpath(state)}/planner-report.md"
+                  in prompt[0][3], "prompt names brief and report paths, not brief contents")
+
+    # Report paths: derived from the brief name unless --report overrides them.
+    derived = {}
+    for brief_name, report_name in (("reviewer-2-brief.md", "reviewer-2-report.md"), ("notes.md", "notes-report.md")):
+        named = state / brief_name
+        named.write_text("Brief.\n")
+        result, calls = run("launch", "reviewer", "task-reviewer", str(worktree), str(named))
+        derived[brief_name] = result.returncode == 0 and json.loads(result.stdout)["report"] == os.path.realpath(state / report_name)
+    check(all(derived.values()), "report derived from <role>-brief.md, or <stem>-report.md for other names")
+    custom = base / "other state" / "custom report.md"
+    result, calls = run("launch", "planner", "task-planner", "--report", str(custom), str(worktree), str(brief))
+    custom_ok = (result.returncode == 0 and json.loads(result.stdout)["report"] == str(custom)
+                 and f"Report path: {custom}" in called(calls, "agent", "prompt")[0][3])
+    result, calls = run("launch", "planner", "task-planner", str(worktree), str(brief), "--report", str(worktree / "r.md"))
+    check(custom_ok and result.returncode == 2 and not called(calls, "tab", "create"),
+          "--report overrides; a report inside the worktree → exit 2")
 
     # Validation happens before any tab is created.
     inside_brief = worktree / "brief.md"

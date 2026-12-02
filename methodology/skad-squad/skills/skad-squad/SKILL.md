@@ -115,6 +115,6 @@ Commits, PRs, tickets, plans, reviews, code comments and role reports use the pr
 above. Follow [delivery.md](references/delivery.md): SHA, files, evidence per criterion (a screenshot for visual changes), actual and omitted
 checks, risks, rounds and disposition of each finding. The coordinator independently verifies the SHA, diff,
 worktree status and evidence, and always delivers an **open PR**, at every level including N0
-(branch `feat/`, `fix/`, `chore/`…; base feature → development → main) or the direct commit the user asks for. Record IDs, requested/confirmed models and approvals without secrets in
-private state, never in the public repo. Optional private unattended mode: [contract and
-approvals](references/unattended.md).
+(branch `feat/`, `fix/`, `chore/`…; base feature → development → main) or the direct commit the user asks for. Briefs and role reports are
+[files in private state](references/delivery.md#state-and-human-gates); record IDs, requested/confirmed models and approvals
+there without secrets, never in the public repo. Optional private unattended mode: [contract and approvals](references/unattended.md).

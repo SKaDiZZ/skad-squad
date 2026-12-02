@@ -27,8 +27,19 @@ supports the requested model. The roles are the files installed under
    Implementers write only there; planner and reviewer read it. Use it instead of
    EnterWorktree or a per-agent temporary worktree, so the coordinator stays where it is
    and all roles share one tree. Do not copy .env or inherit data from another environment.
-2. Prepare a self-contained brief: role, absolute path, applicable instructions,
-   scope, base, criteria, approved plan, validation, limits and delivery.
+2. Write a self-contained brief to the private state file
+   ([conventions](delivery.md#state-and-human-gates)): role, absolute path, applicable
+   instructions, scope, base, criteria, approved plan, validation, limits and delivery.
+   The agent file already holds the role body, so the prompt is only the assignment:
+
+   ```text
+   Role assignment: <role>. Read your full assignment in the brief file <brief> before anything else.
+   Worktree: <worktree>
+   Report path: <report>
+   ```
+
+   Without a coordinator ID, the role writes the report file and returns it in its final
+   response; read the file.
 3. For planner/reviewer, make a fresh Agent call with the role's `subagent_type`
    and an explicit `model` from roles.md. Do not fork or use an earlier session.
 4. Save the implementer's ID. Send feedback with SendMessage to the same ID;

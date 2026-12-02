@@ -47,6 +47,8 @@ assignment to the coordinator; it does not decide a design independently.
 
 Native Claude disables editing for planner/reviewer, but Bash and MCP remain
 subject to the read-only contract; they do not provide technical isolation.
+The contract allows one write outside the worktree for every role: its report
+file in private state, written with Bash when editing tools are disabled.
 Native Codex does not offer per-agent sandboxing in the API described here;
 the TOML is an instruction source, not a permission guarantee. In Herdr, implementers
 run Claude Code with `--dangerously-skip-permissions` so edits, tests and commits do

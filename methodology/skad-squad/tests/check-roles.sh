@@ -40,6 +40,10 @@ for role in roles:
         shared_hc = hc.replace(question_relay + "\n\n", "", 1)
         check(body is not None and native == shared_hc == body[1].strip(),
               f"{role}: shared body parity across three runtimes, apart from the Herdr decision relay")
+        contract = " ".join(native.split("## Delivery contract", 1)[-1].split())
+        check("## Delivery contract" in native and "brief file" in contract
+              and "report path given in the assignment" in contract,
+              f"{role}: delivery contract: brief file and report path")
         command = hc_path.read_text().split("command: ", 1)[1].splitlines()[0]
         tab_argv = command.split(" ")
         check(tab_argv[:2] == ["env", "HOOK_ME_UP_QUIET=1"], f"{role}: quiet Herdr worker")
