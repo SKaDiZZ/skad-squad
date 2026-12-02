@@ -97,7 +97,10 @@ is at `~/.local/share/skad-squad/install-manifest.json`.
 Repeating installation is idempotent; removal restores originals.
 Legacy role backups are kept, not restored; the installer reports their paths.
 Destinations no longer owned by the installer are preserved and reported. If a backup
-is missing, it warns and removes the owned link; unresolved records are kept.
+is missing, it warns and removes the owned link; unresolved records are kept. Known
+limitation: a kept record, such as an old `aw-*` template destination, is reported
+again on every run (with `MIGRATE` and a warning) until you move the foreign file away
+or put the missing backup back at the reported path and run the installer again.
 It never follows or deletes foreign links; on failure, it preserves originals and backups.
 
 Keep the checkout path: deleting a worktree breaks the links. The installer

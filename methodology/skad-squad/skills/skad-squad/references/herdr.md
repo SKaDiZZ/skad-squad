@@ -115,6 +115,9 @@ Follow [SKILL.md](../SKILL.md#default-assignment) for coordinator questions, wai
    the coordinator's own tab (exit 4 otherwise), then confirms the agent is gone. When no live
    agent has that name (e.g. after `agent_not_ready`), it closes the unique tab of the
    coordinator's workspace labelled `$name` instead; several such tabs, or the coordinator's
-   own, exit 4 and none exits 5, without closing anything. Keep the
+   own, exit 4 and none exits 5, without closing anything. Known limitation: ownership rests
+   only on the workspace and the tab label, so `close` cannot tell apart two coordinators in
+   one workspace using the same `<slug>-<role>` name, and it closes the whole tab, including
+   any pane the user split into it. Keep the
    implementer alive until delivery. **Never close, restart or relaunch workspaces, tabs or
    panes outside your dispatch, and never run `herdr server stop`.**
