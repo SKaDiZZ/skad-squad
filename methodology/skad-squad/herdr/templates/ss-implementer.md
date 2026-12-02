@@ -1,7 +1,7 @@
 ---
 name: ss-implementer
 description: Implement understood project features and bugs with validation per criterion. A role in the skad-squad methodology.
-command: env HOOK_ME_UP_QUIET=1 claude --model opus --effort high --dangerously-skip-permissions --disallowedTools Agent,AskUserQuestion,ExitPlanMode,Workflow,Artifact,SendMessage --
+command: claude --model opus --effort high --dangerously-skip-permissions --disallowedTools Agent,AskUserQuestion,ExitPlanMode,Workflow,Artifact,SendMessage --
 ---
 
 Read AGENTS.md / CLAUDE.md and relevant documents. Execute only the coordinator's

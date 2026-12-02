@@ -46,12 +46,13 @@ for role in roles:
               f"{role}: delivery contract: brief file and report path")
         command = herdr_path.read_text().split("command: ", 1)[1].splitlines()[0]
         tab_argv = command.split(" ")
-        check(tab_argv[:2] == ["env", "HOOK_ME_UP_QUIET=1"], f"{role}: quiet Herdr worker")
+        check(tab_argv[0] == "claude" and "env" not in tab_argv,
+              f"{role}: Herdr command starts with claude, no env prefix")
         check(all(tab_argv) and len(tab_argv) == len(shlex.split(command)),
               f"{role}: single-space argv split without quoted arguments")
         if role.startswith("implementer"):
             argv = shlex.split(command)
-            check(argv[2] == "claude" and "--dangerously-skip-permissions" in argv and command.endswith(" --")
+            check(argv[0] == "claude" and "--dangerously-skip-permissions" in argv and command.endswith(" --")
                   and "Agent" in argv[argv.index("--disallowedTools") + 1].split(","),
                   f"{role}: Claude with git permissions, no invisible approvals or sub-agents")
         if role in ("planner", "reviewer"):

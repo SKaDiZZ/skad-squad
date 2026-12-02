@@ -8,7 +8,10 @@ on:
       - 'AGENTS.md'
       - 'CLAUDE.md'
       - 'INSTALL.md'
+      - 'README.md'
+      - 'PLAYBOOK.md'
       - 'scripts/check-setup.sh'
+      - 'Makefile'
   pull_request:
     paths:
       - 'methodology/**'
@@ -16,7 +19,10 @@ on:
       - 'AGENTS.md'
       - 'CLAUDE.md'
       - 'INSTALL.md'
+      - 'README.md'
+      - 'PLAYBOOK.md'
       - 'scripts/check-setup.sh'
+      - 'Makefile'
 
 permissions:
   contents: read

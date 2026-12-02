@@ -80,17 +80,11 @@ def assignment(body, role, brief, report):
 def template_parts(role):
     text = (templates_dir / f"{template_prefix}{role}.md").read_text()
     command = text.split("command: ", 1)[1].splitlines()[0]
-    words = command.split(" ")
-    env_pairs = []
-    if words[0] == "env":
-        words = words[1:]
-        while "=" in words[0]:
-            env_pairs.append(words.pop(0))
-    kind, args = words[0], words[1:]
+    kind, *args = command.split(" ")
     if args and args[-1] == "--":
         args = args[:-1]
     body = text.split("---", 2)[2].strip()
-    return env_pairs, kind, args, body
+    return kind, args, body
 
 with tempfile.TemporaryDirectory(prefix="squad-test-") as temporary:
     base = Path(temporary) / "spaces in path"
@@ -174,12 +168,11 @@ with tempfile.TemporaryDirectory(prefix="squad-test-") as temporary:
 
     # Launch every role from its template.
     for role in roles:
-        env_pairs, kind, args, body = template_parts(role)
+        kind, args, body = template_parts(role)
         role_brief = state / f"{role}-brief.md"
         role_brief.write_text(f"Brief for {role}: criteria and plan.\n")
         name = f"task-{role}"
         result, calls = run("launch", role, name, str(worktree), str(role_brief))
-        env_flags = [flag for pair in env_pairs for flag in ("--env", pair)]
         tab_create = called(calls, "tab", "create")
         start = called(calls, "agent", "start")
         prompt = called(calls, "agent", "prompt")
@@ -189,7 +182,7 @@ with tempfile.TemporaryDirectory(prefix="squad-test-") as temporary:
             launched = {}
         check(result.returncode == 0
               and tab_create == [["tab", "create", "--workspace", "w1", "--cwd", worktree_real,
-                                  "--label", name, *env_flags, "--no-focus"]]
+                                  "--label", name, "--no-focus"]]
               and start == [["agent", "start", name, "--kind", kind, "--pane", "w1:p9", "--timeout", "60000", "--", *args]]
               and len(prompt) == 1 and prompt[0][2] == name
               and prompt[0][3] == assignment(body, role, role_brief, state / f"{role}-report.md")
@@ -252,6 +245,16 @@ with tempfile.TemporaryDirectory(prefix="squad-test-") as temporary:
     check(all(r.returncode == 0 and called(c, "tab", "create")[0][5] == os.path.realpath(repo) for r, c in accepted)
           and linked.returncode == 0 and called(linked_calls, "tab", "create")[0][5] == worktree_real,
           "planner accepts the main checkout; implementer accepts the linked worktree")
+
+    # A template whose command does not start with claude or codex (e.g. an env prefix) is rejected.
+    bad_templates = base / "bad templates"
+    bad_templates.mkdir()
+    planner_template = (templates_dir / f"{template_prefix}planner.md").read_text()
+    (bad_templates / f"{template_prefix}planner.md").write_text(planner_template.replace("command: claude ", "command: env A=1 claude ", 1))
+    result, calls = run("launch", "planner", "task-planner", str(worktree), str(brief),
+                        extra_env={"SQUAD_TEMPLATES_DIR": str(bad_templates)})
+    check(result.returncode == 2 and "claude or codex" in result.stderr and not called(calls, "tab", "create"),
+          "a template command not starting with claude or codex → exit 2, no tab create")
 
     taken = {"agent list": ok({"type": "agent_list", "agents": [
         {"name": "task-planner", "agent_status": "idle", "workspace_id": "w1", "tab_id": "w1:t4", "pane_id": "w1:p4"}]})}

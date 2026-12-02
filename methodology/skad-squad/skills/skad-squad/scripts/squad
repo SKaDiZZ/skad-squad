@@ -219,23 +219,12 @@ cmd_launch() {
     command_line=$(awk '/^---$/{if (++n == 2) exit} n == 1 && /^command: /{sub(/^command: /, ""); print}' "$template")
     local words=()
     IFS=' ' read -r -a words <<<"$command_line"
-    local index=0 env_flags=()
-    if [ "${words[0]:-}" = env ]; then
-        index=1
-        while [ "$index" -lt ${#words[@]} ]; do
-            case ${words[$index]} in
-                *=*) env_flags+=(--env "${words[$index]}"); index=$((index + 1)) ;;
-                *) break ;;
-            esac
-        done
-    fi
-    local kind=${words[$index]:-}
+    local kind=${words[0]:-}
     case $kind in
         claude | codex) ;;
         *) die 2 "the command in $template must start with claude or codex, got '$kind'" ;;
     esac
-    local args=()
-    index=$((index + 1))
+    local args=() index=1
     while [ "$index" -lt ${#words[@]} ]; do
         args+=("${words[$index]}")
         index=$((index + 1))
@@ -246,8 +235,7 @@ cmd_launch() {
     local body
     body=$(awk '/^---$/{if (++n == 2) {body = 1; next}} body && (started || NF) {started = 1; print}' "$template")
 
-    call tab create --workspace "$HERDR_WORKSPACE_ID" --cwd "$worktree" --label "$name" \
-        ${env_flags[@]+"${env_flags[@]}"} --no-focus
+    call tab create --workspace "$HERDR_WORKSPACE_ID" --cwd "$worktree" --label "$name" --no-focus
     [ "$rc" -eq 0 ] || fail "tab create"
     local tab pane
     tab=$(json '.result.tab.tab_id') || die 1 "tab create returned no tab_id: $out"

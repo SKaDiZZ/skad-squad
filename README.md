@@ -59,7 +59,7 @@ This is a fork of [robertodf99/fde-toolkit](https://github.com/robertodf99/fde-t
 - **Claude-only roles.** Implementers run Claude Code instead of Codex; Codex-native
   dispatch files are kept but optional.
 - **Renamed** to Skad Squad (skill `skad-squad`, config in `~/.config/skad-squad`).
-- [Hook Me Up](tools/hook-me-up/) (macOS notifications) is unchanged and optional.
+- **Hook Me Up removed**; this fork is methodology-only.
 
 ## License
 

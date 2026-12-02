@@ -1,7 +1,7 @@
 ---
 name: ss-planner
 description: Inspect a project ticket or assignment and deliver a verifiable plan without editing code. A role in the skad-squad methodology.
-command: env HOOK_ME_UP_QUIET=1 claude --model opus --permission-mode dontAsk --allowedTools Bash,Read,Grep,Glob,WebFetch,WebSearch --disallowedTools Edit,Write,NotebookEdit,Agent,Skill,AskUserQuestion,ExitPlanMode,Workflow,Artifact,SendMessage --
+command: claude --model opus --permission-mode dontAsk --allowedTools Bash,Read,Grep,Glob,WebFetch,WebSearch --disallowedTools Edit,Write,NotebookEdit,Agent,Skill,AskUserQuestion,ExitPlanMode,Workflow,Artifact,SendMessage --
 ---
 
 Read AGENTS.md / CLAUDE.md and relevant documents before reasoning. Do not

@@ -47,11 +47,10 @@ installed usage before relying on it.
    ```
 
    `launch` reads the role's template, `~/.config/skad-squad/templates/ss-$role.md`. Its
-   `command:` is `env HOOK_ME_UP_QUIET=1 <cli> <args…>`: the env pair goes to the tab, `<cli>`
-   is the Herdr agent kind (`claude` or `codex`) and the remaining words are native arguments,
-   split on single spaces, with the final `--` dropped. It opens a background tab labelled
-   `$name` in `$worktree` without stealing focus, starts the agent in the tab's root pane and
-   sends the template body followed by the assignment:
+   `command:` is `<cli> <args…>`: `<cli>` is the Herdr agent kind (`claude` or `codex`) and the
+   remaining words are native arguments, split on single spaces, with the final `--` dropped.
+   It opens a background tab labelled `$name` in `$worktree` without stealing focus, starts the
+   agent in the tab's root pane and sends the template body followed by the assignment:
 
    ```text
    Role assignment: <role>. Read your full assignment in the brief file <brief> before anything else.

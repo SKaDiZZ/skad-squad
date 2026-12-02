@@ -3,9 +3,7 @@
 command -v python3 >/dev/null 2>&1 || { printf '✗ python3 — install Python 3.9+ (INSTALL.md, step 1)\n'; exit 1; }
 exec python3 -B - <<'PY'
 import json
-import os
 from pathlib import Path
-import platform
 import re
 import shutil
 import subprocess
@@ -40,15 +38,6 @@ for runtime in ('claude', 'codex'):
            ('Optional: only for Codex dispatch; ' if runtime == 'codex' else '') + 'Install/enable the plugin; see INSTALL.md, step 2',
            optional=runtime == 'codex')
 
-if platform.system() == 'Darwin':
-    major = platform.mac_ver()[0].split('.')[0]
-    report(major.isdigit() and int(major) >= 14, 'macOS 14+', 'Upgrade macOS to use Hook Me Up')
-    doctor = home / 'Applications/Hook Me Up.app/Contents/MacOS/hook-me-up-setup'
-    result = read_command(str(doctor), 'doctor') if os.access(doctor, os.X_OK) else None
-    report(result is not None and result.returncode == 0, 'Hook Me Up doctor', 'Run its doctor directly; see INSTALL.md, step 3')
-else:
-    print('⚠ Hook Me Up skipped: requires macOS 14+; methodology checks continue')
-
 skill = home / '.codex/skills/skad-squad'
 target = skill.resolve()
 checkout = target.parents[3] if len(target.parents) > 3 else target
@@ -75,8 +64,8 @@ for name in ('.claude/CLAUDE.md', '.codex/AGENTS.md'):
     except OSError:
         lines = []
     outdated = legacy_line in lines
-    action = ('Outdated Spanish line: replace it with the English line in INSTALL.md, step 5'
-              if outdated else 'Ask permission to add the line in INSTALL.md, step 5')
+    action = ('Outdated Spanish line: replace it with the English line in INSTALL.md, step 4'
+              if outdated else 'Ask permission to add the line in INSTALL.md, step 4')
     report(line in lines and not outdated, 'Precedence in ~/' + name, action)
 result = read_command('herdr', 'status', 'server', '--json')
 try:
@@ -85,7 +74,7 @@ try:
     ready = server.get('status') == 'running' and server.get('compatible') in (True, 'yes')
 except (ValueError, AttributeError):
     ready = False
-report(ready, 'Herdr server running and compatible', 'Start Herdr (run `herdr` in a terminal); see INSTALL.md, step 6')
+report(ready, 'Herdr server running and compatible', 'Start Herdr (run `herdr` in a terminal); see INSTALL.md, step 5')
 if shutil.which('herdr'):
     # The dispatch protocol is tested with herdr 0.8.x; other versions only warn.
     result = read_command('herdr', '--version')
