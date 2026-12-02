@@ -53,8 +53,9 @@ artifact only if approval is missing; preserve all existing approvals.
 
 ## Questions
 
-Native roles cannot message the coordinator mid-turn, so they return a
-`Question: <decision> Options: … Recommended: …` in their final report. Answer
+Native roles cannot message the coordinator mid-turn, so they return each decision
+they cannot make as `Question: <decision> Options: 1) … 2) … Recommended: …` in their
+final report, as their role body instructs. Answer
 from the brief and repo rules when possible; otherwise ask the user with
 AskUserQuestion and the role's options. Send the answer with SendMessage to the
 same agent ID. A role that returned a Question has not delivered yet.

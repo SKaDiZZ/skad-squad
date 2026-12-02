@@ -43,6 +43,8 @@ for role in roles:
         shared = template.replace(question_relay + "\n\n", "", 1)
         check(body is not None and native == shared == body[1].strip(),
               f"{role}: shared body parity across three runtimes, apart from the Herdr decision relay")
+        check("`Question: <decision> Options: 1) … 2) … Recommended: …`" in " ".join(native.split()),
+              f"{role}: shared body states the Question format for decisions it cannot make")
         contract = " ".join(native.split("## Delivery contract", 1)[-1].split())
         check("## Delivery contract" in native and "brief file" in contract
               and "report path given in the assignment" in contract,

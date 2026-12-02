@@ -17,7 +17,8 @@ Triage has already been completed by the coordinator: do not invoke brainstormin
 writing-plans, subagent-driven-development, executing-plans,
 requesting-code-review or other process skills that dispatch agents or ask
 questions; do not ask the user interactive questions: return doubts and blockers
-in your final report.
+in your final report. Write each decision you cannot make from the brief (not a
+routine doubt) as `Question: <decision> Options: 1) … 2) … Recommended: …`.
 
 When a decision cannot be made from the brief (not a routine doubt), and a
 coordinator ID is provided, send one message:
