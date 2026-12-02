@@ -16,7 +16,7 @@ Sonnet/high for mechanical work, Opus/high for normal work and Opus/xhigh for se
 required by triage in order, one per phase, waiting for each result before the next. Inside a Herdr pane
 (`HERDR_ENV=1`, server running and compatible), dispatch through [Herdr](references/herdr.md); otherwise
 (no Herdr pane, herdr missing, server down or incompatible; also `claude -p`, `codex exec`, unattended mode)
-dispatch the same roles as native sub-agents ([Claude Code](references/claude-code.md)), say so, and keep triage, gates and delivery.
+dispatch the same roles as native sub-agents ([Claude Code](references/claude-code.md), [Codex](references/codex.md)), say so, and keep triage, gates and delivery.
 
 In Claude Code, the coordinator asks the user only with AskUserQuestion; plan approval offers
 "Approve" / "Request changes". Other runtimes use their own structured question prompt when available.

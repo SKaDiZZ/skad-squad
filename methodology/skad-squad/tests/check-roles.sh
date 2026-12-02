@@ -103,11 +103,21 @@ if check(skill.is_file(), "SKILL.md present"):
     check("[question relay](references/herdr.md#question-relay)" in skill.read_text(),
           "SKILL.md points to the coordinator question relay")
     skill_text = skill.read_text()
-    check("HERDR_ENV" in skill_text and "[Claude Code](references/claude-code.md)" in skill_text
+    default_assignment = skill_text.split("## Default assignment", 1)[-1].split("\n## ", 1)[0]
+    check("HERDR_ENV" in default_assignment and "[Claude Code](references/claude-code.md)" in default_assignment
+          and "[Codex](references/codex.md)" in default_assignment
           and "no native substitution" not in skill_text and "no automatic fallback" not in skill_text,
           "SKILL.md: native fallback outside Herdr")
 claude_code = (root / "skills/skad-squad/references/claude-code.md").read_text()
 check("HERDR_ENV" in claude_code and "~/.claude/agents" in claude_code, "claude-code.md: fallback conditions")
+codex = (root / "skills/skad-squad/references/codex.md").read_text()
+for name, text in (("claude-code.md", claude_code), ("codex.md", codex)):
+    flat = " ".join(text.split())
+    check(all(fragment in flat for fragment in (
+              "Read your full assignment in the brief file <brief> before anything else.",
+              "Worktree: <worktree>", "Report path: <report>", "delivery.md#state-and-human-gates", "Question:"))
+          and "along with the brief" not in flat,
+          f"{name}: native assignment names the brief file, worktree and report path")
 herdr = (root / "skills/skad-squad/references/herdr.md").read_text()
 before_launching = re.search(r"^## Before launching\n(.*?)(?=\n## |\Z)", herdr, re.M | re.S)
 check(before_launching is not None and "report a blocker" not in before_launching[1]
@@ -125,9 +135,9 @@ check('A role idle after a Question is not delivery: do not record it as deliver
       "idle Question roles are not delivered or cleaned up")
 references = root / "skills/skad-squad/references"
 check(all("git worktree add" in text or "delivery.md#worktree" in text for text in
-          ((references / "delivery.md").read_text(), herdr, claude_code))
+          ((references / "delivery.md").read_text(), herdr, claude_code, codex))
       and "## Worktree" in (references / "delivery.md").read_text(),
-      "worktree rule documented in delivery.md, the Herdr protocol and claude-code.md")
+      "worktree rule documented in delivery.md, the Herdr protocol, claude-code.md and codex.md")
 check("squad launch" in herdr and not any(raw in herdr for raw in ("herdr tab create", "herdr agent start", "herdr tab close")),
       "Herdr protocol launches and closes roles through the squad helper, with no raw herdr snippets")
 paths = [skill, root / "skills/skad-squad/references/delivery.md"] + [
