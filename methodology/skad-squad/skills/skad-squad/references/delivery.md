@@ -10,7 +10,7 @@ or real data. Any scope expansion goes back to the coordinator.
 Commits, PRs, tickets, plans, reviews, code comments and role reports use
 the project language: repo AGENTS.md / CLAUDE.md → optional `language` field
 (`es|en`) in the private profile → predominant language of existing commits and
-docs → Spanish. The coordinator states the language in the brief; roles use it
+docs → English. The coordinator states the language in the brief; roles use it
 and, if absent, apply this rule.
 
 ## Minimum evidence

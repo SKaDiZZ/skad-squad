@@ -23,7 +23,7 @@ in your final report.
 Write commits, PRs, tickets, plans, reviews, code comments and role reports in the
 project language stated in the brief. If absent, apply:
 repo AGENTS.md / CLAUDE.md → optional `language` field (`es|en`) in the private
-profile → predominant language of existing commits and docs → Spanish.
+profile → predominant language of existing commits and docs → English.
 
 ## Delivery contract
 

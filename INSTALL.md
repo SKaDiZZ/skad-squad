@@ -107,7 +107,7 @@ in every command below; never use `/tmp` or a worktree for methodology symlinks.
    `--only claude|codex|hc`; the checker reports omitted components.
    The optional private profile field `language: es` or `language: en` controls
    deliverables: repo AGENTS.md / CLAUDE.md → profile `language` → predominant
-   language of existing commits and docs → Spanish. The coordinator states it in
+   language of existing commits and docs → English. The coordinator states it in
    the brief; roles apply the rule if absent. This covers commits, PRs, tickets,
    plans, reviews, code comments and role reports, independently of the methodology's
    language. Existing `language` fields need no changes. Update private HERDR.md,

@@ -92,7 +92,7 @@ clarify before writing. Without a profile, the brief suffices. Do not inherit ar
 standards, states or prefixes from other projects.
 
 Project language: repo AGENTS.md / CLAUDE.md → optional `language` field (`es|en`) in the private profile →
-predominant language of existing commits and docs → Spanish. The coordinator states the language in the
+predominant language of existing commits and docs → English. The coordinator states the language in the
 brief; if absent, roles apply this rule.
 
 With a ticket, read criteria, relationships and blockers from the tracker via MCP (e.g. Linear) and verify

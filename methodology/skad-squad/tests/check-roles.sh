@@ -125,12 +125,13 @@ for path in paths:
     paragraph = next((part for part in re.split(r"\n\s*\n", content) if "`language`" in part), "")
     paragraph = " ".join(paragraph.split())
     position = 0
-    for fragment in ("AGENTS.md / CLAUDE.md", "`language`", "commits", "Spanish"):
+    for fragment in ("AGENTS.md / CLAUDE.md", "`language`", "commits", "English"):
         position = paragraph.find(fragment, position)
         if position < 0:
             break
         position += len(fragment)
-    check(position >= 0 and all(word in content for word in ("PRs", "tickets", "es|en")),
+    check(position >= 0 and "Spanish" not in paragraph
+          and all(word in content for word in ("PRs", "tickets", "es|en")),
           f"project-language rule in {path.relative_to(root)}")
 if failures:
     sys.exit(1)
