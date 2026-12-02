@@ -10,9 +10,9 @@ Do not change global configuration to force it.
 | Role | Native Claude | Native Codex (effort) | Herdr (CLI, model) |
 |---|---|---|---|
 | planner | opus, high | gpt-6.1-sol, high | Claude opus, dontAsk |
-| implementer-simple | sonnet, high | gpt-6-luna, high | Codex gpt-6-luna, high |
-| implementer | opus, high | gpt-6.1-sol, high | Codex gpt-6.1-sol, high |
-| implementer-sensitive | opus, xhigh | gpt-6.1-sol, xhigh | Codex gpt-6.1-sol, xhigh |
+| implementer-simple | sonnet, high | gpt-6-luna, high | Claude sonnet, high |
+| implementer | opus, high | gpt-6.1-sol, high | Claude opus, high |
+| implementer-sensitive | opus, xhigh | gpt-6.1-sol, xhigh | Claude opus, xhigh |
 | reviewer | opus, high | gpt-6.1-sol, high | Claude opus, dontAsk |
 
 Planner and reviewer use Opus in all Claude dispatches.
@@ -49,11 +49,12 @@ Native Claude disables editing for planner/reviewer, but Bash and MCP remain
 subject to the read-only contract; they do not provide technical isolation.
 Native Codex does not offer per-agent sandboxing in the API described here;
 the TOML is an instruction source, not a permission guarantee. In Herdr, implementers
-use `--sandbox danger-full-access`: `workspace-write` makes `.git` read-only in
-this flow and blocks commits. The contract limits their actions to the assignment.
-`--no-daemon` and `-c approval_policy="never"` are mandatory for Codex inside
-Herdr. Together with danger-full-access, they prevent invisible approvals blocking
-the worker; they do not expand scope or authorise new actions.
+run Claude Code with `--dangerously-skip-permissions` so edits, tests and commits do
+not stop at invisible approvals, and deny
+`Agent,AskUserQuestion,ExitPlanMode,Workflow,Artifact,SendMessage`. This does not
+expand scope or authorise new actions: the contract limits them to the assignment.
+The first bypass launch on a machine may show Claude Code's one-time confirmation
+dialog (`agent_not_ready`); ask the user before accepting it.
 
 In Herdr, planner and reviewer use `--permission-mode dontAsk`, allow
 `Bash,Read,Grep,Glob,WebFetch,WebSearch` and deny

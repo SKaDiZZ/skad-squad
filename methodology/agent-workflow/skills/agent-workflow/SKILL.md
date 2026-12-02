@@ -12,7 +12,7 @@ orchestrate agents.
 ## Default assignment
 
 The coordinator is the user's session. The planner and reviewer use **Claude Opus**; implementers use
-**Codex**: gpt-6-luna/high for mechanical work, gpt-6.1-sol/high for normal work and gpt-6.1-sol/xhigh for
+**Claude**: Sonnet/high for mechanical work, Opus/high for normal work and Opus/xhigh for
 sensitive work. The canonical dispatch is [Herdr](references/herdr-hc.md): run the roles required by triage
 in order, one per phase, waiting for each result before the next. Native dispatch uses a single runtime as a
 non-interactive fallback: `claude -p`, `codex exec` or unattended mode ("Herdr does not apply"). In an

@@ -46,9 +46,10 @@ for role in roles:
         check(all(tab_argv) and len(tab_argv) == len(shlex.split(command)),
               f"{role}: single-space argv split without quoted arguments")
         if role.startswith("implementer"):
-            check("--sandbox danger-full-access" in command and "--no-daemon" in command
-                  and '-c approval_policy="never"' in command,
-                  f"{role}: git permissions, no daemon or invisible approvals")
+            argv = shlex.split(command)
+            check(argv[2] == "claude" and "--dangerously-skip-permissions" in argv and command.endswith(" --")
+                  and "Agent" in argv[argv.index("--disallowedTools") + 1].split(","),
+                  f"{role}: Claude with git permissions, no invisible approvals or sub-agents")
         if role in ("planner", "reviewer"):
             argv = shlex.split(command)
             check(command.endswith(" --"), f"{role}: final separator, dropped by the Herdr launcher")
