@@ -129,9 +129,12 @@ and `implementador_delicado` → `implementer_sensitive`.
 ```sh
 bash methodology/skad-squad/tests/check-roles.sh
 bash methodology/skad-squad/tests/test-install.sh
+bash methodology/skad-squad/tests/test-squad.sh
 ```
 
-Installer tests use only a temporary HOME. The role check
+Installer tests use only a temporary HOME. The `squad` helper test runs the
+[Herdr dispatch helper](skills/skad-squad/scripts/squad) against a fake `herdr` that
+records every call, from bash and zsh; it never talks to a real Herdr. The role check
 verifies parity, Herdr models and flags, and generic privacy in this package
 (including the [unattended contract](skills/skad-squad/references/unattended.md))
 and in the root AGENTS.md / CLAUDE.md, INSTALL.md and setup checker. If

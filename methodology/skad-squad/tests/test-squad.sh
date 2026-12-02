@@ -1,0 +1,315 @@
+#!/usr/bin/env bash
+# The squad helper against a fake herdr that records every call; never talks to a real Herdr.
+set -euo pipefail
+root=$(cd "$(dirname "$0")/.." && pwd)
+python3 -B - "$root" <<'PY'
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+
+root = Path(sys.argv[1])
+script = root / "skills/skad-squad/scripts/squad"
+templates_dir = root / "hc/templates"
+template_prefix = "aw-"
+roles = ("planner", "implementer-simple", "implementer", "implementer-sensitive", "reviewer")
+failures = []
+
+def check(ok, message):
+    print(("PASS " if ok else "FAIL ") + message)
+    if not ok:
+        failures.append(message)
+    return ok
+
+FAKE_HERDR = r'''
+import json, os, sys
+argv = sys.argv[1:]
+log = os.environ["FAKE_HERDR_LOG"]
+with open(log, "a") as handle:
+    handle.write(json.dumps(argv) + "\n")
+key = "--version" if argv[:1] == ["--version"] else " ".join(argv[:2])
+with open(log) as handle:
+    seen = sum(1 for line in handle if (lambda a: ("--version" if a[:1] == ["--version"] else " ".join(a[:2])))(json.loads(line)) == key)
+scenario = {}
+path = os.environ.get("FAKE_HERDR_SCENARIO")
+if path and os.path.exists(path):
+    with open(path) as handle:
+        scenario = json.load(handle)
+def ok(result):
+    return {"stdout": json.dumps({"id": "cli:1", "result": result}), "stderr": "", "code": 0}
+def agent(name, status="idle", workspace="w1", tab="w1:t9", pane="w1:p9"):
+    return {"name": name, "agent_status": status, "workspace_id": workspace, "tab_id": tab, "pane_id": pane}
+target = argv[2] if len(argv) > 2 else ""
+defaults = {
+    "--version": {"stdout": "herdr 0.8.2", "stderr": "", "code": 0},
+    "status server": {"stdout": json.dumps({"status": "running", "compatible": True, "version": "0.8.2"}), "stderr": "", "code": 0},
+    "agent list": ok({"type": "agent_list", "agents": []}),
+    "tab create": ok({"type": "tab_created", "tab": {"tab_id": "w1:t9", "label": "x"}, "root_pane": {"pane_id": "w1:p9"}}),
+    "agent start": ok({"type": "agent_started", "agent": agent(target), "argv": []}),
+    "agent prompt": ok({"type": "agent_prompted", "agent": agent(target, "working")}),
+    "agent wait": ok({"type": "agent_info", "agent": agent(target, "idle")}),
+    "agent read": ok({"type": "pane_read", "read": {"text": "role output line\nsecond line"}}),
+    "agent get": ok({"type": "agent_info", "agent": agent(target)}),
+    "tab get": ok({"type": "tab_info", "tab": {"tab_id": target, "label": "task-planner"}}),
+    "tab close": ok({"type": "ok"}),
+}
+response = scenario.get(key, defaults.get(key, {"stdout": "", "stderr": json.dumps({"id": "cli:1", "error": {"code": "unexpected", "message": "no fake for " + key}}), "code": 1}))
+if isinstance(response, list):
+    response = response[min(seen, len(response)) - 1]
+if response.get("stdout"):
+    sys.stdout.write(response["stdout"] + "\n")
+if response.get("stderr"):
+    sys.stderr.write(response["stderr"] + "\n")
+sys.exit(response.get("code", 0))
+'''
+
+def herdr_error(code, message="simulated"):
+    return {"stdout": "", "stderr": json.dumps({"id": "cli:1", "error": {"code": code, "message": message}}), "code": 1}
+
+def ok(result):
+    return {"stdout": json.dumps({"id": "cli:1", "result": result}), "stderr": "", "code": 0}
+
+def template_parts(role):
+    text = (templates_dir / f"{template_prefix}{role}.md").read_text()
+    command = text.split("command: ", 1)[1].splitlines()[0]
+    words = command.split(" ")
+    env_pairs = []
+    if words[0] == "env":
+        words = words[1:]
+        while "=" in words[0]:
+            env_pairs.append(words.pop(0))
+    kind, args = words[0], words[1:]
+    if args and args[-1] == "--":
+        args = args[:-1]
+    body = text.split("---", 2)[2].strip()
+    return env_pairs, kind, args, body
+
+with tempfile.TemporaryDirectory(prefix="squad-test-") as temporary:
+    base = Path(temporary) / "spaces in path"
+    fake_bin = base / "fake bin"
+    fake_bin.mkdir(parents=True)
+    herdr = fake_bin / "herdr"
+    herdr.write_text(f"#!{sys.executable}\n" + FAKE_HERDR)
+    herdr.chmod(0o755)
+    home = base / "home"
+    home.mkdir()
+    # Keep only PATH entries without a real herdr, so the fake is the only one reachable.
+    clean_path = [entry for entry in os.environ.get("PATH", os.defpath).split(os.pathsep)
+                  if entry and not os.access(os.path.join(entry, "herdr"), os.X_OK)]
+    log = base / "herdr-calls.jsonl"
+    scenario_path = base / "scenario.json"
+    env = {key: value for key, value in os.environ.items() if not key.startswith(("HERDR_", "SQUAD_", "GIT_"))}
+    env.update(HOME=str(home), PATH=os.pathsep.join([str(fake_bin)] + clean_path),
+               FAKE_HERDR_LOG=str(log), FAKE_HERDR_SCENARIO=str(scenario_path),
+               SQUAD_TEMPLATES_DIR=str(templates_dir), GIT_CONFIG_NOSYSTEM="1",
+               HERDR_ENV="1", HERDR_WORKSPACE_ID="w1", HERDR_TAB_ID="w1:t1", HERDR_PANE_ID="w1:p1")
+    git = ["git", "-c", "user.name=t", "-c", "user.email=t", "-c", "commit.gpgsign=false", "-c", "init.defaultBranch=main"]
+    repo = base / "repo with spaces"
+    subprocess.run(git + ["init", "-q", str(repo)], env=env, check=True)
+    subprocess.run(git + ["-C", str(repo), "commit", "-q", "--allow-empty", "-m", "init"], env=env, check=True)
+    worktree = base / "repo-wt" / "task one"
+    subprocess.run(git + ["-C", str(repo), "worktree", "add", "-q", "-b", "feat/task", str(worktree)], env=env, check=True)
+    worktree_real = os.path.realpath(worktree)
+    state = base / "state" / "repo" / "task"
+    state.mkdir(parents=True)
+
+    def run(*args, scenario=None, extra_env=None, drop_env=(), shell=None):
+        log.write_text("")
+        scenario_path.write_text(json.dumps(scenario or {}))
+        run_env = dict(env, **(extra_env or {}))
+        for key in drop_env:
+            run_env.pop(key, None)
+        command = [str(script), *args] if shell is None else [shell, "-c", '"$0" "$@"', str(script), *args]
+        result = subprocess.run(command, env=run_env, text=True, capture_output=True, timeout=60)
+        calls = [json.loads(line) for line in log.read_text().splitlines()]
+        return result, calls
+
+    def called(calls, *prefix):
+        return [call for call in calls if call[:len(prefix)] == list(prefix)]
+
+    # Static checks.
+    check(subprocess.run(["bash", "-n", str(script)]).returncode == 0 and os.access(script, os.X_OK),
+          "squad parses with bash -n and is executable")
+    result, calls = run("help")
+    check(result.returncode == 0 and "launch" in result.stdout and not calls, "help prints usage to stdout and exits 0")
+    result, calls = run()
+    check(result.returncode == 2 and "launch" in result.stderr and not result.stdout and not calls,
+          "no arguments prints usage to stderr and exits 2")
+    result, calls = run("bogus")
+    check(result.returncode == 2 and "squad: error:" in result.stderr, "unknown command exits 2")
+
+    # Environment preflight.
+    brief = state / "planner-brief.md"
+    brief.write_text("Assignment: synthetic brief with spaces.\nCriteria: none.\n")
+    commands = (("launch", "planner", "task-planner", str(worktree), str(brief)),
+                ("prompt", "task-planner", "hello"), ("wait", "task-planner"),
+                ("read", "task-planner"), ("status",), ("close", "task-planner"))
+    outside = [run(*command, drop_env=("HERDR_ENV",)) for command in commands]
+    check(all(r.returncode == 3 and "not inside a Herdr pane" in r.stderr and not c for r, c in outside),
+          "outside Herdr refuses with exit 3 and no herdr calls")
+    result, calls = run("status", scenario={"status server": {"stdout": json.dumps({"status": "stopped", "compatible": True}), "code": 0}})
+    stopped = result.returncode == 3
+    result, calls = run("status", scenario={"status server": herdr_error("server_unavailable")})
+    check(stopped and result.returncode == 3 and not called(calls, "agent"), "server not running → exit 3")
+    result, calls = run("status", scenario={"status server": {"stdout": json.dumps({"status": "running", "compatible": False}), "code": 0}})
+    check(result.returncode == 3, "incompatible server → exit 3")
+
+    # Launch every role from its template.
+    for role in roles:
+        env_pairs, kind, args, body = template_parts(role)
+        role_brief = state / f"{role}-brief.md"
+        role_brief.write_text(f"Brief for {role}: criteria and plan.\n")
+        name = f"task-{role}"
+        result, calls = run("launch", role, name, str(worktree), str(role_brief))
+        env_flags = [flag for pair in env_pairs for flag in ("--env", pair)]
+        tab_create = called(calls, "tab", "create")
+        start = called(calls, "agent", "start")
+        prompt = called(calls, "agent", "prompt")
+        try:
+            launched = json.loads(result.stdout)
+        except ValueError:
+            launched = {}
+        check(result.returncode == 0
+              and tab_create == [["tab", "create", "--workspace", "w1", "--cwd", worktree_real,
+                                  "--label", name, *env_flags, "--no-focus"]]
+              and start == [["agent", "start", name, "--kind", kind, "--pane", "w1:p9", "--timeout", "60000", "--", *args]]
+              and len(prompt) == 1 and prompt[0][2] == name and body in prompt[0][3]
+              and role_brief.read_text().strip() in prompt[0][3] and "Coordinator ID: w1:p1" in prompt[0][3]
+              and not called(calls, "tab", "close")
+              and launched == {"name": name, "role": role, "kind": kind, "workspace": "w1", "tab": "w1:t9",
+                               "pane": "w1:p9", "worktree": worktree_real, "brief": os.path.realpath(role_brief),
+                               "coordinator": "w1:p1"},
+              f"launch {role} records tab create, agent start argv equal to template args minus `--`, "
+              "prompt containing body and brief" + ("" if result.returncode == 0 else f" ({result.stderr.strip()})"))
+
+    # Validation happens before any tab is created.
+    inside_brief = worktree / "brief.md"
+    inside_brief.write_text("Brief inside the worktree.\n")
+    empty_brief = state / "empty-brief.md"
+    empty_brief.write_text("")
+    invalid = (("launch", "architect", "task-x", str(worktree), str(brief)),
+               ("launch", "implementer implementer-sensitive", "task-x", str(worktree), str(brief)),
+               ("launch", "planner", "Task_Upper", str(worktree), str(brief)),
+               ("launch", "planner", "a" * 33, str(worktree), str(brief)),
+               ("launch", "planner", "task-x", str(base / "missing"), str(brief)),
+               ("launch", "planner", "task-x", str(base), str(brief)),
+               ("launch", "planner", "task-x", str(worktree), str(state / "missing-brief.md")),
+               ("launch", "planner", "task-x", str(worktree), str(empty_brief)),
+               ("launch", "planner", "task-x", str(worktree), str(inside_brief)),
+               ("launch", "planner", "task-x", str(worktree)))
+    results = [run(*command) for command in invalid]
+    check(all(r.returncode == 2 and not called(c, "tab", "create") for r, c in results),
+          "invalid role / name / worktree / missing, empty or in-worktree brief → exit 2, no tab create")
+    inside_brief.unlink()
+
+    taken = {"agent list": ok({"type": "agent_list", "agents": [
+        {"name": "task-planner", "agent_status": "idle", "workspace_id": "w1", "tab_id": "w1:t4", "pane_id": "w1:p4"}]})}
+    result, calls = run("launch", "planner", "task-planner", str(worktree), str(brief), scenario=taken)
+    check(result.returncode == 4 and "squad prompt" in result.stderr and not called(calls, "tab", "create"),
+          "name taken → exit 4, no tab create")
+
+    result, calls = run("launch", "planner", "task-planner", str(worktree), str(brief),
+                        scenario={"agent start": herdr_error("agent_not_ready", "startup dialog")})
+    check(result.returncode == 6 and not called(calls, "tab", "close") and not called(calls, "agent", "prompt")
+          and "w1:t9" in result.stderr and "w1:p9" in result.stderr and "squad close task-planner" in result.stderr,
+          "agent_not_ready → exit 6, tab kept (no tab close)")
+
+    result, calls = run("launch", "planner", "task-planner", str(worktree), str(brief),
+                        scenario={"agent start": herdr_error("agent_start_failed")})
+    closed_tab = (result.returncode == 1 and called(calls, "tab", "close") == [["tab", "close", "w1:t9"]]
+                  and "agent_start_failed" in result.stderr and "closed the tab" in result.stderr
+                  and not called(calls, "agent", "prompt"))
+    result, calls = run("launch", "planner", "task-planner", str(worktree), str(brief),
+                        scenario={"agent start": herdr_error("agent_start_failed"), "tab close": herdr_error("tab_busy")})
+    check(closed_tab and result.returncode == 1 and "could not close the tab" in result.stderr,
+          "agent start failure → created tab closed (or reported if it cannot be), exit 1")
+
+    result, calls = run("launch", "planner", "task-planner", str(worktree), str(brief),
+                        scenario={"agent prompt": herdr_error("agent_prompt_stalled")})
+    stalled = result.returncode == 7 and not called(calls, "tab", "close")
+    result, calls = run("prompt", "task-planner", "more work", scenario={"agent prompt": herdr_error("agent_prompt_stalled")})
+    check(stalled and result.returncode == 7, "prompt stalled → exit 7")
+    result, calls = run("prompt", "task-planner", "more work", scenario={"agent prompt": herdr_error("agent_blocked")})
+    check(result.returncode == 6, "prompt to a blocked agent → exit 6")
+
+    # Prompt, wait and read.
+    answer = state / "answer.txt"
+    answer.write_text("Answer: option 1.\n")
+    result, calls = run("prompt", "--wait", "task-planner", "--file", str(answer),
+                        scenario={"agent prompt": ok({"type": "agent_prompted", "agent": {"agent_status": "idle"}})})
+    check(result.returncode == 0 and result.stdout.strip() == "idle"
+          and called(calls, "agent", "prompt") == [["agent", "prompt", "task-planner", "Answer: option 1.", "--wait", "--timeout", "540000"]],
+          "prompt --wait --file sends the file and prints the settled status")
+    result, calls = run("prompt", "--timeout", "1000", "task-planner", "--wait", "--", "--text starting with dashes")
+    check(result.returncode == 124 and result.stdout.strip() == "working"
+          and called(calls, "agent", "prompt") == [["agent", "prompt", "task-planner", "--text starting with dashes",
+                                                    "--wait", "--timeout", "1000"]],
+          "prompt options may appear anywhere and -- ends them; still working → 124")
+    result, calls = run("prompt", "task-planner")
+    check(result.returncode == 2 and not called(calls, "agent", "prompt"), "prompt without text → exit 2")
+    statuses = {"idle": 0, "done": 0, "blocked": 6, "working": 124, "unknown": 124}
+    waits = {status: run("wait", "task-planner", scenario={"agent wait": ok({"type": "agent_info", "agent": {"agent_status": status}})})
+             for status in statuses}
+    timeout_result, timeout_calls = run("wait", "--timeout", "2000", "task-planner",
+                                        scenario={"agent wait": herdr_error("wait_timeout")})
+    check(all(waits[s][0].returncode == code and waits[s][0].stdout.strip() == s for s, code in statuses.items())
+          and called(waits["idle"][1], "agent", "wait") == [["agent", "wait", "task-planner", "--timeout", "540000"]]
+          and timeout_result.returncode == 124 and timeout_result.stdout.strip() == "working"
+          and called(timeout_calls, "agent", "wait")[0][-1] == "2000",
+          "wait idle→0 / blocked→6 / timeout→124")
+    result, calls = run("wait", "ghost", scenario={"agent wait": herdr_error("agent_not_found")})
+    check(result.returncode == 5, "unknown agent → exit 5")
+    result, calls = run("read", "task-planner")
+    raw_result, raw_calls = run("read", "--lines", "50", "task-planner", "--source", "visible",
+                                scenario={"agent read": {"stdout": "plain text output", "code": 0}})
+    check(result.returncode == 0 and result.stdout == "role output line\nsecond line\n"
+          and called(calls, "agent", "read") == [["agent", "read", "task-planner", "--source", "recent-unwrapped", "--lines", "200"]]
+          and raw_result.stdout.strip() == "plain text output"
+          and called(raw_calls, "agent", "read") == [["agent", "read", "task-planner", "--source", "visible", "--lines", "50"]],
+          "read prints text")
+    result, calls = run("read", "--source", "everything", "task-planner")
+    check(result.returncode == 2 and not called(calls, "agent", "read"), "read rejects an unknown source")
+
+    # Status and close.
+    listing = {"agent list": ok({"type": "agent_list", "agents": [
+        {"name": "task-planner", "agent_status": "working", "workspace_id": "w1", "tab_id": "w1:t2", "pane_id": "w1:p2"},
+        {"name": None, "agent_status": "idle", "workspace_id": "w1", "tab_id": "w1:t1", "pane_id": "w1:p1"},
+        {"name": "other-reviewer", "agent_status": "idle", "workspace_id": "w2", "tab_id": "w2:t1", "pane_id": "w2:p1"}]})}
+    result, calls = run("status", scenario=listing)
+    single, single_calls = run("status", "task-planner")
+    check(result.returncode == 0 and result.stdout == "task-planner\tworking\tw1:t2\tw1:p2\n"
+          and single.stdout == "task-planner\tidle\tw1:t9\tw1:p9\n"
+          and called(single_calls, "agent", "get") == [["agent", "get", "task-planner"]],
+          "status lists only the coordinator workspace")
+    def close_scenario(workspace="w1", tab="w1:t9", label="task-planner", remaining=()):
+        return {"agent get": ok({"type": "agent_info", "agent": {"name": "task-planner", "agent_status": "idle",
+                                                                  "workspace_id": workspace, "tab_id": tab, "pane_id": "w1:p9"}}),
+                "tab get": ok({"type": "tab_info", "tab": {"tab_id": tab, "label": label}}),
+                "agent list": ok({"type": "agent_list", "agents": [{"name": n, "agent_status": "idle", "workspace_id": "w1",
+                                                                    "tab_id": "w1:t9", "pane_id": "w1:p9"} for n in remaining]})}
+    result, calls = run("close", "task-planner", scenario=close_scenario())
+    closed = (result.returncode == 0 and result.stdout.strip() == "closed task-planner w1:t9"
+              and called(calls, "tab", "close") == [["tab", "close", "w1:t9"]] and called(calls, "agent", "list"))
+    refusals = [run("close", "task-planner", scenario=close_scenario(**kwargs)) for kwargs in
+                ({"workspace": "w2"}, {"label": "someone-else"}, {"tab": "w1:t1"})]
+    check(closed and all(r.returncode == 4 and not called(c, "tab", "close") for r, c in refusals),
+          "close succeeds; refuses foreign workspace, mismatched label, or own tab (no tab close call)")
+    result, calls = run("close", "task-planner", scenario=close_scenario(remaining=("task-planner",)))
+    check(result.returncode == 1, "close fails when the agent is still listed afterwards")
+
+    # Invocation from other shells.
+    for shell in ("bash", "zsh"):
+        if not shutil.which(shell):
+            print(f"SKIP invocation from {shell}: not installed")
+            continue
+        result, calls = run("status", shell=shell, scenario=listing)
+        check(result.returncode == 0 and result.stdout == "task-planner\tworking\tw1:t2\tw1:p2\n",
+              f"invocation from {shell}")
+
+if failures:
+    sys.exit(1)
+print("test-squad: all checks pass")
+PY

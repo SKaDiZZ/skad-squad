@@ -30,3 +30,7 @@ jobs:
         run: bash methodology/skad-squad/tests/check-roles.sh
       - name: Installer in a fake HOME
         run: bash methodology/skad-squad/tests/test-install.sh
+      - name: Install zsh for the squad helper's shell check
+        run: sudo apt-get update && sudo apt-get install -y zsh
+      - name: squad helper with a fake herdr
+        run: bash methodology/skad-squad/tests/test-squad.sh
