@@ -1,11 +1,11 @@
 # FDE Toolkit
 
-A shared methodology for coding agents, plus small tools to make it more efficient.
+This repo intends to be an environment agnostic framework to improve the way of working with agents. For now it is just made of tools and methodologies but as the toolkit grows new entities might be defined. It follows a KISS principle, it sets the groundowork upon which anyone can add configurations that best suit their needs.
 
 Setting up with an agent? Point it to [INSTALL.md](INSTALL.md).
 Adding or changing modules? See [PLAYBOOK.md](PLAYBOOK.md).
 
-## Methodology
+## Methodologies
 
 [Agent Workflow](methodology/agent-workflow/) is a common way of working with agents in
 Claude Code and Codex, orchestrated through Herdr Core and proposed as a shared standard.
