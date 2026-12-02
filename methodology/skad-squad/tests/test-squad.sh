@@ -205,6 +205,20 @@ with tempfile.TemporaryDirectory(prefix="squad-test-") as temporary:
           "invalid role / name / worktree / missing, empty or in-worktree brief → exit 2, no tab create")
     inside_brief.unlink()
 
+    # Implementers only run in a linked worktree; planner and reviewer may read the main checkout.
+    subdirectory = repo / "sub dir"
+    subdirectory.mkdir()
+    refused = [run("launch", role, f"task-{role}", str(path), str(brief))
+               for role in ("implementer-simple", "implementer", "implementer-sensitive")
+               for path in (repo, subdirectory)]
+    check(all(r.returncode == 2 and "linked worktree" in r.stderr and not called(c, "tab", "create") for r, c in refused),
+          "implementer refuses the main checkout")
+    accepted = [run("launch", role, f"task-{role}", str(repo), str(brief)) for role in ("planner", "reviewer")]
+    linked, linked_calls = run("launch", "implementer", "task-implementer", str(worktree / "."), str(brief))
+    check(all(r.returncode == 0 and called(c, "tab", "create")[0][5] == os.path.realpath(repo) for r, c in accepted)
+          and linked.returncode == 0 and called(linked_calls, "tab", "create")[0][5] == worktree_real,
+          "planner accepts the main checkout; implementer accepts the linked worktree")
+
     taken = {"agent list": ok({"type": "agent_list", "agents": [
         {"name": "task-planner", "agent_status": "idle", "workspace_id": "w1", "tab_id": "w1:t4", "pane_id": "w1:p4"}]})}
     result, calls = run("launch", "planner", "task-planner", str(worktree), str(brief), scenario=taken)

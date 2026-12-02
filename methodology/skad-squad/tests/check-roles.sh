@@ -115,6 +115,11 @@ check('Run `squad wait "$name"` until the role\'s Question turn ends before send
 check('A role idle after a Question is not delivery: do not record it as delivered or run '
       '`squad close` on it.' in coordinator_relay,
       "idle Question roles are not delivered or cleaned up")
+references = root / "skills/skad-squad/references"
+check(all("git worktree add" in text or "delivery.md#worktree" in text for text in
+          ((references / "delivery.md").read_text(), herdr, claude_code))
+      and "## Worktree" in (references / "delivery.md").read_text(),
+      "worktree rule documented in delivery.md, the Herdr protocol and claude-code.md")
 check("squad launch" in herdr and not any(raw in herdr for raw in ("herdr tab create", "herdr agent start", "herdr tab close")),
       "Herdr protocol launches and closes roles through the squad helper, with no raw herdr snippets")
 paths = [skill, root / "skills/skad-squad/references/delivery.md"] + [

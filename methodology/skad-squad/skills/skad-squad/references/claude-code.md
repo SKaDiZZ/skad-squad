@@ -22,8 +22,11 @@ Check that the agents are available in `claude agents` and that the runtime
 supports the requested model. The roles are the files installed under
 `~/.claude/agents/`; use the filename (the role name) as `subagent_type`.
 
-1. Resolve the base and worktree; use EnterWorktree when appropriate and available.
-   Do not copy .env or inherit data from another environment.
+1. Resolve the base and create the task's worktree with `git worktree add` before the
+   first role ([Worktree](delivery.md#worktree)); give every role its absolute path.
+   Implementers write only there; planner and reviewer read it. Use it instead of
+   EnterWorktree or a per-agent temporary worktree, so the coordinator stays where it is
+   and all roles share one tree. Do not copy .env or inherit data from another environment.
 2. Prepare a self-contained brief: role, absolute path, applicable instructions,
    scope, base, criteria, approved plan, validation, limits and delivery.
 3. For planner/reviewer, make a fresh Agent call with the role's `subagent_type`

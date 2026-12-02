@@ -86,10 +86,10 @@ Escalate new scope and sensitive areas before editing.
 
 ## Context and dispatch
 
-Identify the repo by its worktree and instructions. Resolve the base branch before creating a worktree or
-PR. A private profile under `~/.config/skad-squad/profiles/` is optional; if it contradicts the repo,
-clarify before writing. Without a profile, the brief suffices. Do not inherit architecture, business rules,
-standards, states or prefixes from other projects.
+Identify the repo by its worktree and instructions. Resolve the base branch before creating the task's
+[worktree](references/delivery.md#worktree) (before the first role; implementers write only there) or PR.
+A private profile under `~/.config/skad-squad/profiles/` is optional; if it contradicts the repo, clarify
+before writing. Without a profile, the brief suffices. Do not inherit architecture, business rules, standards, states or prefixes from other projects.
 
 Project language: repo AGENTS.md / CLAUDE.md → optional `language` field (`es|en`) in the private profile →
 predominant language of existing commits and docs → English. The coordinator states the language in the

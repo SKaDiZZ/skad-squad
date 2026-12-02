@@ -20,8 +20,11 @@ a Herdr pane, checks the server first and reads every ID from herdr's JSON respo
    use native dispatch ([claude-code.md](claude-code.md)) and say so; never control the
    user's session from outside Herdr.
 2. The coordinator's ID is its own pane, `$HERDR_PANE_ID`; `squad launch` sends it with the
-   assignment. Roles open in the coordinator's workspace, `$HERDR_WORKSPACE_ID`; do not create
-   workspaces, worktrees or different cwds unless the assignment names them.
+   assignment. Roles open in the coordinator's workspace, `$HERDR_WORKSPACE_ID`, with the
+   task's worktree as cwd: create it with `git worktree add` before the first role
+   ([Worktree](delivery.md#worktree)). Implementers run only there (`squad launch` refuses the
+   main checkout); planner and reviewer read the same path. Do not create workspaces unless
+   the user asks for one.
 3. Each role is a live agent named `$name` = `<slug>-<role>`, matching `[a-z][a-z0-9_-]{0,31}`;
    shorten the slug if needed. Consult the record and `squad status`. Reuse the live
    implementer with `squad prompt`; the planner and each review require fresh context.

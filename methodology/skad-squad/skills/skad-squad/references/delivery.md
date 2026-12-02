@@ -1,9 +1,31 @@
 # Validation, delivery and private state
 
 Use the authorised worktree and repo base. If one must be created, confirm the
-base from the project's instructions, not another profile. Avoid collisions with
-parallel work; only the implementer writes. Do not copy .env, secrets, credentials
-or real data. Any scope expansion goes back to the coordinator.
+base from the project's instructions, not another profile, and follow
+[Worktree](#worktree). Avoid collisions with parallel work; only the implementer
+writes. Do not copy .env, secrets, credentials or real data. Any scope expansion
+goes back to the coordinator.
+
+## Worktree
+
+Before the first role of a task, the coordinator creates one git worktree for it
+from the resolved base, unless the user or the assignment names an existing one:
+
+```sh
+git -C <repo> worktree add -b <type>/<short-description> <path> <base>
+git -C <repo> worktree add <path> <branch>   # resume an existing branch
+```
+
+The default `<path>` is `<repo-parent>/<repo>-wt/<work>`, never `/tmp`, unless the
+repo or the profile says otherwise. Implementers only ever run and write there;
+`squad launch` refuses to start one in the main checkout. The planner and the
+reviewer receive the same absolute path and only read it. Never copy .env into it.
+Never remove the worktree or its branch without the user's go-ahead.
+
+The same `git worktree add` serves Herdr and native dispatch. `herdr worktree create`
+is an option only when the user wants the task in a separate Herdr workspace: it
+always opens a new workspace with its own tab, while `squad` keeps the role tabs in
+the coordinator's workspace.
 
 ## Deliverable language
 

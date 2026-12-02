@@ -17,8 +17,9 @@ Run it from the coordinator's own Herdr pane (HERDR_ENV=1).
 
 Commands:
   launch <role> <name> <worktree> <brief-file>
-      Open a background tab in <worktree>, start the role's agent from its template
-      and send the template body, the brief and the coordinator ID. Prints one JSON line.
+      Open a background tab in <worktree> (implementers: a linked git worktree, never
+      the main checkout), start the role's agent from its template and send the
+      template body, the brief and the coordinator ID. Prints one JSON line.
   prompt [--wait] [--timeout MS] <name> (<text> | --file PATH)
       Send follow-up text to a live role; with --wait, print the settled status.
   wait [--timeout MS] <name>
@@ -156,8 +157,17 @@ cmd_launch() {
     worktree=$(cd "$worktree" && pwd -P)
     [ "$(git -C "$worktree" rev-parse --is-inside-work-tree 2>/dev/null || true)" = true ] ||
         die 2 "worktree is not inside a git work tree: $worktree"
-    local top
+    local top git_dir common_dir
     top=$(cd "$worktree" && cd "$(git rev-parse --show-toplevel)" && pwd -P)
+    case $role in
+        implementer*)
+            # A linked worktree has its own git dir; the main checkout's equals the common dir.
+            git_dir=$(cd "$worktree" && cd "$(git rev-parse --git-dir)" && pwd -P)
+            common_dir=$(cd "$worktree" && cd "$(git rev-parse --git-common-dir)" && pwd -P)
+            [ "$git_dir" != "$common_dir" ] ||
+                die 2 "implementers run only in a linked worktree, not the main checkout $top; create one with git worktree add (references/delivery.md#worktree)"
+            ;;
+    esac
     [ -f "$brief" ] && [ -s "$brief" ] || die 2 "brief is not an existing, non-empty file: $brief"
     brief="$(cd "$(dirname "$brief")" && pwd -P)/$(basename "$brief")"
     case $brief in
