@@ -13,10 +13,12 @@ import sys
 home = Path.home()
 failed = False
 roles = ('planner', 'implementer-simple', 'implementer', 'implementer-sensitive', 'reviewer')
-def report(ready, label, action):
+def report(ready, label, action, optional=False):
+    # Optional components print ⚠ when missing and never fail the check.
     global failed
-    print(('✓ ' if ready else '✗ ') + label + ('' if ready else ' — ' + action), flush=True)
-    failed = failed or not ready
+    mark = '✓ ' if ready else ('⚠ ' if optional else '✗ ')
+    print(mark + label + ('' if ready else ' — ' + action), flush=True)
+    failed = failed or not (ready or optional)
 
 def read_command(*args):
     try:
@@ -26,11 +28,16 @@ def read_command(*args):
 
 report(sys.version_info >= (3, 9), 'Python 3.9+', 'See INSTALL.md, step 1')
 for tool in ('git', 'claude', 'codex', 'herdr', 'jq'):
-    report(bool(shutil.which(tool)), tool + ' on PATH', 'Install it or fix PATH; see INSTALL.md, step 1')
+    if tool == 'codex':
+        report(bool(shutil.which(tool)), tool + ' on PATH', 'Optional: only for Codex dispatch; see INSTALL.md, step 2', optional=True)
+    else:
+        report(bool(shutil.which(tool)), tool + ' on PATH', 'Install it or fix PATH; see INSTALL.md, step 1')
 for runtime in ('claude', 'codex'):
     cache = home / ('.' + runtime) / 'plugins/cache'
     found = any(p.is_file() for p in cache.glob('*/superpowers/*/skills/using-superpowers/SKILL.md'))
-    report(found, 'Superpowers files detectable for ' + runtime, 'Install/enable the plugin; see INSTALL.md, step 2')
+    report(found, 'Superpowers files detectable for ' + runtime,
+           ('Optional: only for Codex dispatch; ' if runtime == 'codex' else '') + 'Install/enable the plugin; see INSTALL.md, step 2',
+           optional=runtime == 'codex')
 
 if platform.system() == 'Darwin':
     major = platform.mac_ver()[0].split('.')[0]
@@ -78,6 +85,6 @@ try:
 except (ValueError, AttributeError):
     ready = False
 report(ready, 'Herdr server running and compatible', 'Start Herdr (run `herdr` in a terminal); see INSTALL.md, step 6')
-print('Detection only: confirm `claude plugin list` and `codex plugin list` show Superpowers enabled; no login or agent was started.')
+print('Detection only: confirm `claude plugin list` and, if you use Codex, `codex plugin list` show Superpowers enabled; no login or agent was started.')
 sys.exit(1 if failed else 0)
 PY

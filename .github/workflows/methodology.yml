@@ -34,3 +34,5 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y zsh
       - name: squad helper with a fake herdr
         run: bash methodology/skad-squad/tests/test-squad.sh
+      - name: Setup checker with stub tools in a fake HOME
+        run: bash methodology/skad-squad/tests/test-check-setup.sh

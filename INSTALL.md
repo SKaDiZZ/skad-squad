@@ -151,8 +151,8 @@ in every command below; never use `/tmp` or a worktree for methodology symlinks.
    background tabs in that workspace. Details: [Herdr protocol](methodology/skad-squad/skills/skad-squad/references/herdr.md).
 
 7. **Verify:** `bash "$HOME/fde-toolkit/scripts/check-setup.sh"` (offline, read-only).
-   Fix each ✗; confirm `claude plugin list` and `codex plugin list` show Superpowers
-   enabled. For a smoke test, prepare a disposable project's **own Herdr space
+   Fix each ✗ (⚠ marks optional parts, such as Codex); confirm `claude plugin list`
+   and, if you use Codex, `codex plugin list` show Superpowers enabled. For a smoke test, prepare a disposable project's **own Herdr space
    using step 6**, then ask:
    “use the Skad Squad methodology to fix these two specific typos
    in known files, level N1”. Confirm N1 and a Codex tab in that space.
