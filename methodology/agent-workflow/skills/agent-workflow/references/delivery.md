@@ -22,6 +22,14 @@ and, if absent, apply this rule.
 - Each finding received: fixed, rebutted with evidence or pending and escalated.
 - Risks, blockers, pending decisions and number of rounds used.
 
+Run the checks that cover the change on each round. For a visual or copy change,
+leave full suites and heavy type checks to CI and report them as omitted.
+
+Visual changes are verified with a screenshot, never with tests alone. When
+placement or design is not explicit, show a screenshot or mockup and get the
+user's confirmation before tests and review. Do not claim a visual change is
+done without a screenshot.
+
 The coordinator runs `git rev-parse HEAD`, inspects `git diff <base> HEAD`
 and `git status --short`; cross-checks evidence and the reviewed SHA. A terminal's
 "done" status does not prove criteria. Do not claim a review before changes

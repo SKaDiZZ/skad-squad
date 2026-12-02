@@ -46,14 +46,14 @@ estimates:
 | N3 | Sensitive area, open designs, several modules or independent tasks, missing criteria, or explicit request for a planner | Planner + implementer or implementer-sensitive + reviewer |
 
 An understood change across several files for the same behaviour does not imply several modules or tasks.
-Tests for an endpoint are part of its task. "Plan" at N1/N2 means a brief plan by the coordinator, without
-an independent planner. Only "use a planner" requires that role outside N3. When unsure, choose the lower
-level, except for sensitive areas; once set, only escalate upwards. Authentication, SQL, migrations,
-security, irreversible operations and deployment are sensitive, as are any areas identified by the repo.
+Tests for an endpoint are part of its task. "Plan" at N1/N2 is a brief coordinator plan; only "use a planner"
+requires that role outside N3. When unsure, choose the lower level, except for sensitive areas; once set, only
+escalate within that request. Triage each new request alone, even in the same PR (a later UI tweak: N0–N2).
+Authentication, SQL, migrations, security, irreversible operations, deployment and repo-named areas are sensitive.
 
 ## Flow by level
 
-- **N0:** edit inline, verify the specific effect and open the delivery PR.
+- **N0:** edit inline (a text, moving a block), verify the effect and open the delivery PR.
 - **N1:** the coordinator prepares a brief with criteria and a check; dispatch
   implementer-simple. No reviewer: the coordinator reads the diff and verifies.
 - **N2:** brief and short plan by the coordinator, implementer, reproduction before
@@ -74,10 +74,10 @@ always this methodology's reviewer role. **Never executing-plans**: the coordina
 
 ## Execution limits
 
-Only one implementer writes; keep their session for feedback. At most two repair rounds per assignment,
-persisted on resume. Each review uses fresh context and a stable diff; do not review while code changes. Do
-not replace the implementer or reset rounds to bypass the limit. When exhausted, escalate outstanding
-findings with evidence and an individual disposition.
+Only one implementer writes; keep their session for feedback and later requests in the same PR, unless a
+new level needs another role. At most two repair rounds per request, persisted on resume. Each review uses
+fresh context and a stable diff; never while code changes. Do not replace the implementer or reset rounds
+to bypass the limit. When exhausted, escalate outstanding findings with evidence and an individual disposition.
 
 Roles do not create agents, publish, change the tracker or merge. The coordinator must not initiate merge,
 deploy, release or closure either. Do not select tickets or queues automatically. Do not invent approvals: a
@@ -112,7 +112,7 @@ limitation; an inline review is not independent.
 ## Delivery and records
 
 Commits, PRs, tickets, plans, reviews, code comments and role reports use the project language resolved
-above. Follow [delivery.md](references/delivery.md): SHA, files, evidence per criterion, actual and omitted
+above. Follow [delivery.md](references/delivery.md): SHA, files, evidence per criterion (a screenshot for visual changes), actual and omitted
 checks, risks, rounds and disposition of each finding. The coordinator independently verifies the SHA, diff,
 worktree status and evidence, and always delivers an **open PR**, at every level including N0
 (branch `feat/`, `fix/`, `chore/`…; base feature → development → main) or the direct commit the user asks for. Record IDs, requested/confirmed models and approvals without secrets in

@@ -32,7 +32,8 @@ All three formats keep the same body, checked by `tests/check-roles.sh`.
   limitations. Only binding repo standards.
 
 No role creates agents, publishes, changes the tracker or merges. The coordinator
-keeps the implementer's session for at most two repair rounds;
+keeps the implementer's session for later requests in the same PR, with at most
+two repair rounds per request;
 planner and reviewers are retired after their reports are recorded.
 Triage is already complete: no worker invokes process skills that dispatch
 agents or ask the user questions; return doubts and blockers in the final report.
