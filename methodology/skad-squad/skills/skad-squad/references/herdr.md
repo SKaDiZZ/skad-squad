@@ -108,8 +108,9 @@ The user can open the role's tab at any time; the coordinator runs
 
 When a role sends `Question:`, answer from the brief/repo rules if possible;
 otherwise ask the user with the runtime's structured prompt and the role's options.
-Sandboxed planners and reviewers send nothing: rely on `squad wait "$name"`, then their report
-file, and `squad read "$name"` when there is none; their Question is in that final response.
+Sandboxed planners and reviewers send nothing, and `squad launch` creates their report empty:
+rely on `squad wait "$name"`, then their report file, and `squad read "$name"` when it is
+missing or empty; their Question is in that final response.
 Run `squad wait "$name"` until the role's Question turn ends before sending the answer
 with `squad prompt "$name" "$answer" --wait` to the same agent.
 A role idle after a Question is not delivery: do not record it as delivered or run
@@ -132,14 +133,16 @@ Follow [SKILL.md](../SKILL.md#default-assignment) for coordinator questions, wai
    do not grant approvals. Sandboxed planners and reviewers get no Coordinator ID and send none:
    `squad wait`, their report file and `squad read` are the signal. A role's prompt is
    rejected while the coordinator is blocked on a user question; after it, read each role's
-   report file, and run `squad read "$name"` for a role without one: its final response
-   carries the path and summary, or its Question.
+   report file, and run `squad read "$name"` for a role whose report is missing or empty: its
+   final response carries the path and summary, or its Question.
 2. Keep the sole implementer and send them findings. The reviewer receives the
    base, plan, SHA and stable diff; each review uses fresh context. Follow the
    triage and round counter in SKILL.md, preserving existing approvals.
 3. Independently verify SHA, diff against the base, worktree status and checks.
    Read the role's report file; `squad read "$name" --lines N` shows its terminal. If the
-   report file is missing, ask the role to write it to the report path and reply with its path.
+   report file is missing or empty, check `squad read "$name"` first and answer a Question
+   through the [question relay](#question-relay); otherwise ask the role to write it to the
+   report path and reply with its path.
    Record names, tab/pane IDs, requested/confirmed models, SHAs, reports and pending items in
    private state. An agent status does not verify the result.
 4. After recording your planner's or reviewer's report, run `squad close "$name"`. It closes

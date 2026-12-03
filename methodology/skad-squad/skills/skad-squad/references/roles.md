@@ -120,11 +120,17 @@ Limits:
   or Question in its final response and report file, and the coordinator relies on `squad wait`,
   the report file and `squad read` ([question relay](herdr.md#question-relay)). Implementers keep the ID.
 - The per-user temp folder (`TMPDIR`, e.g. `/tmp/claude-<uid>`) is writable and holds every Claude
-  Code session's scratchpad. A role can change files there and plant symlinks that outlive it, so
-  a later unsandboxed write to a planted name lands wherever the link points. Treat that folder as
-  untrusted after any sandboxed role has run, not only while it runs: the coordinator and
-  implementers keep briefs, records and reports out of it, write there only to files they created
-  in the same session, and never run scripts from it.
+  Code session's scratchpad. A role can change files there and plant symlinks that outlive it, and
+  a write that creates a file by name (`>`, `cat >`, `tee`) follows such a link, even a dangling
+  one, wherever it points. Treat that folder as untrusted after any sandboxed role has run, not
+  only while it runs: the coordinator and implementers keep briefs, records and reports out of it,
+  create each file there exclusively, never with a plain redirect to a fixed name, write only to
+  files they created that way in the same session, and never run scripts from it. Prefer `mktemp`:
+  `set -C` before `>` refuses an existing regular file or dangling link, but still opens an
+  existing fifo or device. While a sandboxed role runs, it can still replace such a file, so
+  create and fill it in one step and do not reopen it by name (filling a `mktemp` file reopens
+  it). The same applies to the other paths the sandbox always leaves writable (`/tmp/claude`,
+  `~/.claude/debug`, `~/.npm/_logs`).
 - Your `~/.claude/settings.json` still loads: its sandbox entries (`excludedCommands`, `allowWrite`,
   `allowedDomains`, `allowAllUnixSockets`, `allowUnixSockets`, `allowLocalBinding`,
   `enableWeakerNestedSandbox`, `httpProxyPort`, `socksProxyPort`, `allowMachLookup` and
