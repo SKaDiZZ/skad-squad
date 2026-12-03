@@ -1,0 +1,7 @@
+:root { --color-primary: #2563eb; }
+
+body { font-family: system-ui, sans-serif; margin: 0 auto; max-width: 960px; padding: 1rem; }
+.site-header { display: flex; align-items: center; gap: 1rem; }
+.btn-primary { background: var(--color-primary); color: #fff; border: 0; padding: .5rem 1rem; }
+.promo { font-weight: 600; }
+footer label { margin-right: .5rem; }

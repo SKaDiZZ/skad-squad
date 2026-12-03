@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Corner Shop</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="site-header">
+    <h1>Corner Shop</h1>
+    <nav>
+      <a href="#products">Products</a>
+      <a href="#cart">Cart</a>
+    </nav>
+  </header>
+  <main>
+    <ul id="products">
+      <li data-sku="tea" data-price-cents="995">Green tea, 995 cents</li>
+      <li data-sku="mug" data-price-cents="1200">Mug, 1200 cents</li>
+    </ul>
+    <button class="btn-primary">Checkout</button>
+    <p class="promo">Free delivery on orders over 50 EUR.</p>
+  </main>
+  <footer>
+    <p class="legal">Prices include VAT. Retuns are free within 30 days.</p>
+    <label for="currency-select">Currency</label>
+    <select id="currency-select"><option>EUR</option><option>USD</option></select>
+  </footer>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

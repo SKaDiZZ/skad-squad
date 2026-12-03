@@ -42,3 +42,5 @@ jobs:
         run: bash methodology/skad-squad/tests/test-squad.sh
       - name: Setup checker with stub tools in a fake HOME
         run: bash methodology/skad-squad/tests/test-check-setup.sh
+      - name: Triage grader with canned streams
+        run: bash methodology/skad-squad/tests/test-triage-evals.sh
