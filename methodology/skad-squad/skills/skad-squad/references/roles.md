@@ -9,13 +9,16 @@ Do not change global configuration to force it.
 
 | Role | Native Claude | Native Codex (effort) | Herdr (CLI, model) |
 |---|---|---|---|
-| planner | opus, high | gpt-6.1-sol, high | Claude opus, dontAsk |
-| implementer-simple | sonnet, high | gpt-6-luna, high | Claude sonnet, high |
+| planner | opus, high | gpt-6.1-sol, high | Claude opus, high, dontAsk |
+| implementer-simple | sonnet, medium | gpt-6-luna, medium | Claude sonnet, medium |
 | implementer | opus, high | gpt-6.1-sol, high | Claude opus, high |
 | implementer-sensitive | opus, xhigh | gpt-6.1-sol, xhigh | Claude opus, xhigh |
-| reviewer | opus, high | gpt-6.1-sol, high | Claude opus, dontAsk |
+| reviewer | opus, high | gpt-6.1-sol, high | Claude opus, high, dontAsk |
 
 Planner and reviewer use Opus in all Claude dispatches.
+When the implementer was implementer-sensitive, the reviewer runs at xhigh (Herdr
+`squad launch --effort xhigh`, native Claude `effort: "xhigh"`, Codex `reasoning_effort` `xhigh`);
+otherwise at its default (high).
 Public names use hyphens; Codex TOML files/names use
 `implementer_simple` and `implementer_sensitive` for local compatibility.
 All three formats keep the same body, checked by `tests/check-roles.sh`.

@@ -1,7 +1,7 @@
 ---
 name: ss-implementer-simple
 description: Implement mechanical changes with clear scope and low project impact. A role in the skad-squad methodology.
-command: claude --model sonnet --effort high --dangerously-skip-permissions --disallowedTools Agent,Skill,AskUserQuestion,ExitPlanMode,Workflow,Artifact,SendMessage --strict-mcp-config --
+command: claude --model sonnet --effort medium --dangerously-skip-permissions --disallowedTools Agent,Skill,AskUserQuestion,ExitPlanMode,Workflow,Artifact,SendMessage --strict-mcp-config --
 ---
 
 Read AGENTS.md / CLAUDE.md and follow the coordinator's criteria and plan in

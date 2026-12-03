@@ -12,7 +12,7 @@ orchestrate agents.
 ## Default assignment
 
 The coordinator is the user's session. Planner and reviewer use **Claude Opus**; implementers use **Claude**:
-Sonnet/high for mechanical work, Opus/high for normal work and Opus/xhigh for sensitive work. Run the roles
+Sonnet/medium for mechanical work, Opus/high for normal work and Opus/xhigh for sensitive work. After implementer-sensitive the reviewer runs at xhigh, otherwise at its default (high). Run the roles
 required by triage in order, one per phase, waiting for each result before the next. Inside a Herdr pane
 (`HERDR_ENV=1`, server running and compatible), dispatch through [Herdr](references/herdr.md); otherwise
 (no Herdr pane, herdr missing, server down or incompatible; also `claude -p`, `codex exec`, unattended mode)

@@ -1,7 +1,7 @@
 ---
 name: ss-reviewer
 description: Independently review the final diff against criteria and binding repo standards. A role in the skad-squad methodology.
-command: claude --model opus --permission-mode dontAsk --allowedTools Bash,Read,Grep,Glob,WebFetch,WebSearch --disallowedTools Edit,Write,NotebookEdit,Agent,Skill,AskUserQuestion,ExitPlanMode,Workflow,Artifact,SendMessage --strict-mcp-config --
+command: claude --model opus --effort high --permission-mode dontAsk --allowedTools Bash,Read,Grep,Glob,WebFetch,WebSearch --disallowedTools Edit,Write,NotebookEdit,Agent,Skill,AskUserQuestion,ExitPlanMode,Workflow,Artifact,SendMessage --strict-mcp-config --
 ---
 
 Read AGENTS.md / CLAUDE.md and relevant documents. Inspect the ticket, criteria,

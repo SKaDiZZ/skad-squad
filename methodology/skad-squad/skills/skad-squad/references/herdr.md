@@ -43,7 +43,7 @@ installed usage before relying on it.
 2. Launch the role:
 
    ```sh
-   squad launch "$role" "$name" "$worktree" "$brief_file"
+   squad launch [--effort LEVEL] "$role" "$name" "$worktree" "$brief_file"
    ```
 
    `launch` reads the role's template, `~/.config/skad-squad/templates/ss-$role.md`. Its
@@ -61,7 +61,9 @@ installed usage before relying on it.
 
    The report path is `<role>-report.md` next to the brief unless `--report PATH` overrides it;
    both stay outside the worktree (`launch` resolves `PATH`, `..` included, before checking). On success `launch` prints one JSON line with `name`, `role`,
-   `kind`, `workspace`, `tab`, `pane`, `worktree`, `brief`, `report` and `coordinator`: record them.
+   `kind`, `workspace`, `tab`, `pane`, `worktree`, `brief`, `report`, `coordinator` and `effort`: record them.
+   `--effort LEVEL` (`low`…`max`) overrides a claude template's `--effort` (pass `xhigh` for the reviewer
+   after implementer-sensitive); codex templates refuse it, and `effort` is the template's value without it.
 3. Exit codes that need action:
    - 4: the name is taken. Locate and reuse your own agent for the same assignment and turn
      with `squad prompt`; do not duplicate it.

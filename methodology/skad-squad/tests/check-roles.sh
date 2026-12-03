@@ -111,6 +111,15 @@ for path in sorted(list(root.rglob("*")) + instructions):
     if any(term.casefold() in content.casefold() for term in terms):
         check(False, f"privacy (private term, value hidden): {path.relative_to(repo)}")
 check(not failures, "generic privacy and local private terms")
+efforts = {}
+for role in roles:
+    native_effort = re.search(r"^effort: (\S+)$", (root / f"agents/{role}.md").read_text(), re.M)
+    argv = (root / f"herdr/templates/ss-{role}.md").read_text().split("command: ", 1)[1].splitlines()[0].split(" ")
+    herdr_effort = argv[argv.index("--effort") + 1] if argv.count("--effort") == 1 else None
+    efforts[role] = (native_effort[1] if native_effort else None, herdr_effort)
+check(all(native and native == herdr for native, herdr in efforts.values()),
+      "every Herdr template carries one --effort equal to its native frontmatter effort: "
+      + ", ".join(f"{role} {native}/{herdr}" for role, (native, herdr) in efforts.items()))
 precedence = [re.search(r"^\s*line\s*=\s*'([^']+)'$", path.read_text(), re.M)
               for path in (repo / "INSTALL.md", repo / "scripts/check-setup.sh")]
 check(all(precedence) and precedence[0][1] == precedence[1][1], "same precedence line in guide and checker")
