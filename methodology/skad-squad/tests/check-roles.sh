@@ -157,6 +157,22 @@ check(all(fragment in roles_text for fragment in (
           "`~/.local/share/skad-squad/interactive`", "Native Claude planner and reviewer are not sandboxed"))
       and "sandbox" in " ".join(claude_code.split()) and "not sandboxed" in " ".join(claude_code.split()),
       "roles.md states the Herdr read-only sandbox, its fail-closed start and limits; claude-code.md the native limit")
+temp_bullet = re.search(r"^- The per-user temp folder.*?(?=\n- |\n\n|\Z)",
+                        (root / "skills/skad-squad/references/roles.md").read_text(), re.M | re.S)
+temp_bullet = " ".join(temp_bullet[0].split()) if temp_bullet else ""
+check(all(fragment in temp_bullet for fragment in (
+          "follows such a link, even a dangling one", "can also swap a file you created there for such a link",
+          "creating a new file exclusively (not with the Write or Edit tools) and filling it in that same step",
+          "never with a plain redirect to a fixed name", "never write to it again by name",
+          "Prefer `mktemp -u`", "`set -C` before `>`", "`f=$(mktemp -u) && (set -C; cmd >\"$f\")`",
+          "still opens an existing fifo or device", "not `tee`",
+          "not in a subfolder such as a session's scratchpad",
+          "(`/tmp/claude`, `~/.claude/debug`, `~/.npm/_logs`)"))
+      and "While a sandboxed role runs" not in temp_bullet,
+      "roles.md: files in temp are always created exclusively under an unpredictable name and filled in one step "
+      "(mktemp -u with set -C, its limits), directly in TMPDIR rather than a swappable subfolder, never by a "
+      "plain redirect to a fixed name or the Write/Edit tools, never written again by name, and likewise in the "
+      "other writable paths")
 codex = (root / "skills/skad-squad/references/codex.md").read_text()
 for name, text in (("claude-code.md", claude_code), ("codex.md", codex)):
     flat = " ".join(text.split())
@@ -173,13 +189,24 @@ follow_up = " ".join(herdr.split("## Follow-up, verification and cleanup", 1)[-1
 check('run only `squad status "$name"` and wait again if it is still `working`' in follow_up
       and 'run `squad read "$name"` only when the status is `unknown` or `blocked`' in follow_up
       and "if it is `idle` or `done`, continue as after exit 0" in follow_up
-      and "read each role's report file, and run `squad read \"$name\"` for a role without one: its final "
-          "response carries the path and summary, or its Question." in follow_up
+      and "read each role's report file, and run `squad read \"$name\"` for a role whose report is missing or "
+          "empty: its final response carries the path and summary, or its Question." in follow_up
+      and "If the report file is missing or empty, check `squad read \"$name\"` first" in follow_up
       and "write it to the report path and reply with its path." in follow_up,
       "herdr.md: waiting checkpoints use squad status; squad read only for unknown or blocked; reports come "
-      "from the file; a rejected prompt is recovered from the terminal of a role without a report")
+      "from the file; a rejected prompt is recovered from the terminal of a role with a missing or empty report")
+check(not any(old in " ".join(herdr.split()) for old in
+              ("when there is none", "for a role without one", "If the report file is missing,")),
+      "herdr.md: no report rule keyed only on a missing report (launch creates sandboxed roles' reports empty)")
 relay_section = re.search(r"^## Question relay\n\n(.*?)(?=\n## |\Z)", herdr, re.M | re.S)
 coordinator_relay = " ".join(relay_section[1].split()) if relay_section else ""
+check("`squad launch` creates their report empty" in coordinator_relay
+      and "`squad read \"$name\"` when it is missing or empty" in coordinator_relay,
+      "coordinator reads a sandboxed role's final response when its pre-created report is missing or empty")
+delivery_text = " ".join((root / "skills/skad-squad/references/delivery.md").read_text().split())
+check("a missing or empty report means they have not delivered, so read their final response "
+      "([question relay](herdr.md#question-relay))" in delivery_text,
+      "delivery.md: a missing or empty planner or reviewer report sends the coordinator to the final response")
 check(all(fragment in coordinator_relay for fragment in
           ("brief/repo rules", "runtime's structured prompt", "role's options")),
       "coordinator answers locally or relays the role's options through a structured prompt")

@@ -120,11 +120,22 @@ Limits:
   or Question in its final response and report file, and the coordinator relies on `squad wait`,
   the report file and `squad read` ([question relay](herdr.md#question-relay)). Implementers keep the ID.
 - The per-user temp folder (`TMPDIR`, e.g. `/tmp/claude-<uid>`) is writable and holds every Claude
-  Code session's scratchpad. A role can change files there and plant symlinks that outlive it, so
-  a later unsandboxed write to a planted name lands wherever the link points. Treat that folder as
-  untrusted after any sandboxed role has run, not only while it runs: the coordinator and
-  implementers keep briefs, records and reports out of it, write there only to files they created
-  in the same session, and never run scripts from it.
+  Code session's scratchpad. A role can change files there and plant symlinks that outlive it, and
+  a write that creates a file by name (`>`, `cat >`, `tee`) follows such a link, even a dangling
+  one, wherever it points. A role that runs at the same time or later can also swap a file you
+  created there for such a link. Treat that folder as untrusted at all times: the coordinator and
+  implementers keep briefs, records and reports out of it, never run scripts from it, and write
+  there only by creating a new file exclusively (not with the Write or Edit tools) and filling it
+  in that same step, never with a plain redirect to a fixed name, and never write to it again by
+  name (`>>`, a second `>`, `tee -a`). Prefer `mktemp -u` for a name nobody can predict and
+  `set -C` before `>` for the write: `f=$(mktemp -u) && (set -C; cmd >"$f")`. `set -C` refuses an
+  existing regular file or dangling link but still opens an existing fifo or device, which the
+  unpredictable name rules out; it covers only the shell's own redirections, not `tee`; and
+  filling a file that plain `mktemp` created reopens it by name. Create it directly in `TMPDIR`,
+  as `mktemp -u` without a template does, not in a subfolder such as a session's scratchpad: a
+  role can swap that folder for a link to any other folder, and even an exclusive create follows
+  it. The same applies to the other paths the sandbox always leaves writable (`/tmp/claude`,
+  `~/.claude/debug`, `~/.npm/_logs`).
 - Your `~/.claude/settings.json` still loads: its sandbox entries (`excludedCommands`, `allowWrite`,
   `allowedDomains`, `allowAllUnixSockets`, `allowUnixSockets`, `allowLocalBinding`,
   `enableWeakerNestedSandbox`, `httpProxyPort`, `socksProxyPort`, `allowMachLookup` and
