@@ -31,7 +31,8 @@ in every command below; never use `/tmp` or a worktree for methodology symlinks.
      [ -d "$HOME/skad-squad/.git" ] || { printf 'Not a regular clone\n'; exit 1; }
      origin=$(git -C "$HOME/skad-squad" remote get-url origin) || exit 1
      case "$origin" in
-       https://github.com/SKaDiZZ/skad-squad|https://github.com/SKaDiZZ/skad-squad.git) ;;
+       https://github.com/SKaDiZZ/skad-squad|https://github.com/SKaDiZZ/skad-squad.git|\
+       git@github.com:SKaDiZZ/skad-squad|git@github.com:SKaDiZZ/skad-squad.git) ;;
        *) printf 'Different origin; stop and report\n'; exit 1 ;;
      esac
      changes=$(git -C "$HOME/skad-squad" status --short) || exit 1

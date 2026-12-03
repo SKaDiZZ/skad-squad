@@ -40,8 +40,10 @@ Then run `herdr`, open a pane in your project, start `claude` and ask, for examp
 
 > Use the Skad Squad methodology to fix the typo in README.md, level N1.
 
-Roles appear as background tabs named `<task>-<role>` in the same Herdr workspace and
-report back to your coordinator pane. Outside Herdr (or when its server is down) the
+Roles appear as background tabs named `<task>-<role>` in the same Herdr workspace.
+Implementers report back to your coordinator pane; sandboxed planners and reviewers send
+nothing and write only their report file, which the coordinator collects with `squad wait`
+and `squad read`. Outside Herdr (or when its server is down) the
 coordinator says so and dispatches the same roles as
 [native Claude Code sub-agents](methodology/skad-squad/skills/skad-squad/references/claude-code.md).
 Full details: [methodology README](methodology/skad-squad/),
