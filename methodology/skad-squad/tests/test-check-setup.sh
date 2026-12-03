@@ -48,8 +48,18 @@ esac''')
     (home / ".claude" / superpowers).parent.mkdir(parents=True)
     (home / ".claude" / superpowers).write_text("stub")
 
+    # Fake /proc: plain Linux unless a test writes a WSL kernel release.
+    def fake_proc(name, release):
+        root = base / "proc" / name
+        (root / "sys/kernel").mkdir(parents=True)
+        (root / "sys/kernel/osrelease").write_text(release + "\n")
+        (root / "version").write_text("Linux version " + release + " (gcc) #1 SMP\n")
+        return str(root)
+    plain_proc = fake_proc("linux", "6.8.0-45-generic")
+
     def run(**extra_env):
-        env = dict(os.environ, HOME=str(home), PATH=str(bin_dir), **extra_env)
+        env = dict(os.environ, HOME=str(home), PATH=str(bin_dir), SKAD_SQUAD_PROC=plain_proc)
+        env.update(extra_env)
         result = subprocess.run(["/bin/bash", str(checker)], env=env, text=True, capture_output=True, timeout=60)
         assert "Traceback" not in result.stderr, result.stderr
         return result, result.stdout.splitlines()
@@ -136,6 +146,40 @@ esac''')
           "macOS: sandbox-exec ✓ when present, ✗ when missing; bubblewrap is not required")
     check(any(line.startswith("✗") and "FreeBSD" in line and "sandbox" in line.lower() for line in other_lines),
           "an OS without Claude Code's sandbox → ✗ naming it")
+    # WSL: WSL2 runs the Linux sandbox; WSL1 cannot; a checkout on a Windows drive only warns.
+    def wsl_lines(lines):
+        return [line for line in lines if "WSL" in line or "/mnt/" in line]
+    check(not wsl_lines(with_lines), "plain Linux shows no WSL line")
+    wsl2, wsl2_lines = run(SKAD_SQUAD_PROC=fake_proc("wsl2", "5.15.153.1-microsoft-standard-WSL2"))
+    check(any(line.startswith("✓") and "WSL2" in line for line in wsl2_lines)
+          and any(line.startswith("✓ bubblewrap can create a sandbox") for line in wsl2_lines)
+          and failed_lines(wsl2_lines) == failed_lines(with_lines) and wsl2.returncode == with_codex.returncode,
+          "WSL2 → ✓ naming WSL2 and the Linux sandbox checks still apply")
+    wsl2_blocked, wsl2_blocked_lines = run(SKAD_SQUAD_PROC=fake_proc("wsl2-blocked", "5.15.153.1-microsoft-standard-WSL2"),
+                                           FAKE_BWRAP_RC="1")
+    check(any(line.startswith("✗ bubblewrap can create a sandbox") for line in wsl2_blocked_lines)
+          and wsl2_blocked.returncode != 0,
+          "WSL2 with a bubblewrap that cannot create a sandbox → ✗ as on Linux")
+    wsl1_proc = fake_proc("wsl1", "4.4.0-19041-Microsoft")
+    wsl1, wsl1_lines = run(SKAD_SQUAD_PROC=wsl1_proc)
+    check(any(line.startswith("✗ ") and "WSL1 cannot run the sandbox for planner and reviewer" in line
+              and "wsl --set-version <distro> 2" in line for line in wsl1_lines)
+          and wsl1.returncode != 0 and not any("WSL2" in line and line.startswith("✓") for line in wsl1_lines),
+          "WSL1 → ✗ asking to upgrade to WSL2, exit non-zero")
+    # The installed checkout under a Windows drive (a dangling link resolves to the path as written).
+    windows_checkout = "/mnt/c/src/skad-squad"
+    codex_link = home / ".codex/skills/skad-squad"
+    codex_link.parent.mkdir(parents=True, exist_ok=True)
+    codex_link.symlink_to(windows_checkout + "/methodology/skad-squad/skills/skad-squad")
+    mnt_wsl, mnt_wsl_lines = run(SKAD_SQUAD_PROC=fake_proc("wsl2-mnt", "5.15.153.1-microsoft-standard-WSL2"))
+    mnt_linux, mnt_linux_lines = run()
+    codex_link.unlink()
+    check(any(line.startswith("⚠") and windows_checkout in line and "Linux filesystem" in line for line in mnt_wsl_lines)
+          and failed_lines(mnt_wsl_lines) == failed_lines(wsl2_lines) and mnt_wsl.returncode == wsl2.returncode,
+          "WSL checkout under /mnt/c → ⚠ to keep it in the Linux filesystem, exit code unaffected")
+    check(not any(line.startswith("⚠") and "/mnt/" in line for line in mnt_linux_lines),
+          "plain Linux with a checkout under /mnt/c shows no WSL warning")
+    sandbox_results += [wsl2, wsl2_blocked, wsl1, mnt_wsl, mnt_linux]
     settings = home / ".claude" / "settings.json"
     # Every user key that widens the roles' sandbox, as Claude Code 2.1.335 names them.
     widening_keys = ("sandbox.excludedCommands", "sandbox.filesystem.allowWrite", "sandbox.network.allowedDomains",
