@@ -6,6 +6,7 @@ set -euo pipefail
 templates_dir=${SQUAD_TEMPLATES_DIR:-$HOME/.config/skad-squad/templates}
 template_prefix=ss-
 roles="planner implementer-simple implementer implementer-sensitive reviewer"
+efforts="low medium high xhigh max"
 default_timeout=540000
 
 usage() {
@@ -16,14 +17,16 @@ Dispatch Skad Squad roles as background Herdr tabs of the coordinator's workspac
 Run it from the coordinator's own Herdr pane (HERDR_ENV=1).
 
 Commands:
-  launch [--report PATH] <role> <name> <worktree> <brief-file>
+  launch [--report PATH] [--effort LEVEL] <role> <name> <worktree> <brief-file>
       Open a background tab in <worktree> (implementers: a linked git worktree, never
       the main checkout), start the role's agent from its template and send the
       template body plus an assignment naming the brief file, the worktree, the
       report path and the coordinator ID. The brief stays in private state outside
       the worktree; the report defaults to <role>-report.md next to <role>-brief.md
       (<stem>-report.md for other names); a --report PATH is resolved, .. included,
-      and must also be outside the worktree. Prints one JSON line.
+      and must also be outside the worktree. --effort LEVEL (low, medium, high, xhigh
+      or max) replaces the --effort of a claude template, or appends it when absent;
+      codex templates refuse it. Prints one JSON line, with the effective effort.
   prompt [--wait] [--timeout MS] <name> (<text> | --file PATH)
       Send follow-up text to a live role; with --wait, print the settled status.
   wait [--timeout MS] <name>
@@ -187,16 +190,22 @@ finish_status() {
 }
 
 cmd_launch() {
-    local positional=() report=
+    local positional=() report= effort=
     while [ $# -gt 0 ]; do
         case $1 in
             --report) [ $# -ge 2 ] && [ -n "$2" ] || die 2 "--report needs a path"; report=$2; shift 2 ;;
+            --effort) [ $# -ge 2 ] || die 2 "--effort needs a level"; effort=$2; shift 2
+                case " $efforts " in
+                    *" $effort "*) ;;
+                    *) die 2 "unknown effort '$effort'; expected one of: $efforts" ;;
+                esac
+                ;;
             --) shift; positional+=("$@"); break ;;
             -*) die 2 "unknown option for launch: $1" ;;
             *) positional+=("$1"); shift ;;
         esac
     done
-    [ ${#positional[@]} -eq 4 ] || die 2 "usage: squad launch [--report PATH] <role> <name> <worktree> <brief-file>"
+    [ ${#positional[@]} -eq 4 ] || die 2 "usage: squad launch [--report PATH] [--effort LEVEL] <role> <name> <worktree> <brief-file>"
     local role=${positional[0]} name=${positional[1]} worktree=${positional[2]} brief=${positional[3]}
     case $role in
         planner | implementer-simple | implementer | implementer-sensitive | reviewer) ;;
@@ -263,6 +272,28 @@ cmd_launch() {
     if [ ${#args[@]} -gt 0 ] && [ "${args[${#args[@]} - 1]}" = -- ]; then
         unset "args[${#args[@]} - 1]"
     fi
+    # --effort LEVEL replaces the claude template's effort or is appended; codex has no such flag here.
+    local template_effort= replaced=0
+    if [ "$kind" = claude ]; then
+        index=0
+        while [ "$index" -lt ${#args[@]} ]; do
+            if [ "${args[$index]}" = --effort ] && [ $((index + 1)) -lt ${#args[@]} ]; then
+                template_effort=${args[$((index + 1))]}
+                if [ -n "$effort" ]; then
+                    args[$((index + 1))]=$effort
+                    replaced=1
+                fi
+                break
+            fi
+            index=$((index + 1))
+        done
+        if [ -n "$effort" ] && [ "$replaced" -eq 0 ]; then
+            args+=(--effort "$effort")
+        fi
+    elif [ -n "$effort" ]; then
+        die 2 "--effort applies only to claude templates; $template starts $kind, so set its effort in the template"
+    fi
+    effort=${effort:-$template_effort}
     local body
     body=$(awk '/^---$/{if (++n == 2) {body = 1; next}} body && (started || NF) {started = 1; print}' "$template")
 
@@ -307,9 +338,9 @@ cmd_launch() {
     note "sent the assignment to $name"
     jq -cn --arg name "$name" --arg role "$role" --arg kind "$kind" --arg workspace "$HERDR_WORKSPACE_ID" \
         --arg tab "$tab" --arg pane "$pane" --arg worktree "$worktree" --arg brief "$brief" \
-        --arg report "$report" --arg coordinator "$HERDR_PANE_ID" \
+        --arg report "$report" --arg coordinator "$HERDR_PANE_ID" --arg effort "$effort" \
         '{name: $name, role: $role, kind: $kind, workspace: $workspace, tab: $tab, pane: $pane,
-          worktree: $worktree, brief: $brief, report: $report, coordinator: $coordinator}'
+          worktree: $worktree, brief: $brief, report: $report, coordinator: $coordinator, effort: $effort}'
 }
 
 cmd_prompt() {

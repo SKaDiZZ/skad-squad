@@ -1,7 +1,7 @@
 name = "implementer_simple"
 description = "Implement mechanical changes with clear scope and low project impact. A role in the skad-squad methodology."
 model = "gpt-6-luna"
-model_reasoning_effort = "high"
+model_reasoning_effort = "medium"
 developer_instructions = """
 Read AGENTS.md / CLAUDE.md and follow the coordinator's criteria and plan in
 the specified worktree. You are the sole code writer. Do not create sub-agents,

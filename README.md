@@ -9,7 +9,7 @@ Your Claude Code session is the coordinator. It triages each request into a leve
 | Role | Model | Job |
 |---|---|---|
 | planner | Claude Opus | Read-only: current behaviour, criteria, plan |
-| implementer-simple | Claude Sonnet, high effort | Mechanical, low-risk changes |
+| implementer-simple | Claude Sonnet, medium effort | Mechanical, low-risk changes |
 | implementer | Claude Opus, high effort | Normal features and bug fixes |
 | implementer-sensitive | Claude Opus, xhigh effort | Auth, data, migrations, security, deployment |
 | reviewer | Claude Opus | Read-only, fresh-context review of the final diff |

@@ -42,6 +42,7 @@ supports the requested model. The roles are the files installed under
    a short summary in its final response; read the file, not the response, for the report.
 3. For planner/reviewer, make a fresh Agent call with the role's `subagent_type`
    and an explicit `model` from roles.md. Do not fork or use an earlier session.
+   After implementer-sensitive, the reviewer call also passes `effort: "xhigh"`.
 4. Save the implementer's ID. Send feedback with SendMessage to the same ID;
    at most two rounds. A fresh reviewer for each stable SHA after repairs.
 5. At N1 the coordinator reads the diff and verifies, without a reviewer. N0 is inline.
