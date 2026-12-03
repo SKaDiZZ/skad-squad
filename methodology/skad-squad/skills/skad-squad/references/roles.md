@@ -78,17 +78,24 @@ Native Claude agents retain their frontmatter and their own limits.
 ## Read-only sandbox
 
 In Herdr, `squad launch` adds exactly one `--settings` to the planner's and reviewer's command:
-a file it writes next to the brief (`<stem>-sandbox.json`) that runs every Bash command, and the
-processes it starts, in Claude Code's OS sandbox (bubblewrap and socat on Linux, Seatbelt on macOS).
+a file it writes as `~/.config/skad-squad/sandbox/<name>.json` (0600, outside every folder the
+sandbox can write) that runs every Bash command, and the processes it starts, in Claude Code's OS
+sandbox (bubblewrap and socat on Linux, Seatbelt on macOS).
 
-- Bash writes only to `~/.local/share/skad-squad` and the per-user temp folder: never to the launch
-  folder, its work tree, its git dir or the shared git dir (no commits, branches or index changes),
-  nor to the settings file. Their report must therefore be in `~/.local/share/skad-squad`.
-- Bash has no network (`git push`, `gh`, `curl` fail) and cannot open Unix sockets.
-- It fails closed. `squad launch` refuses (exit 3, before opening a tab) without the OS sandbox,
-  with a template that has `--settings`, `--add-dir` or a bypass flag (a second `--settings`
-  silently replaces the first), or with a settings path that needs shell quoting. Claude Code
-  refuses to start when the sandbox cannot, and ignores `dangerouslyDisableSandbox`.
+- Bash writes only to `~/.local/share/skad-squad/interactive` and the per-user temp folder: never
+  to the launch folder, any work tree of the repository (main checkout and every linked worktree),
+  its git dir or the shared git dir (no commits, branches or index changes), nor to the settings
+  folder (denied too, as your own `allowWrite` entries merge in). Their report must
+  therefore be in `~/.local/share/skad-squad/interactive`; install state (manifest, backups),
+  profiles and the settings files stay out of reach.
+- Bash has no network (`git push`, `gh`, `curl` fail). On Linux it cannot open Unix sockets either
+  (verified); macOS is unverified.
+- It fails closed. `squad launch` refuses (exit 3, before opening a tab) without the OS sandbox;
+  with a template that has `--settings`, `--add-dir`, a bypass flag, `--mcp-config`, `--plugin-dir`
+  or anything but exactly one `--setting-sources user` (a second `--settings` silently replaces the
+  first; repository hooks, MCP servers and plugins run outside the sandbox); when the settings path
+  needs shell quoting or is anything but a regular file; or when its folder is a symlink. Claude
+  Code refuses to start when the sandbox cannot, and ignores `dangerouslyDisableSandbox`.
 - `--setting-sources user` keeps the repository's `.claude/settings*.json` (hooks, permissions,
   env, sandbox entries) from loading; with the sandbox set from `--settings`, Claude Code ignores
   project entries that would loosen it anyway.
@@ -96,16 +103,25 @@ processes it starts, in Claude Code's OS sandbox (bubblewrap and socat on Linux,
 Limits:
 
 - Only Bash is sandboxed: Read, Grep and Glob read whatever the user can, and WebFetch and
-  WebSearch keep their own network access.
+  WebSearch keep their own network access. Claude Code's own process (not Bash) creates an empty
+  `.claude/.cc-writes/` folder in the launch folder and, for a linked worktree, in the main
+  checkout (seen live on Linux); git does not show an empty folder.
+- The tool description Claude Code shows the model may list the worktree (or its git dir) as
+  writable; it is not, and such writes fail.
 - Herdr's control socket is a Unix socket, so a sandboxed planner or reviewer cannot run
   `herdr agent prompt`. `squad launch` sends it no `Coordinator ID`, so it returns its summary
   or Question in its final response and report file, and the coordinator relies on `squad wait`,
   the report file and `squad read` ([question relay](herdr.md#question-relay)). Implementers keep the ID.
-- Private state is one writable folder: a role can change other runs' briefs, reports and
-  `install-manifest.json`.
-- Your `~/.claude/settings.json` still loads: its sandbox lists (`excludedCommands`, `allowWrite`,
-  `allowedDomains`, `allowAllUnixSockets`) and `permissions.additionalDirectories` widen the roles'
-  sandbox too, and `scripts/check-setup.sh` warns about them. Managed settings outrank `--settings`.
+- `~/.local/share/skad-squad/interactive` is one writable folder: a role can change other runs'
+  briefs and reports there, so read them as untrusted while sandboxed roles run.
+- The per-user temp folder (`TMPDIR`, e.g. `/tmp/claude-<uid>`) is writable and holds every Claude
+  Code session's scratchpad: treat files there as untrusted while sandboxed roles run, and do not
+  run scripts from them in the coordinator or an implementer.
+- Your `~/.claude/settings.json` still loads: its sandbox entries (`excludedCommands`, `allowWrite`,
+  `allowedDomains`, `allowAllUnixSockets`, `allowUnixSockets`, `allowLocalBinding`,
+  `enableWeakerNestedSandbox`, `httpProxyPort`, `socksProxyPort`) and
+  `permissions.additionalDirectories` widen or weaken the roles' sandbox too, and
+  `scripts/check-setup.sh` warns about them. Managed settings outrank `--settings`.
 - A project's tests that need `~/.cache`, another writable folder or the network fail inside
   the sandbox; the reviewer reports them as checks not run.
 - Native dispatch and Codex templates are not sandboxed (see above); `squad launch` says so for

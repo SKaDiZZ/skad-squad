@@ -3,6 +3,7 @@
 set -euo pipefail
 repo=$(cd "$(dirname "$0")/../../.." && pwd)
 python3 -B - "$repo" <<'PY'
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -136,18 +137,39 @@ esac''')
     check(any(line.startswith("✗") and "FreeBSD" in line and "sandbox" in line.lower() for line in other_lines),
           "an OS without Claude Code's sandbox → ✗ naming it")
     settings = home / ".claude" / "settings.json"
-    settings.write_text('{"sandbox": {"excludedCommands": ["docker *"]}, "permissions": {"additionalDirectories": ["/srv"]}}')
+    # Every user key that widens the roles' sandbox, as Claude Code 2.1.335 names them.
+    widening_keys = ("sandbox.excludedCommands", "sandbox.filesystem.allowWrite", "sandbox.network.allowedDomains",
+                     "sandbox.network.allowAllUnixSockets", "sandbox.network.allowUnixSockets",
+                     "sandbox.network.allowLocalBinding", "sandbox.enableWeakerNestedSandbox",
+                     "sandbox.network.httpProxyPort", "sandbox.network.socksProxyPort", "permissions.additionalDirectories")
+    settings.write_text(json.dumps({"sandbox": {"excludedCommands": ["docker *"], "filesystem": {"allowWrite": ["/srv"]},
+                                                "enableWeakerNestedSandbox": True,
+                                                "network": {"allowedDomains": ["example.com"], "allowAllUnixSockets": True,
+                                                            "allowUnixSockets": ["/var/run/docker.sock"],
+                                                            "allowLocalBinding": True, "httpProxyPort": 8080,
+                                                            "socksProxyPort": 1080}},
+                                    "permissions": {"additionalDirectories": ["/srv"]}}))
     widened, widened_lines = run()
     settings.write_text("{not json")
     broken, broken_lines = run()
     settings.unlink()
     sandbox_results += [widened, broken]
-    check(any(line.startswith("⚠") and "sandbox.excludedCommands" in line and "permissions.additionalDirectories" in line
-              for line in widened_lines)
+    check(any(line.startswith("⚠") and all(key in line for key in widening_keys) for line in widened_lines)
           and failed_lines(widened_lines) == failed_lines(with_lines) and widened.returncode == with_codex.returncode
           and not any(line.startswith("⚠") and "settings.json" in line for line in with_lines),
-          "user settings that widen every sandbox (excludedCommands, additionalDirectories) → ⚠ naming the keys, "
-          "exit code unaffected")
+          "user settings that widen every sandbox (all ten keys) → ⚠ naming each key, exit code unaffected")
+    single = {}
+    for key in widening_keys:
+        value = {"enableWeakerNestedSandbox": True, "allowAllUnixSockets": True, "allowLocalBinding": True,
+                 "httpProxyPort": 8080, "socksProxyPort": 1080}.get(key.rsplit(".", 1)[1], ["/srv"])
+        nested = value
+        for part in reversed(key.split(".")):
+            nested = {part: nested}
+        settings.write_text(json.dumps(nested))
+        result, lines = run()
+        single[key] = any(line.startswith("⚠") and key in line for line in lines)
+    settings.unlink()
+    check(all(single.values()), "each widening key alone → ⚠: " + ", ".join(k for k, ok in single.items() if not ok))
 
     results = (without, with_codex, without_claude, no_herdr, *(result for result, _ in versions.values()), *sandbox_results)
     check(all((result.returncode != 0) == bool(failed_lines(result.stdout.splitlines())) for result in results),

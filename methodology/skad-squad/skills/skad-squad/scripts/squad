@@ -29,12 +29,16 @@ Commands:
       and must also be outside the worktree. --effort LEVEL (low, medium, high, xhigh
       or max) replaces the --effort of a claude template, or appends it when absent;
       codex templates refuse it. Planner and reviewer (claude templates) run Bash in
-      Claude Code's OS sandbox: launch writes <stem>-sandbox.json next to the brief and
-      appends one --settings with it (writes only to ~/.local/share/skad-squad and temp,
-      no network); their report must be inside ~/.local/share/skad-squad. Before any tab
-      it refuses (exit 3) a Linux without bwrap and socat, a macOS without sandbox-exec,
-      another OS, a template with --settings, --add-dir or a bypass flag, and a settings
-      path that would need shell quoting. Returns once herdr observes the role's turn
+      Claude Code's OS sandbox: launch writes ~/.config/skad-squad/sandbox/<name>.json
+      (0600) and appends one --settings with it (writes only to
+      ~/.local/share/skad-squad/interactive and temp, never to any work tree of the
+      repository or its git dirs; no network); their report must be inside
+      ~/.local/share/skad-squad/interactive (exit 2 otherwise). Before any tab it refuses
+      (exit 3) a Linux without bwrap and socat, a macOS without sandbox-exec, another OS,
+      a template with --settings, --add-dir, a bypass flag, --mcp-config, --plugin-dir
+      or anything but one --setting-sources user, a settings path that would need shell
+      quoting or holds anything but a regular file, and a symlinked settings folder.
+      Returns once herdr observes the role's turn
       start (working, or already blocked or done), so a following wait settles only when
       that turn ends. Prints one JSON line, with the effective effort and the sandbox
       settings path (empty for unsandboxed roles).
@@ -228,18 +232,29 @@ submit_started() {
 }
 
 # Planner and reviewer run Bash in Claude Code's OS sandbox, set by the one --settings that launch
-# adds. Refuse (exit 3, before any tab) a template flag that would replace, widen or bypass it, and
-# an OS without the sandbox: Claude Code also refuses to start then (failIfUnavailable).
+# adds. Refuse (exit 3, before any tab) a template flag that would replace, widen, bypass or escape it
+# (repository hooks, MCP servers and plugins run outside it), and an OS without the sandbox: Claude
+# Code also refuses to start then (failIfUnavailable).
 sandbox_preflight() {
-    local role=$1 template=$2 arg system missing=
+    local role=$1 template=$2 arg system missing= sources=0 user_only=0 previous=
     shift 2
     for arg in "$@"; do
         case $arg in
             --settings | --settings=* | --add-dir | --add-dir=* | --dangerously-skip-permissions | \
-                --allow-dangerously-skip-permissions | --permission-mode=bypassPermissions | bypassPermissions)
-                die 3 "$template has $arg, which would replace, widen or bypass the sandbox squad adds for the $role; remove it (references/roles.md)" ;;
+                --allow-dangerously-skip-permissions | --permission-mode=bypassPermissions | bypassPermissions | \
+                --mcp-config | --mcp-config=* | --plugin-dir | --plugin-dir=* | --setting-sources=*)
+                die 3 "$template has $arg, which would replace, widen, bypass or escape the sandbox squad adds for the $role; remove it (references/roles.md)" ;;
         esac
+        if [ "$previous" = --setting-sources ] && [ "$arg" = user ]; then
+            user_only=1
+        fi
+        if [ "$arg" = --setting-sources ]; then
+            sources=$((sources + 1))
+        fi
+        previous=$arg
     done
+    [ "$sources" -eq 1 ] && [ "$user_only" -eq 1 ] ||
+        die 3 "$template must have exactly one '--setting-sources user': other setting sources load the repository's hooks and settings, which run outside the sandbox (references/roles.md)"
     system=$(uname -s 2>/dev/null || true)
     case $system in
         Linux)
@@ -256,34 +271,57 @@ sandbox_preflight() {
     esac
 }
 
-# The sandbox settings file next to the brief: <role>-brief.md -> <role>-sandbox.json, other names
-# -> <stem>-sandbox.json. Herdr types the argv into the pane's shell, so the path must need no quoting.
+# Print the settings path for agent $1: ~/.config/skad-squad/sandbox/<name>.json, outside every folder
+# a sandboxed role can write (names are unique among live Herdr agents). Herdr types the argv into the
+# pane's shell, so the path must need no quoting. The folder is created 0700; anything but a regular
+# file at the path, or a symlinked folder, is refused.
 sandbox_settings_path() {
-    local brief=$1 stem path pattern='^/[A-Za-z0-9._/+@:-]+$'
-    stem=$(basename "$brief")
-    case $stem in
-        *-brief.md) stem=${stem%-brief.md} ;;
-        *) stem=${stem%.*} ;;
-    esac
-    path="$(dirname "$brief")/$stem-sandbox.json"
+    local directory="$HOME/.config/skad-squad/sandbox" path pattern='^/[A-Za-z0-9._/+@:-]+$'
+    [[ $directory/$1.json =~ $pattern ]] ||
+        die 3 "the sandbox settings path $directory/$1.json needs shell quoting, but Herdr types it unquoted; HOME must have only letters, digits and ._/+@:-"
+    [ ! -L "$directory" ] || die 3 "the sandbox settings folder $directory is a symlink; make it a real folder outside every sandbox-writable folder"
+    mkdir -p "$directory" && chmod 700 "$directory" || die 3 "cannot create the sandbox settings folder $directory"
+    path="$(cd "$directory" && pwd -P)/$1.json"
     [[ $path =~ $pattern ]] ||
-        die 3 "the sandbox settings path $path needs shell quoting, but Herdr types it unquoted; keep the brief in a private state folder whose path has only letters, digits and ._/+@:-"
+        die 3 "the sandbox settings path $path needs shell quoting, but Herdr types it unquoted; use a settings folder whose path has only letters, digits and ._/+@:-"
+    if [ -L "$path" ] || { [ -e "$path" ] && [ ! -f "$path" ]; }; then
+        die 3 "$path exists and is not a regular file; remove it after checking where it came from"
+    fi
     printf '%s\n' "$path"
 }
 
-# Write the settings atomically: Bash sandboxed or refused (never unsandboxed), writes only to private
-# state and temp, never to the launch directory, its work tree, git dir, common git dir or this file;
-# no network.
+# Fill work_trees with the physical path of every existing work tree of the repository at $1: the main
+# checkout and each linked worktree (missing, prunable ones are skipped).
+list_work_trees() {
+    local line resolved
+    work_trees=()
+    git -C "$1" worktree list --porcelain -z >/dev/null 2>&1 ||
+        die 3 "cannot list the work trees of $1 (git worktree list --porcelain -z needs git 2.36 or later)"
+    while IFS= read -r -d '' line; do
+        case $line in
+            'worktree '*)
+                if resolved=$(cd "${line#worktree }" 2>/dev/null && pwd -P); then
+                    work_trees+=("$resolved")
+                fi
+                ;;
+        esac
+    done < <(git -C "$1" worktree list --porcelain -z)
+}
+
+# Write the settings atomically (0600): Bash sandboxed or refused (never unsandboxed), writes only below
+# $2 and temp, never to the launch directory ($3), the repository's git dir ($4), common git dir ($5),
+# any of its work trees (the rest) or the settings folder (user allowWrite entries merge in); no network.
 write_sandbox_settings() {
-    local path=$1 state_root=$2 worktree=$3 top=$4 git_dir=$5 common_dir=$6 temporary
+    local path=$1 writable=$2 launch=$3 git_dir=$4 common_dir=$5 temporary
+    shift 5
     temporary=$(mktemp "$(dirname "$path")/.sandbox.XXXXXX") || die 3 "cannot write the sandbox settings next to $path"
-    if ! jq -n --arg state "$state_root" --arg settings "$path" --arg worktree "$worktree" --arg top "$top" \
-        --arg git_dir "$git_dir" --arg common_dir "$common_dir" \
+    if ! jq -n --arg writable "$writable" --arg launch "$launch" --arg git_dir "$git_dir" --arg common_dir "$common_dir" \
+        --arg settings_dir "$(dirname "$path")" \
         '{sandbox: {enabled: true, failIfUnavailable: true, allowUnsandboxedCommands: false,
                     autoAllowBashIfSandboxed: true,
-                    filesystem: {allowWrite: [$state],
-                                 denyWrite: ([$worktree, $top, $git_dir, $common_dir, $settings] | unique)},
-                    network: {allowedDomains: []}}}' >"$temporary" || ! mv -f "$temporary" "$path"; then
+                    filesystem: {allowWrite: [$writable],
+                                 denyWrite: ([$launch, $git_dir, $common_dir, $settings_dir] + $ARGS.positional | unique)},
+                    network: {allowedDomains: []}}}' --args "$@" >"$temporary" || ! mv -f "$temporary" "$path"; then
         rm -f "$temporary"
         die 3 "cannot write the sandbox settings $path"
     fi
@@ -346,15 +384,17 @@ cmd_launch() {
         "$top"/*) die 2 "the report must live in private state outside the worktree: $report" ;;
         "$brief") die 2 "the report path must differ from the brief: $report" ;;
     esac
-    # Planner and reviewer Bash runs in Claude Code's sandbox, which writes only to private state.
-    local state_root=
+    # Planner and reviewer Bash runs in Claude Code's sandbox, which writes only below the interactive
+    # runs' folder of private state (not install state such as the manifest and backups).
+    local sandbox_root=
     case $role in
         planner | reviewer)
-            mkdir -p "$HOME/.local/share/skad-squad" && state_root=$(cd "$HOME/.local/share/skad-squad" && pwd -P) ||
-                die 3 "cannot create private state $HOME/.local/share/skad-squad"
+            mkdir -p "$HOME/.local/share/skad-squad/interactive" &&
+                sandbox_root=$(cd "$HOME/.local/share/skad-squad/interactive" && pwd -P) ||
+                die 3 "cannot create private state $HOME/.local/share/skad-squad/interactive"
             case $report in
-                "$state_root"/*) ;;
-                *) die 2 "the $role report must live in ~/.local/share/skad-squad ($state_root), the only folder its sandbox can write: $report" ;;
+                "$sandbox_root"/*) ;;
+                *) die 2 "the $role report must live in ~/.local/share/skad-squad/interactive ($sandbox_root), the only folder its sandbox can write: $report" ;;
             esac
             ;;
     esac
@@ -407,13 +447,15 @@ cmd_launch() {
     fi
     effort=${effort:-$template_effort}
     local settings=
-    if [ -n "$state_root" ]; then
+    if [ -n "$sandbox_root" ]; then
         if [ "$kind" = claude ]; then
             sandbox_preflight "$role" "$template" ${args[@]+"${args[@]}"}
-            settings=$(sandbox_settings_path "$brief") || exit $?
-            [ "$report" != "$settings" ] || die 2 "the report path must differ from the sandbox settings: $report"
+            settings=$(sandbox_settings_path "$name") || exit $?
+            local work_trees=()
+            list_work_trees "$worktree"
             mkdir -p "$(dirname "$report")" || die 3 "cannot create the report's folder $(dirname "$report")"
-            write_sandbox_settings "$settings" "$state_root" "$worktree" "$top" "$git_dir" "$common_dir"
+            write_sandbox_settings "$settings" "$sandbox_root" "$worktree" "$git_dir" "$common_dir" "$top" \
+                ${work_trees[@]+"${work_trees[@]}"}
             args+=(--settings "$settings")
             note "sandbox settings for $name: $settings"
         else

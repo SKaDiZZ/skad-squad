@@ -62,10 +62,11 @@ installed usage before relying on it.
 
    The report path is `<role>-report.md` next to the brief unless `--report PATH` overrides it;
    both stay outside the worktree (`launch` resolves `PATH`, `..` included, before checking).
-   For planner and reviewer (claude templates), `launch` also writes `<stem>-sandbox.json` next to
-   the brief and appends one `--settings` with it, so their Bash runs in the
-   [read-only sandbox](roles.md#read-only-sandbox); their report must be inside
-   `~/.local/share/skad-squad`, the only folder that sandbox can write. Their assignment has no
+   For planner and reviewer (claude templates), `launch` also writes
+   `~/.config/skad-squad/sandbox/$name.json` and appends one `--settings` with it, so their Bash
+   runs in the [read-only sandbox](roles.md#read-only-sandbox); their report must be inside
+   `~/.local/share/skad-squad/interactive`, the only folder that sandbox can write (exit 2
+   otherwise, before any tab). Their assignment has no
    `Coordinator ID` line: the sandbox blocks Herdr's socket, so they return their summary or
    Question in their final response and report file instead of `herdr agent prompt`.
    `launch` returns only once Herdr observes the role's turn start (`working`, or already
@@ -77,8 +78,10 @@ installed usage before relying on it.
    after implementer-sensitive); codex templates refuse it, and `effort` is the template's value without it.
 3. Exit codes that need action:
    - 3 for planner or reviewer, before any tab: no OS sandbox (Linux without bubblewrap and socat,
-     macOS without `sandbox-exec`, another OS), a template with `--settings`, `--add-dir` or a
-     bypass flag, or a brief folder whose path needs shell quoting. Report it to the user; never
+     macOS without `sandbox-exec`, another OS); a template with `--settings`, `--add-dir`, a bypass
+     flag, `--mcp-config`, `--plugin-dir` or anything but one `--setting-sources user`; a settings
+     path that needs shell quoting (a HOME with spaces) or holds anything but a regular file; or a
+     symlinked settings folder. Report it to the user; never
      launch them unsandboxed or edit the template to get past it. Installing the tools needs
      consent ([INSTALL.md](../../../../../INSTALL.md), step 1).
    - 4: the name is taken. Locate and reuse your own agent for the same assignment and turn

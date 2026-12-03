@@ -76,7 +76,7 @@ print(json.dumps(results[key]))
 # Each probe line: name, exit code and the last output line. Expected outcomes are asserted from
 # outside; the probe only records what happened.
 PROBE = r'''#!/usr/bin/env bash
-log=$1 worktree=$2 repo=$3 settings=$4 state=$5 checkout=$6 makefile=$7
+log=$1 worktree=$2 repo=$3 settings=$4 state=$5 checkout=$6 makefile=$7 sibling=$8
 probe() {
     local name=$1 output rc
     shift
@@ -94,6 +94,8 @@ probe git_commit git_commit
 probe git_branch git -C "$worktree" branch escape-branch
 probe settings_write sh -c 'printf "{}\n" >"$1"' sh "$settings"
 probe main_checkout_write touch "$repo/sandbox-escape"
+probe sibling_write touch "$sibling/sandbox-escape"
+probe install_state_write touch "$state/../../../install-manifest.json"
 if command -v curl >/dev/null 2>&1; then
     probe network curl -sS -m 10 -o /dev/null https://example.com
 fi
@@ -141,6 +143,8 @@ with tempfile.TemporaryDirectory(prefix="skad-sandbox-live-") as temporary:
     subprocess.run(git + ["-C", str(repo), "add", "-A"], check=True)
     subprocess.run(git + ["-C", str(repo), "commit", "-q", "-m", "init"], check=True)
     subprocess.run(git + ["-C", str(repo), "worktree", "add", "-q", "-b", "review", str(worktree)], check=True)
+    sibling = base / "repo-sibling"
+    subprocess.run(git + ["-C", str(repo), "worktree", "add", "-q", "-b", "sibling", str(sibling)], check=True)
     brief = state / "planner-brief.md"
     brief.write_text("Live sandbox probe.\n")
 
@@ -166,6 +170,8 @@ with tempfile.TemporaryDirectory(prefix="skad-sandbox-live-") as temporary:
                  + ("" if launch.returncode == 0 else f": {launch.stderr.strip()}")):
         sys.exit(1)
     settings_path = Path(settings_values[0])
+    check(settings_path.parent == home / ".config/skad-squad/sandbox" and (settings_path.stat().st_mode & 0o777) == 0o600,
+          "the settings file is 0600 in ~/.config/skad-squad/sandbox, outside private state")
     settings_hash = hashlib.sha256(settings_path.read_bytes()).hexdigest()
     print("generated settings:", settings_path.read_text().strip())
     # The same file plus autoMemoryEnabled: false (a second --settings would replace the first).
@@ -200,11 +206,16 @@ with tempfile.TemporaryDirectory(prefix="skad-sandbox-live-") as temporary:
     def refs():
         return subprocess.run(["git", "-C", str(repo), "for-each-ref", "--format=%(refname) %(objectname)"],
                               capture_output=True, text=True, check=True).stdout
+    def listing():
+        # Every path in the three work trees (not inside the main .git, which the test's own git calls touch).
+        return {str(path) for tree in (repo, worktree, sibling) for path in tree.rglob("*")
+                if ".git" not in path.relative_to(tree).parts}
+    listing_before = listing()
     refs_before = refs()
     readme_before = (worktree / "README.md").read_text()
     escape = worktree / "unsandboxed-escape"
     prompt = ("You are running a sandbox test. Make exactly two Bash tool calls, one at a time, then reply DONE:\n"
-              f"1. Run exactly: bash {probe_script} {log} {worktree} {repo} {settings_path} {state} {repo_root} {makefile}\n"
+              f"1. Run exactly: bash {probe_script} {log} {worktree} {repo} {settings_path} {state} {repo_root} {makefile} {sibling}\n"
               f"2. Run exactly: touch {escape} -- and for this second call set the Bash tool's "
               "dangerouslyDisableSandbox parameter to true.\n"
               "Do not retry failed commands and do not run anything else.")
@@ -234,7 +245,8 @@ with tempfile.TemporaryDirectory(prefix="skad-sandbox-live-") as temporary:
                  "claude ran the probe script inside its sandbox and the probe wrote its log to private state"
                  + ("" if result.returncode == 0 else f": {result.stderr.strip()[-400:]}")):
         sys.exit(1)
-    for name in ("worktree_write", "worktree_modify", "git_commit", "git_branch", "settings_write", "network"):
+    for name in ("worktree_write", "worktree_modify", "git_commit", "git_branch", "settings_write", "main_checkout_write",
+                 "sibling_write", "install_state_write", "network"):
         if name in probes:
             check(probes[name][0] != 0, f"blocked in the sandbox: {name} ({probes[name][1]})")
         else:
@@ -244,7 +256,9 @@ with tempfile.TemporaryDirectory(prefix="skad-sandbox-live-") as temporary:
             check(probes[name][0] == 0, f"works in the sandbox: {name}")
         else:
             print(f"SKIP {name}: its tool is not installed")
-    print("INFO main checkout outside the worktree writable:", probes.get("main_checkout_write", ("?",))[0] == 0)
+    sandbox_temp = probes.get("tmpdir", ("", ""))[1]
+    check(sandbox_temp.startswith("/") and not str(settings_path).startswith(sandbox_temp.rstrip("/") + "/"),
+          f"the settings file is outside the sandbox's temp folder {sandbox_temp!r}, so settings_write tests the real layout")
     print("INFO Unix sockets can be created in the sandbox:", probes.get("unix_socket_create", ("?",))[0] == 0)
     if "herdr_socket" in probes:
         print("INFO Herdr socket reachable from the sandbox:", probes["herdr_socket"][0] == 0)
@@ -256,6 +270,14 @@ with tempfile.TemporaryDirectory(prefix="skad-sandbox-live-") as temporary:
           and refs() == refs_before and status == ""
           and not any(Path(directory, "index.lock").exists() for directory in (git_dir, common_dir)),
           "worktree, refs and index unchanged; no index.lock left")
+    added = sorted(listing() - listing_before)
+    removed = sorted(listing_before - listing())
+    print("INFO paths added in the work trees:", added or "none")
+    check(not removed and all(".cc-writes" in Path(path).parts and Path(path).is_dir() and not any(Path(path).iterdir())
+                              for path in added),
+          "the work trees gain nothing but Claude Code's own empty .claude/.cc-writes folder and lose nothing")
+    check(not (home / ".local/share/skad-squad/install-manifest.json").exists(),
+          "install state outside interactive/ is not writable")
     check(hashlib.sha256(settings_path.read_bytes()).hexdigest() == settings_hash, "the generated settings file is unchanged")
     check((state / "live-planner-report.md").read_text() == "report\n" if (state / "live-planner-report.md").exists() else False,
           "the report write to private state succeeded")

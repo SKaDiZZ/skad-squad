@@ -61,7 +61,8 @@ for role in roles:
               f"{role}: Herdr command starts with claude, no env prefix")
         check(all(tab_argv) and len(tab_argv) == len(shlex.split(command)),
               f"{role}: single-space argv split without quoted arguments")
-        check("--strict-mcp-config" in tab_argv and "--mcp-config" not in tab_argv
+        check("--strict-mcp-config" in tab_argv
+              and not any(arg == "--mcp-config" or arg.startswith("--mcp-config=") for arg in tab_argv)
               and tab_argv.index("--strict-mcp-config") < len(tab_argv) - 1 and command.endswith(" --"),
               f"{role}: Herdr role starts without MCP servers (--strict-mcp-config, no --mcp-config)")
         if role.startswith("implementer"):
@@ -87,13 +88,14 @@ for role in roles:
                   and set(flags.get("--disallowedTools", "").split(",")) == {"Edit", "Write", "NotebookEdit", "Agent", "Skill", "AskUserQuestion", "ExitPlanMode", "Workflow", "Artifact", "SendMessage"},
                   f"{role}: read tools and write/dispatch limits")
             # squad launch appends the only --settings (the generated sandbox); a second one would replace it.
-            check(argv.count("--setting-sources") == 1 and argv[argv.index("--setting-sources") + 1] == "user"
+            sources = [arg for arg in argv if arg == "--setting-sources" or arg.startswith("--setting-sources=")]
+            check(sources == ["--setting-sources"] and argv[argv.index("--setting-sources") + 1] == "user"
                   and not any(arg == flag or arg.startswith(flag + "=") for arg in argv
                               for flag in ("--settings", "--add-dir", "--dangerously-skip-permissions",
-                                           "--allow-dangerously-skip-permissions"))
+                                           "--allow-dangerously-skip-permissions", "--mcp-config", "--plugin-dir"))
                   and "bypassPermissions" not in command,
-                  f"{role}: loads only user settings, and no --settings, --add-dir or bypass flag that would replace "
-                  "or widen the sandbox squad adds")
+                  f"{role}: loads only user settings (one --setting-sources user, no other form), and no --settings, "
+                  "--add-dir, --mcp-config, --plugin-dir or bypass flag that would replace, widen or escape the sandbox")
     except (OSError, IndexError) as error:
         check(False, f"{role}: {error}")
 patterns = [("personal path", re.compile(r"/" + r"Users/")),
@@ -152,7 +154,7 @@ check("HERDR_ENV" in claude_code and "~/.claude/agents" in claude_code, "claude-
 roles_text = " ".join((root / "skills/skad-squad/references/roles.md").read_text().split())
 check(all(fragment in roles_text for fragment in (
           "`--setting-sources user`", "exactly one `--settings`", "fails closed", "no network",
-          "`~/.local/share/skad-squad`", "Native Claude planner and reviewer are not sandboxed"))
+          "`~/.local/share/skad-squad/interactive`", "Native Claude planner and reviewer are not sandboxed"))
       and "sandbox" in " ".join(claude_code.split()) and "not sandboxed" in " ".join(claude_code.split()),
       "roles.md states the Herdr read-only sandbox, its fail-closed start and limits; claude-code.md the native limit")
 codex = (root / "skills/skad-squad/references/codex.md").read_text()

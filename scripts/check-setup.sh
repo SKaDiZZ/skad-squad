@@ -60,7 +60,10 @@ def setting(path):
         value = value.get(key) if isinstance(value, dict) else None
     return value
 widening = [key for key in ('sandbox.excludedCommands', 'sandbox.filesystem.allowWrite', 'sandbox.network.allowedDomains',
-                            'sandbox.network.allowAllUnixSockets', 'permissions.additionalDirectories') if setting(key)]
+                            'sandbox.network.allowAllUnixSockets', 'sandbox.network.allowUnixSockets',
+                            'sandbox.network.allowLocalBinding', 'sandbox.enableWeakerNestedSandbox',
+                            'sandbox.network.httpProxyPort', 'sandbox.network.socksProxyPort',
+                            'permissions.additionalDirectories') if setting(key)]
 report(not widening, 'User settings leave the planner and reviewer sandbox closed',
        'Optional: ~/.claude/settings.json sets ' + ', '.join(widening) + ', which also applies to the sandboxed planner '
        'and reviewer (they load user settings); see methodology/skad-squad/skills/skad-squad/references/roles.md',
