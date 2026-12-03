@@ -53,7 +53,9 @@ Native Codex does not offer per-agent sandboxing in the API described here;
 the TOML is an instruction source, not a permission guarantee. In Herdr, implementers
 run Claude Code with `--dangerously-skip-permissions` so edits, tests and commits do
 not stop at invisible approvals, and deny
-`Agent,AskUserQuestion,ExitPlanMode,Workflow,Artifact,SendMessage`. This does not
+`Agent,AskUserQuestion,ExitPlanMode,Workflow,Artifact,SendMessage`;
+implementer-simple also denies `Skill` (here and in its native frontmatter) and follows
+the [extracted practices](superpowers.md#extracted-practices) instead. This does not
 expand scope or authorise new actions: the contract limits them to the assignment.
 The first bypass launch on a machine may show Claude Code's one-time confirmation
 dialog (`agent_not_ready`); ask the user before accepting it.
@@ -64,4 +66,7 @@ In Herdr, planner and reviewer use `--permission-mode dontAsk`, allow
 Both commands end in ` --`; Herdr drops it because the brief is sent with `herdr agent prompt`.
 They do not use plan mode. Bash remains unrestricted: read-only is a role contract,
 not technical isolation.
+Every Herdr role also starts with `--strict-mcp-config` and no `--mcp-config`, so it loads
+no MCP servers or their instructions: roles never use the tracker, and the coordinator
+copies the criteria into the brief.
 Native Claude agents retain their frontmatter and their own limits.

@@ -339,7 +339,7 @@ with tempfile.TemporaryDirectory(prefix="squad-test-") as temporary:
     raw_result, raw_calls = run("read", "--lines", "50", "task-planner", "--source", "visible",
                                 scenario={"agent read": {"stdout": "plain text output", "code": 0}})
     check(result.returncode == 0 and result.stdout == "role output line\nsecond line\n"
-          and called(calls, "agent", "read") == [["agent", "read", "task-planner", "--source", "recent-unwrapped", "--lines", "200"]]
+          and called(calls, "agent", "read") == [["agent", "read", "task-planner", "--source", "recent-unwrapped", "--lines", "40"]]
           and raw_result.stdout.strip() == "plain text output"
           and called(raw_calls, "agent", "read") == [["agent", "read", "task-planner", "--source", "visible", "--lines", "50"]],
           "read prints text")

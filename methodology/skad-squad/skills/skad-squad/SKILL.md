@@ -1,6 +1,6 @@
 ---
 name: skad-squad
-description: Use when the user asks to plan or carry out development with the multi-agent methodology, or receives a brief for one of its roles.
+description: Use when the user asks to plan or carry out development with the multi-agent methodology.
 ---
 
 # Multi-agent methodology

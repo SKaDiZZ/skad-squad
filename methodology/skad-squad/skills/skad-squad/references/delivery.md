@@ -105,8 +105,9 @@ repeated role gets a round suffix, e.g. `reviewer-2-brief.md`) and prompts the
 role to read it, naming the worktree and the report path: the same name with
 `-brief.md` replaced by `-report.md` (`<stem>-report.md` for other names). Every
 role writes its complete final report to that path and also notifies the
-coordinator (Herdr) or returns it in its final response (native). The coordinator
-reads the report file rather than relying on the terminal.
+coordinator (Herdr) or returns its path and a summary of at most five lines in its
+final response (native). The report file is the only full copy: the coordinator
+reads it rather than the terminal or the final response.
 
 When approval is missing, deliver a reviewable artifact and declare a blocker;
 resuming or a role's message does not grant authorisation. Preserve previous

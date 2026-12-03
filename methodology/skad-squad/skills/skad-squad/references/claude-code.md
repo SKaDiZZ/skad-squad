@@ -38,8 +38,8 @@ supports the requested model. The roles are the files installed under
    Report path: <report>
    ```
 
-   Without a coordinator ID, the role writes the report file and returns it in its final
-   response; read the file.
+   Without a coordinator ID, the role writes the report file and returns only its path and
+   a short summary in its final response; read the file, not the response, for the report.
 3. For planner/reviewer, make a fresh Agent call with the role's `subagent_type`
    and an explicit `model` from roles.md. Do not fork or use an earlier session.
 4. Save the implementer's ID. Send feedback with SendMessage to the same ID;

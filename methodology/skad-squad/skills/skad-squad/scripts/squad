@@ -29,7 +29,7 @@ Commands:
   wait [--timeout MS] <name>
       Wait for the role's turn to settle (default 540000 ms) and print its status.
   read [--lines N] [--source visible|recent|recent-unwrapped|detection] <name>
-      Print the role's recent output (defaults: 200 lines, recent-unwrapped).
+      Print the role's recent output (defaults: 40 lines, recent-unwrapped).
   status [<name>]
       Print name, status, tab and pane (tab-separated) for one role or for every
       named agent in the coordinator's workspace.
@@ -299,7 +299,7 @@ cmd_launch() {
     call agent prompt "$name" "$text"
     if [ "$rc" -ne 0 ]; then
         case $(error_code) in
-            agent_prompt_stalled) die 7 "the assignment did not start within five seconds; inspect $name with squad read and resend only if it did not arrive" ;;
+            agent_prompt_stalled) die 7 "the assignment did not start within five seconds; check squad status $name, and if it is not working inspect it with squad read and resend only if it did not arrive" ;;
             agent_blocked) die 6 "$name is blocked at a dialog; inspect it with squad read and ask the user" ;;
         esac
         fail "agent prompt"
@@ -347,7 +347,7 @@ cmd_prompt() {
     fi
     if [ "$rc" -ne 0 ]; then
         case $(error_code) in
-            agent_prompt_stalled) die 7 "the prompt did not start a turn within five seconds; inspect $name with squad read and resend only if it did not arrive" ;;
+            agent_prompt_stalled) die 7 "the prompt did not start a turn within five seconds; check squad status $name, and if it is not working inspect it with squad read and resend only if it did not arrive" ;;
             agent_blocked) die 6 "$name is blocked at a dialog; inspect it with squad read and ask the user" ;;
             *timeout*) printf 'working\n'; exit 124 ;;
         esac
@@ -383,7 +383,7 @@ cmd_wait() {
 }
 
 cmd_read() {
-    local positional=() lines=200 source=recent-unwrapped
+    local positional=() lines=40 source=recent-unwrapped
     while [ $# -gt 0 ]; do
         case $1 in
             --lines) [ $# -ge 2 ] || die 2 "--lines needs a value"; lines=$2; shift 2 ;;
