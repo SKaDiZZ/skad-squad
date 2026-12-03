@@ -49,17 +49,33 @@ for role in roles:
         check("## Delivery contract" in native and "brief file" in contract
               and "report path given in the assignment" in contract,
               f"{role}: delivery contract: brief file and report path")
+        check("only that path and a summary of at most five lines" in contract
+              and "never paste the full report there" in contract
+              and "(status, SHA if any, blockers or Questions; a Question may exceed this)" in contract
+              and "Without a report path, put the whole report in your final response" in contract
+              and "a summary and its path" not in contract,
+              f"{role}: with a report path the final response is only its path and a short summary")
         command = herdr_path.read_text().split("command: ", 1)[1].splitlines()[0]
         tab_argv = command.split(" ")
         check(tab_argv[0] == "claude" and "env" not in tab_argv,
               f"{role}: Herdr command starts with claude, no env prefix")
         check(all(tab_argv) and len(tab_argv) == len(shlex.split(command)),
               f"{role}: single-space argv split without quoted arguments")
+        check("--strict-mcp-config" in tab_argv and "--mcp-config" not in tab_argv
+              and tab_argv.index("--strict-mcp-config") < len(tab_argv) - 1 and command.endswith(" --"),
+              f"{role}: Herdr role starts without MCP servers (--strict-mcp-config, no --mcp-config)")
         if role.startswith("implementer"):
             argv = shlex.split(command)
             check(argv[0] == "claude" and "--dangerously-skip-permissions" in argv and command.endswith(" --")
                   and "Agent" in argv[argv.index("--disallowedTools") + 1].split(","),
                   f"{role}: Claude with git permissions, no invisible approvals or sub-agents")
+            denied = {"Agent", "AskUserQuestion", "ExitPlanMode", "Workflow", "Artifact", "SendMessage"}
+            native_deny = re.search(r"^disallowedTools: (.*)$", (root / f"agents/{role}.md").read_text(), re.M)
+            native_deny = {tool.strip() for tool in native_deny[1].split(",")} if native_deny else set()
+            skill_denied = role == "implementer-simple"
+            check(set(argv[argv.index("--disallowedTools") + 1].split(",")) == denied | ({"Skill"} if skill_denied else set())
+                  and native_deny == {"Agent"} | ({"Skill"} if skill_denied else set()),
+                  f"{role}: Herdr and native deny lists" + (" include Skill" if skill_denied else " leave Skill allowed"))
         if role in ("planner", "reviewer"):
             argv = shlex.split(command)
             check(command.endswith(" --"), f"{role}: final separator, dropped by the Herdr launcher")
@@ -102,6 +118,10 @@ skill = root / "skills/skad-squad/SKILL.md"
 if check(skill.is_file(), "SKILL.md present"):
     check(len(skill.read_text().splitlines()) <= 120, "SKILL.md at most 120 lines")
     check(bool(re.search(r"^description: Use when", skill.read_text(), re.M)), "discoverable description")
+    description = re.search(r"^description: (.*)$", skill.read_text(), re.M)
+    check(description is not None and "brief" not in description[1] and "role" not in description[1]
+          and "If the first message assigns a role" in skill.read_text(),
+          "SKILL.md description does not auto-load the coordinator skill in role sessions")
     check("[question relay](references/herdr.md#question-relay)" in skill.read_text(),
           "SKILL.md points to the coordinator question relay")
     skill_text = skill.read_text()
@@ -124,6 +144,15 @@ herdr = (root / "skills/skad-squad/references/herdr.md").read_text()
 before_launching = re.search(r"^## Before launching\n(.*?)(?=\n## |\Z)", herdr, re.M | re.S)
 check(before_launching is not None and "report a blocker" not in before_launching[1]
       and "claude-code.md" in before_launching[1], "herdr.md: no blocker without Herdr")
+follow_up = " ".join(herdr.split("## Follow-up, verification and cleanup", 1)[-1].split())
+check('run only `squad status "$name"` and wait again if it is still `working`' in follow_up
+      and 'run `squad read "$name"` only when the status is `unknown` or `blocked`' in follow_up
+      and "if it is `idle` or `done`, continue as after exit 0" in follow_up
+      and "read each role's report file, and run `squad read \"$name\"` for a role without one: its final "
+          "response carries the path and summary, or its Question." in follow_up
+      and "write it to the report path and reply with its path." in follow_up,
+      "herdr.md: waiting checkpoints use squad status; squad read only for unknown or blocked; reports come "
+      "from the file; a rejected prompt is recovered from the terminal of a role without a report")
 relay_section = re.search(r"^## Question relay\n\n(.*?)(?=\n## |\Z)", herdr, re.M | re.S)
 coordinator_relay = " ".join(relay_section[1].split()) if relay_section else ""
 check(all(fragment in coordinator_relay for fragment in

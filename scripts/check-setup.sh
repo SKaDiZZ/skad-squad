@@ -56,15 +56,17 @@ report(linked, 'Methodology links (17, same stable checkout)', 'Run the methodol
 
 templates = home / '.config/skad-squad/templates'
 report(all((templates / ('ss-' + r + '.md')).is_file() for r in roles), 'Five ss-* templates readable', 'Run install.sh --only herdr after reviewing its dry-run')
-legacy_line = 'Para trabajo de desarrollo usa la skill skad-squad; su triaje decide qué skills de Superpowers aplican.'
-line = 'For development work use the skad-squad skill; its triage decides which Superpowers skills apply.'
+# Earlier recommended lines: Spanish, then English without the role exception.
+legacy_lines = ('Para trabajo de desarrollo usa la skill skad-squad; su triaje decide qué skills de Superpowers aplican.',
+                'For development work use the skad-squad skill; its triage decides which Superpowers skills apply.')
+line = 'For development work use the skad-squad skill, unless the first message assigns a role; its triage decides which Superpowers skills apply.'
 for name in ('.claude/CLAUDE.md', '.codex/AGENTS.md'):
     try:
         lines = (home / name).read_text().splitlines()
     except OSError:
         lines = []
-    outdated = legacy_line in lines
-    action = ('Outdated Spanish line: replace it with the English line in INSTALL.md, step 4'
+    outdated = any(legacy in lines for legacy in legacy_lines)
+    action = ('Outdated line: replace it with the current line in INSTALL.md, step 4 (it removes the old one)'
               if outdated else 'Ask permission to add the line in INSTALL.md, step 4')
     report(line in lines and not outdated, 'Precedence in ~/' + name, action)
 result = read_command('herdr', 'status', 'server', '--json')

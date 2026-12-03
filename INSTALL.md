@@ -110,20 +110,23 @@ in every command below; never use `/tmp` or a worktree for methodology symlinks.
    [Installation details](methodology/skad-squad/README.md#local-installation).
 
 4. **Personal precedence, only with permission.** This prevents Superpowers
-   routing before the methodology loads. Replace the old Spanish line with the
-   English line below; add it only if neither exists. This preserves other content
-   and avoids duplicates:
+   routing before the methodology loads, while role sessions skip the coordinator
+   skill. Replace an earlier line (the old Spanish one or the English one without
+   the role exception) with the line below; add it only if none exists. This
+   preserves other content and avoids duplicates. Existing users re-run this step:
+   the earlier English line made every role session load the coordinator skill.
 
    ```sh
    python3 - <<'PYTHON'
    from pathlib import Path
 
-   legacy_line = 'Para trabajo de desarrollo usa la skill skad-squad; su triaje decide qué skills de Superpowers aplican.'
-   line = 'For development work use the skad-squad skill; its triage decides which Superpowers skills apply.'
+   legacy_lines = ('Para trabajo de desarrollo usa la skill skad-squad; su triaje decide qué skills de Superpowers aplican.',
+                   'For development work use the skad-squad skill; its triage decides which Superpowers skills apply.')
+   line = 'For development work use the skad-squad skill, unless the first message assigns a role; its triage decides which Superpowers skills apply.'
    for name in (".claude/CLAUDE.md", ".codex/AGENTS.md"):
        path = Path.home() / name
        lines = path.read_text().splitlines() if path.exists() else []
-       lines = [entry for entry in lines if entry != legacy_line]
+       lines = [entry for entry in lines if entry not in legacy_lines]
        if line not in lines:
            lines.append(line)
        path.parent.mkdir(parents=True, exist_ok=True)

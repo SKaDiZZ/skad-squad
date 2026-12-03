@@ -33,7 +33,7 @@ bash ~/fde-toolkit/scripts/check-setup.sh                    # verify
 Optionally add this line to `~/.claude/CLAUDE.md` so the methodology routes before Superpowers:
 
 ```
-For development work use the skad-squad skill; its triage decides which Superpowers skills apply.
+For development work use the skad-squad skill, unless the first message assigns a role; its triage decides which Superpowers skills apply.
 ```
 
 Then run `herdr`, open a pane in your project, start `claude` and ask, for example:
