@@ -159,8 +159,10 @@ with independent agents or a live Herdr Desktop test.
 The opt-in sandbox test (`make skad-squad-sandbox-live`) generates the planner's sandbox
 settings with `squad launch` and a fake `herdr`, then runs a real, logged-in Claude Code with
 Haiku (at most $0.30) to check from outside that writes to the worktree, the main checkout, a
-sibling worktree, install state and the settings file, commits, network and a
-`dangerouslyDisableSandbox` retry are blocked while git reads, temp files, this repo's `make test`
-and the report write work, that the work trees gain only Claude Code's own empty
-`.claude/.cc-writes/`, and that Claude Code refuses to start without the sandbox. It never
+sibling worktree (all three in the sandbox's writable temp folder, with a positive control, so only
+denyWrite protects them), install state and the settings file, files or symlinks next to the
+report, commits, network and a `dangerouslyDisableSandbox` retry are blocked while git reads, temp
+files, this repo's `make test` and a heredoc overwriting the report work, that the work trees gain
+only Claude Code's own empty `.claude/.cc-writes/`, and that Claude Code refuses to start without
+the sandbox. It never
 changes `~/.claude` settings, prints SKIP without the opt-in, and is not part of `make test` or CI.

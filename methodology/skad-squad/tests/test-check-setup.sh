@@ -141,13 +141,17 @@ esac''')
     widening_keys = ("sandbox.excludedCommands", "sandbox.filesystem.allowWrite", "sandbox.network.allowedDomains",
                      "sandbox.network.allowAllUnixSockets", "sandbox.network.allowUnixSockets",
                      "sandbox.network.allowLocalBinding", "sandbox.enableWeakerNestedSandbox",
-                     "sandbox.network.httpProxyPort", "sandbox.network.socksProxyPort", "permissions.additionalDirectories")
+                     "sandbox.network.httpProxyPort", "sandbox.network.socksProxyPort", "permissions.additionalDirectories",
+                     # Lets Bash drop the read-only binds behind denyWrite (Linux), or weakens macOS isolation.
+                     "sandbox.allowNestedUserNamespaces", "sandbox.enableWeakerNetworkIsolation",
+                     "sandbox.network.allowMachLookup")
     settings.write_text(json.dumps({"sandbox": {"excludedCommands": ["docker *"], "filesystem": {"allowWrite": ["/srv"]},
-                                                "enableWeakerNestedSandbox": True,
+                                                "enableWeakerNestedSandbox": True, "allowNestedUserNamespaces": True,
+                                                "enableWeakerNetworkIsolation": True,
                                                 "network": {"allowedDomains": ["example.com"], "allowAllUnixSockets": True,
                                                             "allowUnixSockets": ["/var/run/docker.sock"],
                                                             "allowLocalBinding": True, "httpProxyPort": 8080,
-                                                            "socksProxyPort": 1080}},
+                                                            "socksProxyPort": 1080, "allowMachLookup": ["com.example.*"]}},
                                     "permissions": {"additionalDirectories": ["/srv"]}}))
     widened, widened_lines = run()
     settings.write_text("{not json")
@@ -157,11 +161,12 @@ esac''')
     check(any(line.startswith("⚠") and all(key in line for key in widening_keys) for line in widened_lines)
           and failed_lines(widened_lines) == failed_lines(with_lines) and widened.returncode == with_codex.returncode
           and not any(line.startswith("⚠") and "settings.json" in line for line in with_lines),
-          "user settings that widen every sandbox (all ten keys) → ⚠ naming each key, exit code unaffected")
+          "user settings that widen every sandbox (all thirteen keys) → ⚠ naming each key, exit code unaffected")
     single = {}
     for key in widening_keys:
         value = {"enableWeakerNestedSandbox": True, "allowAllUnixSockets": True, "allowLocalBinding": True,
-                 "httpProxyPort": 8080, "socksProxyPort": 1080}.get(key.rsplit(".", 1)[1], ["/srv"])
+                 "httpProxyPort": 8080, "socksProxyPort": 1080, "allowNestedUserNamespaces": True,
+                 "enableWeakerNetworkIsolation": True}.get(key.rsplit(".", 1)[1], ["/srv"])
         nested = value
         for part in reversed(key.split(".")):
             nested = {part: nested}

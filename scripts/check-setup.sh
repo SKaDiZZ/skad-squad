@@ -63,7 +63,8 @@ widening = [key for key in ('sandbox.excludedCommands', 'sandbox.filesystem.allo
                             'sandbox.network.allowAllUnixSockets', 'sandbox.network.allowUnixSockets',
                             'sandbox.network.allowLocalBinding', 'sandbox.enableWeakerNestedSandbox',
                             'sandbox.network.httpProxyPort', 'sandbox.network.socksProxyPort',
-                            'permissions.additionalDirectories') if setting(key)]
+                            'permissions.additionalDirectories', 'sandbox.allowNestedUserNamespaces',
+                            'sandbox.enableWeakerNetworkIsolation', 'sandbox.network.allowMachLookup') if setting(key)]
 report(not widening, 'User settings leave the planner and reviewer sandbox closed',
        'Optional: ~/.claude/settings.json sets ' + ', '.join(widening) + ', which also applies to the sandboxed planner '
        'and reviewer (they load user settings); see methodology/skad-squad/skills/skad-squad/references/roles.md',

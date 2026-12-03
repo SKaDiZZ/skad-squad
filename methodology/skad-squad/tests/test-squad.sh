@@ -149,7 +149,7 @@ with tempfile.TemporaryDirectory(prefix="squad-test-") as temporary, \
     # links to the tools squad needs.
     tools = base / "tools"
     tools.mkdir()
-    for tool in ("bash", "zsh", "git", "jq", "awk", "mktemp", "cat", "rm", "dirname", "basename", "sleep", "mkdir", "mv", "chmod"):
+    for tool in ("bash", "zsh", "git", "jq", "awk", "mktemp", "cat", "rm", "dirname", "basename", "sleep", "mkdir", "mv", "chmod", "find"):
         found = shutil.which(tool, path=os.pathsep.join(clean_path))
         if found:
             (tools / tool).symlink_to(found)
@@ -183,6 +183,12 @@ with tempfile.TemporaryDirectory(prefix="squad-test-") as temporary, \
     subprocess.run(git + ["-C", str(repo), "worktree", "add", "-q", "-b", "feat/gone", str(gone)], env=env, check=True)
     shutil.rmtree(gone)
     work_trees = (os.path.realpath(repo), worktree_real, os.path.realpath(sibling))
+    relative = base / "repo-wt" / "relative"
+    if subprocess.run(git + ["-C", str(repo), "worktree", "add", "-q", "--relative-paths", "-b", "feat/relative",
+                             str(relative)], env=env, capture_output=True).returncode == 0:
+        work_trees += (os.path.realpath(relative),)
+    else:
+        print("NOTE this git cannot record a worktree with a relative path (needs 2.48); that case is not covered")
     # Sandboxed roles may write only below interactive/, never install state such as the manifest.
     interactive_root = state_root / "interactive"
     state = interactive_root / "repo" / "task"
@@ -204,10 +210,10 @@ with tempfile.TemporaryDirectory(prefix="squad-test-") as temporary, \
                                 env=env, check=True, text=True, capture_output=True).stdout.splitlines()
         return [os.path.realpath(os.path.join(path, line)) for line in output]
 
-    def expected_settings(*denied):
+    def expected_settings(report, *denied):
         return {"sandbox": {"enabled": True, "failIfUnavailable": True, "allowUnsandboxedCommands": False,
                             "autoAllowBashIfSandboxed": True,
-                            "filesystem": {"allowWrite": [interactive_real], "denyWrite": sorted(set(denied))},
+                            "filesystem": {"allowWrite": [os.path.realpath(report)], "denyWrite": sorted(set(denied))},
                             "network": {"allowedDomains": []}}}
 
     def load_settings(path):
@@ -325,15 +331,21 @@ with tempfile.TemporaryDirectory(prefix="squad-test-") as temporary, \
               + ", prompt containing body and brief file"
               + (" without a Coordinator ID (no Herdr socket in the sandbox)" if sandboxed else " and the Coordinator ID") + ("" if result.returncode == 0 else f" ({result.stderr.strip()})"))
         if sandboxed:
-            check(load_settings(settings_path) == expected_settings(*work_trees, worktree_git_dir, common_dir, sandbox_real)
+            role_report = state / f"{role}-report.md"
+            check(load_settings(settings_path) == expected_settings(role_report, *work_trees, worktree_git_dir, common_dir,
+                                                                    sandbox_real)
                   and stat.S_IMODE(os.stat(settings_path).st_mode) == 0o600
-                  and stat.S_IMODE(os.stat(sandbox_dir).st_mode) == 0o700,
+                  and stat.S_IMODE(os.stat(sandbox_dir).st_mode) == 0o700
+                  and role_report.is_file() and not role_report.is_symlink() and role_report.stat().st_size == 0
+                  and stat.S_IMODE(role_report.stat().st_mode) == 0o600,
                   f"{role}: sandbox settings (0600, in a 0700 folder outside private state) fail closed, allow "
-                  "writes only below interactive/, deny every work tree of the repo (main, this, siblings; not "
+                  "writes only to its report (created empty, 0600), deny every work tree of the repo (main, this, "
+                  "siblings, relative; not "
                   "the missing one), its git dir, the common git dir and the settings folder (user allowWrite "
                   "entries merge in), and allow no network")
         else:
-            check(not os.path.exists(settings_path), f"{role}: no sandbox settings file is written")
+            check(not os.path.exists(settings_path) and not (state / f"{role}-report.md").exists(),
+                  f"{role}: no sandbox settings file is written and its report is not created")
         if role == "planner":
             check("criteria and plan" not in prompt[0][3] and f"Report path: {os.path.realpath(state)}/planner-report.md"
                   in prompt[0][3], "prompt names brief and report paths, not brief contents")
@@ -432,9 +444,10 @@ with tempfile.TemporaryDirectory(prefix="squad-test-") as temporary, \
         result, calls = run("launch", "planner", "task-planner", str(path), str(brief))
         denied_settings[label] = load_settings(planner_settings) if result.returncode == 0 else None
     check(main_git_dir == main_common_dir
-          and denied_settings["main checkout"] == expected_settings(*work_trees, main_git_dir, sandbox_real)
-          and denied_settings["subdirectory"] == expected_settings(os.path.realpath(subdirectory), *work_trees, main_git_dir,
-                                                                   sandbox_real),
+          and denied_settings["main checkout"] == expected_settings(state / "planner-report.md", *work_trees, main_git_dir,
+                                                                    sandbox_real)
+          and denied_settings["subdirectory"] == expected_settings(state / "planner-report.md", os.path.realpath(subdirectory),
+                                                                   *work_trees, main_git_dir, sandbox_real),
           "planner in the main checkout or a subdirectory: denyWrite names the launch directory, every work tree "
           "and .git once each")
 
@@ -612,6 +625,111 @@ with tempfile.TemporaryDirectory(prefix="squad-test-") as temporary, \
 
     # The folders the sandbox may write must exist before Claude Code starts (bubblewrap ignores
     # missing paths): launch creates ~/.local/share/skad-squad/interactive and the report's folder.
+    # F7: the sandbox may write only the report file, so squad creates it as an empty regular file and
+    # refuses (exit 2, before any tab) anything that would redirect or share that write.
+    clear_sandbox_dir()
+    victim = base / "victim.txt"
+    victim.write_text("keep\n")
+    planted = base / "planted-target"
+    def report_refused(result, calls, *words):
+        return (result.returncode == 2 and not called(calls, "tab", "create") and not called(calls, "agent", "start")
+                and all(word in result.stderr for word in words) and not list(sandbox_dir.glob("*.json")))
+    cases = {}
+    def make(label, path, create):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        create(path)
+        cases[label] = path
+    make("dangling symlink", state / "dangling-report.md", lambda p: p.symlink_to(planted))
+    make("symlink to a file", state / "linked-report.md", lambda p: p.symlink_to(victim))
+    make("directory", state / "dir-report.md", lambda p: p.mkdir())
+    make("fifo", state / "fifo-report.md", lambda p: os.mkfifo(p))
+    make("hard link", state / "hard-report.md", lambda p: os.link(victim, p))
+    make("report with content", state / "full-report.md", lambda p: p.write_text("an earlier report\n"))
+    for label, path in cases.items():
+        result, calls = run("launch", "reviewer", "task-reviewer", "--report", str(path), str(worktree), str(brief))
+        check(report_refused(result, calls) and victim.read_text() == "keep\n" and not planted.exists()
+              and (path.is_symlink() or path.exists()),
+              f"F7: a report path that is a {label} → exit 2 before any tab, nothing written through it")
+    derived_dir = state / "derived-brief.md"
+    derived_dir.write_text("Brief whose derived report is a directory.\n")
+    (state / "derived-report.md").mkdir()
+    result, calls = run("launch", "planner", "task-planner", str(worktree), str(derived_dir))
+    check(report_refused(result, calls), "F7: a derived report path that is a directory → exit 2 before any tab")
+    # A symlinked folder below interactive/, even one that stays inside it, is refused as given.
+    real_run = interactive_root / "real run"
+    real_run.mkdir()
+    linked_run = interactive_root / "repo" / "linked-run"
+    linked_run.symlink_to(real_run)
+    (real_run / "planner-brief.md").write_text("Brief reached through a symlinked folder.\n")
+    explicit, explicit_calls = run("launch", "planner", "task-planner", "--report", str(linked_run / "r.md"),
+                                   str(worktree), str(brief))
+    derived, derived_calls = run("launch", "planner", "task-planner", str(worktree), str(linked_run / "planner-brief.md"))
+    escaped, escaped_calls = run("launch", "planner", "task-planner", "--report",
+                                 str(linked_run / ".." / ".." / "escaped-report.md"), str(worktree), str(brief))
+    after_dots, after_dots_calls = run("launch", "planner", "task-planner", "--report",
+                                       str(state / ".." / "linked-run" / "r2.md"), str(worktree), str(brief))
+    check(report_refused(explicit, explicit_calls, str(linked_run)) and report_refused(derived, derived_calls, str(linked_run))
+          and report_refused(escaped, escaped_calls) and report_refused(after_dots, after_dots_calls, str(linked_run))
+          and not any((real_run / name).exists() for name in ("r.md", "r2.md", "planner-report.md"))
+          and not (interactive_root / "escaped-report.md").exists(),
+          "F7: a report path through a symlinked folder below interactive/ (explicit, derived, followed by .. or "
+          "reached after ..) "
+          "→ exit 2 before any tab")
+    accepted_alias, alias_calls = run("launch", "planner", "task-planner", "--report",
+                                      str(interactive_root / "repo" / "task" / ".." / "task" / "alias-report.md"),
+                                      str(worktree), str(brief))
+    check(accepted_alias.returncode == 0 and (state / "alias-report.md").is_file(),
+          "F7: .. between real folders below interactive/ is fine")
+    # The relaunch after agent_not_ready finds its own empty report and accepts it.
+    result, calls = run("launch", "planner", "task-planner", str(worktree), str(brief))
+    check(result.returncode == 0 and (state / "planner-report.md").is_file() and (state / "planner-report.md").stat().st_size == 0,
+          "F7: an existing empty report (a relaunch) is accepted")
+
+    # F8: git before 2.36 has no `worktree list -z`; squad then reads git's own worktree records.
+    old_git = base / "old git"
+    old_git.mkdir()
+    real_git = shutil.which("git", path=os.pathsep.join(clean_path))
+    stub(old_git / "git", f'''for arg in "$@"; do
+    if [ "$arg" = -z ]; then
+        echo "error: unknown switch z" >&2
+        exit 129
+    fi
+done
+exec "{real_git}" "$@"''')
+    clear_sandbox_dir()
+    result, calls = run("launch", "planner", "task-planner", str(worktree), str(brief),
+                        extra_env={"PATH": os.pathsep.join([str(fake_bin), str(old_git)] + clean_path)})
+    check(result.returncode == 0
+          and load_settings(sandbox_dir / "task-planner.json") == expected_settings(
+              state / "planner-report.md", *work_trees, worktree_git_dir, common_dir, sandbox_real),
+          "F8: with a git that has no worktree list -z, denyWrite still names every work tree"
+          + ("" if result.returncode == 0 else f" ({result.stderr.strip()})"))
+
+    # N7: a successful close removes the agent's sandbox settings; refusals and failures keep them.
+    def settings_after_close(scenario):
+        sandbox_dir.mkdir(parents=True, exist_ok=True)
+        (sandbox_dir / "task-planner.json").write_text("{}")
+        result, calls = run("close", "task-planner", scenario=scenario)
+        return result.returncode, (sandbox_dir / "task-planner.json").exists()
+    close_ok = {"agent get": ok({"type": "agent_info", "agent": {"name": "task-planner", "agent_status": "idle",
+                                                                 "workspace_id": "w1", "tab_id": "w1:t9", "pane_id": "w1:p9"}}),
+                "tab get": ok({"type": "tab_info", "tab": {"tab_id": "w1:t9", "label": "task-planner"}}),
+                "agent list": ok({"type": "agent_list", "agents": []})}
+    close_foreign = dict(close_ok, **{"tab get": ok({"type": "tab_info", "tab": {"tab_id": "w1:t9", "label": "other"}})})
+    labelled = {"tab_id": "w1:t5", "label": "task-planner", "workspace_id": "w1", "number": 1, "focused": False,
+                "pane_count": 1, "agent_status": "unknown"}
+    close_fallback = {"agent get": herdr_error("agent_not_found"),
+                      "tab list": [ok({"type": "tab_list", "tabs": [labelled]}), ok({"type": "tab_list", "tabs": []})]}
+    outcomes = [settings_after_close(scenario) for scenario in (close_ok, close_fallback, close_foreign)]
+    sandbox_dir.mkdir(parents=True, exist_ok=True)
+    (sandbox_dir / "task-planner.json").unlink(missing_ok=True)
+    (sandbox_dir / "task-planner.json").symlink_to(victim)
+    result, calls = run("close", "task-planner", scenario=close_ok)
+    check(outcomes == [(0, False), (0, False), (4, True)] and result.returncode == 0 and victim.read_text() == "keep\n",
+          "N7: close removes the agent's sandbox settings (also on the labelled-tab fallback), keeps them when it "
+          "refuses, and never follows a symlink there")
+    clear_sandbox_dir()
+
     fresh_home = Path(tempfile.mkdtemp(prefix="fresh-home-"))
     try:
         fresh_brief = fresh_home / "planner-brief.md"
@@ -620,10 +738,9 @@ with tempfile.TemporaryDirectory(prefix="squad-test-") as temporary, \
         result, calls = run("launch", "planner", "task-planner", "--report", str(fresh_report), str(worktree),
                             str(fresh_brief), extra_env={"HOME": str(fresh_home)})
         settings = load_settings(fresh_home / ".config/skad-squad/sandbox/task-planner.json")
-        check(result.returncode == 0 and fresh_report.parent.is_dir() and settings is not None
-              and settings["sandbox"]["filesystem"]["allowWrite"]
-              == [os.path.realpath(fresh_home / ".local/share/skad-squad/interactive")],
-              "launch creates interactive/ and the report's folder, and allows writes only below interactive/")
+        check(result.returncode == 0 and fresh_report.is_file() and fresh_report.stat().st_size == 0 and settings is not None
+              and settings["sandbox"]["filesystem"]["allowWrite"] == [os.path.realpath(fresh_report)],
+              "launch creates interactive/, the report's folder and the empty report, and allows writes only to it")
     finally:
         shutil.rmtree(fresh_home)
 

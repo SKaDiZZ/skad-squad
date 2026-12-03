@@ -82,12 +82,19 @@ a file it writes as `~/.config/skad-squad/sandbox/<name>.json` (0600, outside ev
 sandbox can write) that runs every Bash command, and the processes it starts, in Claude Code's OS
 sandbox (bubblewrap and socat on Linux, Seatbelt on macOS).
 
-- Bash writes only to `~/.local/share/skad-squad/interactive` and the per-user temp folder: never
+- Bash writes only to the role's own report file and the per-user temp folder, plus the paths
+  Claude Code always leaves writable (per its 2.1.335 binary: `/tmp/claude`, `~/.claude/debug`,
+  `~/.npm/_logs` and some `/dev` nodes such as `/dev/null`; not probed live). It never writes
   to the launch folder, any work tree of the repository (main checkout and every linked worktree),
   its git dir or the shared git dir (no commits, branches or index changes), nor to the settings
-  folder (denied too, as your own `allowWrite` entries merge in). Their report must
-  therefore be in `~/.local/share/skad-squad/interactive`; install state (manifest, backups),
-  profiles and the settings files stay out of reach.
+  folder (denied too, as your own `allowWrite` entries merge in).
+- `squad launch` creates the report empty (0600) in `~/.local/share/skad-squad/interactive`, and
+  the role overwrites it in place (a heredoc). Next to it, the role cannot create, rename or remove
+  files, folders or symlinks (verified live on Linux; macOS is unverified), so other runs' briefs,
+  reports and records, install state (manifest, backups), profiles and the settings files stay out
+  of reach. `squad launch` refuses (exit 2, before opening a tab) a report outside that folder, a
+  report path that runs through a symlink below it, and an existing report that is not an empty
+  regular file with a single link: a link or a shared file would carry the role's write elsewhere.
 - Bash has no network (`git push`, `gh`, `curl` fail). On Linux it cannot open Unix sockets either
   (verified); macOS is unverified.
 - It fails closed. `squad launch` refuses (exit 3, before opening a tab) without the OS sandbox;
@@ -112,16 +119,19 @@ Limits:
   `herdr agent prompt`. `squad launch` sends it no `Coordinator ID`, so it returns its summary
   or Question in its final response and report file, and the coordinator relies on `squad wait`,
   the report file and `squad read` ([question relay](herdr.md#question-relay)). Implementers keep the ID.
-- `~/.local/share/skad-squad/interactive` is one writable folder: a role can change other runs'
-  briefs and reports there, so read them as untrusted while sandboxed roles run.
 - The per-user temp folder (`TMPDIR`, e.g. `/tmp/claude-<uid>`) is writable and holds every Claude
-  Code session's scratchpad: treat files there as untrusted while sandboxed roles run, and do not
-  run scripts from them in the coordinator or an implementer.
+  Code session's scratchpad. A role can change files there and plant symlinks that outlive it, so
+  a later unsandboxed write to a planted name lands wherever the link points. Treat that folder as
+  untrusted after any sandboxed role has run, not only while it runs: the coordinator and
+  implementers keep briefs, records and reports out of it, write there only to files they created
+  in the same session, and never run scripts from it.
 - Your `~/.claude/settings.json` still loads: its sandbox entries (`excludedCommands`, `allowWrite`,
   `allowedDomains`, `allowAllUnixSockets`, `allowUnixSockets`, `allowLocalBinding`,
-  `enableWeakerNestedSandbox`, `httpProxyPort`, `socksProxyPort`) and
-  `permissions.additionalDirectories` widen or weaken the roles' sandbox too, and
-  `scripts/check-setup.sh` warns about them. Managed settings outrank `--settings`.
+  `enableWeakerNestedSandbox`, `httpProxyPort`, `socksProxyPort`, `allowMachLookup` and
+  `enableWeakerNetworkIsolation` on macOS, and `allowNestedUserNamespaces`, which on Linux lets
+  Bash drop the read-only binds behind denyWrite) and `permissions.additionalDirectories` widen or
+  weaken the roles' sandbox too, and `scripts/check-setup.sh` warns about them. Managed settings
+  outrank `--settings`.
 - A project's tests that need `~/.cache`, another writable folder or the network fail inside
   the sandbox; the reviewer reports them as checks not run.
 - Native dispatch and Codex templates are not sandboxed (see above); `squad launch` says so for

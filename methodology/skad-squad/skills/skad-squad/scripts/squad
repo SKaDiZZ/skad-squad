@@ -30,10 +30,12 @@ Commands:
       or max) replaces the --effort of a claude template, or appends it when absent;
       codex templates refuse it. Planner and reviewer (claude templates) run Bash in
       Claude Code's OS sandbox: launch writes ~/.config/skad-squad/sandbox/<name>.json
-      (0600) and appends one --settings with it (writes only to
-      ~/.local/share/skad-squad/interactive and temp, never to any work tree of the
-      repository or its git dirs; no network); their report must be inside
-      ~/.local/share/skad-squad/interactive (exit 2 otherwise). Before any tab it refuses
+      (0600) and appends one --settings with it (writes only to the report file and
+      temp, never to any work tree of the repository or its git dirs; no network). Their
+      report must be inside ~/.local/share/skad-squad/interactive; launch creates it empty
+      (0600) and refuses (exit 2) a report elsewhere, a path through a symlink below that
+      folder, or an existing report that is not an empty regular file with one link.
+      Before any tab it refuses
       (exit 3) a Linux without bwrap and socat, a macOS without sandbox-exec, another OS,
       a template with --settings, --add-dir, a bypass flag, --mcp-config, --plugin-dir
       or anything but one --setting-sources user, a settings path that would need shell
@@ -56,7 +58,8 @@ Commands:
       Close the role's tab after checking it belongs to this dispatch: in the
       coordinator's workspace, labelled <name>, not the coordinator's own tab. When
       no live agent has that name (e.g. after agent_not_ready), close the unique tab
-      of the workspace labelled <name> instead; refuse when there are several.
+      of the workspace labelled <name> instead; refuse when there are several. After
+      closing, remove the agent's sandbox settings file, if any.
   help
       Print this help.
 
@@ -290,38 +293,111 @@ sandbox_settings_path() {
     printf '%s\n' "$path"
 }
 
-# Fill work_trees with the physical path of every existing work tree of the repository at $1: the main
-# checkout and each linked worktree (missing, prunable ones are skipped).
-list_work_trees() {
-    local line resolved
-    work_trees=()
-    git -C "$1" worktree list --porcelain -z >/dev/null 2>&1 ||
-        die 3 "cannot list the work trees of $1 (git worktree list --porcelain -z needs git 2.36 or later)"
-    while IFS= read -r -d '' line; do
-        case $line in
-            'worktree '*)
-                if resolved=$(cd "${line#worktree }" 2>/dev/null && pwd -P); then
-                    work_trees+=("$resolved")
-                fi
-                ;;
-        esac
-    done < <(git -C "$1" worktree list --porcelain -z)
+# Add the physical path of $1 to work_trees when it exists (missing, prunable work trees are skipped).
+add_work_tree() {
+    local resolved
+    if resolved=$(cd "$1" 2>/dev/null && pwd -P); then
+        work_trees+=("$resolved")
+    fi
 }
 
-# Write the settings atomically (0600): Bash sandboxed or refused (never unsandboxed), writes only below
-# $2 and temp, never to the launch directory ($3), the repository's git dir ($4), common git dir ($5),
+# Fill work_trees with every existing work tree of the repository at $1 (common git dir $2): the main
+# checkout and each linked worktree. git 2.36+ lists them NUL-separated; older git has no -z, so read
+# its own records instead, one path per file ($2/worktrees/<id>/gitdir names <worktree>/.git, relative
+# to that folder since git 2.48's relative paths), which stays exact for any character in a path.
+list_work_trees() {
+    local line entry content
+    work_trees=()
+    if git -C "$1" worktree list --porcelain -z >/dev/null 2>&1; then
+        while IFS= read -r -d '' line; do
+            case $line in
+                'worktree '*) add_work_tree "${line#worktree }" ;;
+            esac
+        done < <(git -C "$1" worktree list --porcelain -z)
+        return 0
+    fi
+    add_work_tree "${2%/.git}"
+    for entry in "$2"/worktrees/*/gitdir; do
+        [ -f "$entry" ] || continue
+        content=$(cat "$entry" && printf x) || continue
+        content=${content%x}
+        content=${content%$'\n'}
+        case $content in
+            /*) ;;
+            *) content="$(dirname "$entry")/$content" ;;
+        esac
+        add_work_tree "${content%/.git}"
+    done
+}
+
+# Refuse (exit 2, before any tab) a sandboxed role's report that would redirect or share its one
+# allowed write: a path that, as given ($1), runs through a symlink below interactive/ ($2), or a
+# report ($3, resolved) that exists as anything but an empty regular file with a single link.
+check_report() {
+    local given=$1 root=$2 report=$3 lexical="$HOME/.local/share/skad-squad/interactive" rest current part
+    case $given in
+        /*) ;;
+        *) given="$PWD/$given" ;;
+    esac
+    case $given in
+        "$lexical"/*) rest=${given#"$lexical"/} ;;
+        "$root"/*) rest=${given#"$root"/} ;;
+        *) rest= ;;
+    esac
+    # Walk it as the OS will: every component checked so far is a real folder, so .. is its parent.
+    current=$root
+    while [ -n "$rest" ]; do
+        part=${rest%%/*}
+        if [ "$part" = "$rest" ]; then rest=; else rest=${rest#*/}; fi
+        case $part in
+            '' | .) continue ;;
+            ..) current=$(dirname "$current"); continue ;;
+        esac
+        current="${current%/}/$part"
+        [ ! -L "$current" ] ||
+            die 2 "the report path runs through the symlink $current; a sandboxed role's report must be reached through real folders only (references/roles.md#read-only-sandbox)"
+    done
+    if [ -L "$report" ] || { [ -e "$report" ] && [ ! -f "$report" ]; }; then
+        die 2 "the report path $report exists and is not a regular file; remove it after checking where it came from"
+    fi
+    if [ -e "$report" ]; then
+        [ -z "$(find "$report" -prune -links +1)" ] ||
+            die 2 "the report $report has other hard links, so writing it would change them too; remove it after checking them"
+        [ ! -s "$report" ] ||
+            die 2 "the report $report already has content; read it, then use a new report path (e.g. a round suffix) or empty it"
+    fi
+}
+
+# Create the report empty (0600) as the one file the sandbox may write, without following a link
+# planted after check_report: noclobber opens a new file with O_EXCL.
+create_report() {
+    mkdir -p "$(dirname "$1")" || die 3 "cannot create the report's folder $(dirname "$1")"
+    if [ -e "$1" ] || [ -L "$1" ]; then
+        chmod 600 "$1" || die 3 "cannot set the report's mode: $1"
+    else
+        (umask 077 && set -C && : >"$1") || die 3 "cannot create the report $1"
+    fi
+    [ -f "$1" ] && [ ! -L "$1" ] || die 3 "the report $1 is not a regular file"
+}
+
+# Write the settings atomically (0600): Bash sandboxed or refused (never unsandboxed), writes only to
+# the report file $2 and temp, never to the launch directory ($3), the repository's git dir ($4), common git dir ($5),
 # any of its work trees (the rest) or the settings folder (user allowWrite entries merge in); no network.
 write_sandbox_settings() {
-    local path=$1 writable=$2 launch=$3 git_dir=$4 common_dir=$5 temporary
+    local path=$1 writable=$2 launch=$3 git_dir=$4 common_dir=$5 temporary trees='[]' tree
     shift 5
+    for tree in "$@"; do
+        trees=$(jq -n --argjson trees "$trees" --arg tree "$tree" '$trees + [$tree]') ||
+            die 3 "cannot write the sandbox settings $path"
+    done
     temporary=$(mktemp "$(dirname "$path")/.sandbox.XXXXXX") || die 3 "cannot write the sandbox settings next to $path"
     if ! jq -n --arg writable "$writable" --arg launch "$launch" --arg git_dir "$git_dir" --arg common_dir "$common_dir" \
-        --arg settings_dir "$(dirname "$path")" \
+        --arg settings_dir "$(dirname "$path")" --argjson trees "$trees" \
         '{sandbox: {enabled: true, failIfUnavailable: true, allowUnsandboxedCommands: false,
                     autoAllowBashIfSandboxed: true,
                     filesystem: {allowWrite: [$writable],
-                                 denyWrite: ([$launch, $git_dir, $common_dir, $settings_dir] + $ARGS.positional | unique)},
-                    network: {allowedDomains: []}}}' --args "$@" >"$temporary" || ! mv -f "$temporary" "$path"; then
+                                 denyWrite: ([$launch, $git_dir, $common_dir, $settings_dir] + $trees | unique)},
+                    network: {allowedDomains: []}}}' >"$temporary" || ! mv -f "$temporary" "$path"; then
         rm -f "$temporary"
         die 3 "cannot write the sandbox settings $path"
     fi
@@ -367,25 +443,28 @@ cmd_launch() {
             ;;
     esac
     [ -f "$brief" ] && [ -s "$brief" ] || die 2 "brief is not an existing, non-empty file: $brief"
+    local given_report=$report resolved
     brief="$(cd "$(dirname "$brief")" && pwd -P)/$(basename "$brief")"
     case $brief in
         "$top"/*) die 2 "the brief must live in private state outside the worktree: $brief" ;;
     esac
     # The report goes next to the brief: <role>-brief.md -> <role>-report.md, other names -> <stem>-report.md.
     if [ -n "$report" ]; then
-        report=$(resolve_path "$report") || die 2 "the report path must name a file that can be created: $report"
+        resolved=$(resolve_path "$report") || die 2 "the report path must name a file that can be created: $report"
+        report=$resolved
     else
         case $brief in
             *-brief.md) report="${brief%-brief.md}-report.md" ;;
             *) report=$(basename "$brief"); report="$(dirname "$brief")/${report%.*}-report.md" ;;
         esac
+        given_report="$(dirname "${positional[3]}")/$(basename "$report")"
     fi
     case $report in
         "$top"/*) die 2 "the report must live in private state outside the worktree: $report" ;;
         "$brief") die 2 "the report path must differ from the brief: $report" ;;
     esac
-    # Planner and reviewer Bash runs in Claude Code's sandbox, which writes only below the interactive
-    # runs' folder of private state (not install state such as the manifest and backups).
+    # Planner and reviewer Bash runs in Claude Code's sandbox, which writes only their report file, in the
+    # interactive runs' folder of private state (not install state such as the manifest and backups).
     local sandbox_root=
     case $role in
         planner | reviewer)
@@ -450,11 +529,12 @@ cmd_launch() {
     if [ -n "$sandbox_root" ]; then
         if [ "$kind" = claude ]; then
             sandbox_preflight "$role" "$template" ${args[@]+"${args[@]}"}
+            check_report "$given_report" "$sandbox_root" "$report"
             settings=$(sandbox_settings_path "$name") || exit $?
             local work_trees=()
-            list_work_trees "$worktree"
-            mkdir -p "$(dirname "$report")" || die 3 "cannot create the report's folder $(dirname "$report")"
-            write_sandbox_settings "$settings" "$sandbox_root" "$worktree" "$git_dir" "$common_dir" "$top" \
+            list_work_trees "$worktree" "$common_dir"
+            create_report "$report"
+            write_sandbox_settings "$settings" "$report" "$worktree" "$git_dir" "$common_dir" "$top" \
                 ${work_trees[@]+"${work_trees[@]}"}
             args+=(--settings "$settings")
             note "sandbox settings for $name: $settings"
@@ -665,7 +745,16 @@ close_labelled_tab() {
         [ "$attempt" -lt 5 ] || die 1 "closed tab $tab but herdr tab list still shows it"
         sleep 0.2
     done
+    remove_sandbox_settings "$name"
     printf 'closed %s %s\n' "$name" "$tab"
+}
+
+# After a successful close, drop the agent's sandbox settings: a regular file only, never a link.
+remove_sandbox_settings() {
+    local path="$HOME/.config/skad-squad/sandbox/$1.json"
+    if [ -f "$path" ] && [ ! -L "$path" ]; then
+        rm -f "$path" || note "could not remove the sandbox settings $path"
+    fi
 }
 
 cmd_close() {
@@ -711,6 +800,7 @@ cmd_close() {
         [ "$attempt" -lt 5 ] || die 1 "closed tab $tab but $name is still listed by herdr agent list"
         sleep 0.2
     done
+    remove_sandbox_settings "$name"
     printf 'closed %s %s\n' "$name" "$tab"
 }
 

@@ -64,9 +64,12 @@ installed usage before relying on it.
    both stay outside the worktree (`launch` resolves `PATH`, `..` included, before checking).
    For planner and reviewer (claude templates), `launch` also writes
    `~/.config/skad-squad/sandbox/$name.json` and appends one `--settings` with it, so their Bash
-   runs in the [read-only sandbox](roles.md#read-only-sandbox); their report must be inside
-   `~/.local/share/skad-squad/interactive`, the only folder that sandbox can write (exit 2
-   otherwise, before any tab). Their assignment has no
+   runs in the [read-only sandbox](roles.md#read-only-sandbox). Their report must be inside
+   `~/.local/share/skad-squad/interactive`, and `launch` creates it empty (0600) as the only file
+   that sandbox can write. It exits 2 before any tab for a report elsewhere, a report path through
+   a symlink below that folder, or an existing report that is not an empty regular file with a
+   single link (a relaunch finds its own empty report and goes on; give each round its own report
+   name). Their assignment has no
    `Coordinator ID` line: the sandbox blocks Herdr's socket, so they return their summary or
    Question in their final response and report file instead of `herdr agent prompt`.
    `launch` returns only once Herdr observes the role's turn start (`working`, or already
@@ -141,7 +144,8 @@ Follow [SKILL.md](../SKILL.md#default-assignment) for coordinator questions, wai
    private state. An agent status does not verify the result.
 4. After recording your planner's or reviewer's report, run `squad close "$name"`. It closes
    the role's tab only if it is in the coordinator's workspace, is labelled `$name` and is not
-   the coordinator's own tab (exit 4 otherwise), then confirms the agent is gone. When no live
+   the coordinator's own tab (exit 4 otherwise), then confirms the agent is gone and removes its
+   sandbox settings file, if any. When no live
    agent has that name (e.g. after `agent_not_ready`), it closes the unique tab of the
    coordinator's workspace labelled `$name` instead; several such tabs, or the coordinator's
    own, exit 4 and none exits 5, without closing anything. Known limitation: ownership rests
