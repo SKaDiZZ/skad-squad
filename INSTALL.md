@@ -1,6 +1,6 @@
 # Set up FDE Toolkit
 
-Tell your agent: **“Follow https://github.com/robertodf99/fde-toolkit/blob/main/INSTALL.md”.**
+Tell your agent: **“Follow https://github.com/SKaDiZZ/skad-squad/blob/main/INSTALL.md”.**
 
 Set up Skad Squad, the shared methodology for working with agents in Claude Code
 (Codex optional), with roles dispatched through Herdr.
@@ -9,7 +9,7 @@ Set up Skad Squad, the shared methodology for working with agents in Claude Code
 show proposed changes first. Never read, paste or use credentials, buy a plan,
 or change global settings silently. Let the user handle sign-in. Stop and report
 failed steps; preserve existing files and approvals. Every command block is
-self-contained. If using another stable checkout path, replace `~/fde-toolkit`
+self-contained. If using another stable checkout path, replace `~/skad-squad`
 in every command below; never use `/tmp` or a worktree for methodology symlinks.
 
 1. **Check the two bootstrap tools:** `git --version && python3 --version`
@@ -27,22 +27,23 @@ in every command below; never use `/tmp` or a worktree for methodology symlinks.
    before pulling; stop if it is another repo, a worktree or has changes:
 
    ```sh
-   if [ -e "$HOME/fde-toolkit" ]; then
-     [ -d "$HOME/fde-toolkit/.git" ] || { printf 'Not a regular clone\n'; exit 1; }
-     origin=$(git -C "$HOME/fde-toolkit" remote get-url origin) || exit 1
+   if [ -e "$HOME/skad-squad" ]; then
+     [ -d "$HOME/skad-squad/.git" ] || { printf 'Not a regular clone\n'; exit 1; }
+     origin=$(git -C "$HOME/skad-squad" remote get-url origin) || exit 1
      case "$origin" in
-       https://github.com/robertodf99/fde-toolkit|https://github.com/robertodf99/fde-toolkit.git) ;;
+       https://github.com/SKaDiZZ/skad-squad|https://github.com/SKaDiZZ/skad-squad.git|\
+       git@github.com:SKaDiZZ/skad-squad|git@github.com:SKaDiZZ/skad-squad.git) ;;
        *) printf 'Different origin; stop and report\n'; exit 1 ;;
      esac
-     changes=$(git -C "$HOME/fde-toolkit" status --short) || exit 1
+     changes=$(git -C "$HOME/skad-squad" status --short) || exit 1
      [ -z "$changes" ] || { printf 'Local changes; stop and report\n'; exit 1; }
-     git -C "$HOME/fde-toolkit" pull --ff-only
+     git -C "$HOME/skad-squad" pull --ff-only
    else
-     git clone https://github.com/robertodf99/fde-toolkit "$HOME/fde-toolkit"
+     git clone https://github.com/SKaDiZZ/skad-squad "$HOME/skad-squad"
    fi
    ```
 
-   Run `bash "$HOME/fde-toolkit/scripts/check-setup.sh"` for the full inventory
+   Run `bash "$HOME/skad-squad/scripts/check-setup.sh"` for the full inventory
    (✗ is expected before setup). Ask before installing missing components from
    [Claude Code](https://code.claude.com/docs/en/setup),
    [Codex CLI](https://developers.openai.com/codex/cli), [Herdr Desktop + Core](https://herdr.dev/download/)
@@ -92,7 +93,7 @@ in every command below; never use `/tmp` or a worktree for methodology symlinks.
    If a command fails, use that runtime's interactive plugin menu as a fallback.
    [gh](https://cli.github.com/) is optional.
 
-3. **Skad Squad methodology:** run `bash "$HOME/fde-toolkit/methodology/skad-squad/install.sh"`
+3. **Skad Squad methodology:** run `bash "$HOME/skad-squad/methodology/skad-squad/install.sh"`
    and show its dry-run plan. After approval, repeat with `--yes`.
    It links skills, roles and Herdr templates, backing up originals under
    `~/.local/share/skad-squad/backups/`. For partial setups use
@@ -145,7 +146,7 @@ in every command below; never use `/tmp` or a worktree for methodology symlinks.
    Codex) inside a Herdr pane opened in the target project, so `HERDR_ENV=1`. Roles open as
    background tabs in that workspace. Details: [Herdr protocol](methodology/skad-squad/skills/skad-squad/references/herdr.md).
 
-6. **Verify:** `bash "$HOME/fde-toolkit/scripts/check-setup.sh"` (offline, read-only).
+6. **Verify:** `bash "$HOME/skad-squad/scripts/check-setup.sh"` (offline, read-only).
    Fix each ✗ (⚠ marks optional parts, such as Codex); confirm `claude plugin list`
    and, if you use Codex, `codex plugin list` show Superpowers enabled. For a smoke
    test, prepare a disposable project's **own Herdr space using step 5**, then ask:
@@ -154,7 +155,7 @@ in every command below; never use `/tmp` or a worktree for methodology symlinks.
    A single-value change may be N0 and stay inline.
 
 7. **Update/remove:** repeat step 2, then step 3, including dry-run and consent.
-   Preview methodology removal with `bash "$HOME/fde-toolkit/methodology/skad-squad/install.sh" --uninstall`;
+   Preview methodology removal with `bash "$HOME/skad-squad/methodology/skad-squad/install.sh" --uninstall`;
    after approval repeat with `--yes`. Legacy role backups are kept, not restored;
    the installer reports their paths. Uninstall restores other originals; destinations
    no longer owned are preserved and reported. Missing backups are reported;

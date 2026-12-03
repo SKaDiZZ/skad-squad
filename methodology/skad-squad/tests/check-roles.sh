@@ -109,7 +109,8 @@ for role in roles:
     except (OSError, IndexError) as error:
         check(False, f"{role}: {error}")
 patterns = [("personal path", re.compile(r"/" + r"Users/")),
-            ("email", re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")),
+            # The SSH host token of a Git remote (user git, host github.com, colon) is not an email.
+            ("email", re.compile(r"(?<![\w.+-])(?!git@github\.com:)[\w.+-]+@[\w-]+(?:\.[\w-]+)+")),
             ("ticket", re.compile(r"\b[A-Z]{2,5}-[0-9]+\b"))]
 private = Path.home() / ".config/skad-squad/private-terms.txt"
 terms = []
