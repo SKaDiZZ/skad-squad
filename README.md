@@ -24,10 +24,10 @@ the [Superpowers](https://github.com/obra/superpowers#installation) plugin and
 [Herdr](https://herdr.dev) 0.8+.
 
 ```sh
-git clone https://github.com/SKaDiZZ/skad-squad ~/fde-toolkit
-bash ~/fde-toolkit/methodology/skad-squad/install.sh         # dry run: shows the links it will create
-bash ~/fde-toolkit/methodology/skad-squad/install.sh --yes   # apply (backs up anything it replaces)
-bash ~/fde-toolkit/scripts/check-setup.sh                    # verify
+git clone https://github.com/SKaDiZZ/skad-squad ~/skad-squad
+bash ~/skad-squad/methodology/skad-squad/install.sh         # dry run: shows the links it will create
+bash ~/skad-squad/methodology/skad-squad/install.sh --yes   # apply (backs up anything it replaces)
+bash ~/skad-squad/scripts/check-setup.sh                    # verify
 ```
 
 Optionally add this line to `~/.claude/CLAUDE.md` so the methodology routes before Superpowers:
