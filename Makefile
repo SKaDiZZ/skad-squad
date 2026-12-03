@@ -3,13 +3,28 @@
 .PHONY: test guides eval skad-squad-sandbox-live
 RECORDINGS ?= $(HOME)/Desktop
 
-# The methodology's own tests; installer and checker tests use a fake HOME.
+# The methodology's own tests; installer and checker tests use a fake HOME. SUITES is split on spaces
+# (overridden only by check-roles' own check). Quiet by default: each suite's FAIL/SKIP lines and its
+# last (summary) line, or on failure everything but PASS lines; output is buffered per suite.
+# `make test VERBOSE=1` streams everything. Stops at the first failing suite.
+SUITES = $(addprefix methodology/skad-squad/tests/,check-roles.sh test-install.sh test-squad.sh \
+	test-check-setup.sh test-triage-evals.sh)
+VERBOSE ?=
 test:
-	bash methodology/skad-squad/tests/check-roles.sh
-	bash methodology/skad-squad/tests/test-install.sh
-	bash methodology/skad-squad/tests/test-squad.sh
-	bash methodology/skad-squad/tests/test-check-setup.sh
-	bash methodology/skad-squad/tests/test-triage-evals.sh
+	@for s in $(SUITES); do \
+		if [ -n "$(VERBOSE)" ]; then \
+			echo "bash $$s"; bash "$$s" || exit $$?; \
+		else \
+			out=$$(bash "$$s" 2>&1); rc=$$?; \
+			if [ $$rc -eq 0 ]; then \
+				printf '%s\n' "$$out" | grep -E '^(FAIL|SKIP) ' || true; \
+				printf '%s\n' "$$out" | tail -n 1; \
+			else \
+				printf '%s\n' "$$out" | grep -vE '^PASS ' || true; \
+				echo "make test: $$s failed (exit $$rc)"; exit $$rc; \
+			fi; \
+		fi; \
+	done
 
 # Opt-in live triage evals: needs a logged-in claude and Superpowers; costs money; not in CI.
 # Pick cases with CASES="n0-typo n2-endpoint".

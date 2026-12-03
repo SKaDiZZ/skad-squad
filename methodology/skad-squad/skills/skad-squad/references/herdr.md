@@ -30,8 +30,9 @@ installed usage before relying on it.
    main checkout); planner and reviewer read the same path. Do not create workspaces unless
    the user asks for one.
 3. Each role is a live agent named `$name` = `<slug>-<role>`, matching `[a-z][a-z0-9_-]{0,31}`;
-   shorten the slug if needed. Consult the record and `squad status`. Reuse the live
-   implementer with `squad prompt`; the planner and each review require fresh context.
+   shorten the slug if needed. Consult the record and `squad status`. Each repair round gets
+   a fresh implementer ([follow-up](#follow-up-verification-and-cleanup), step 2); `squad prompt`
+   answers Questions. The planner and each review also require fresh context.
    Retire an earlier agent only if it belongs to your dispatch. If still busy or several
    matches exist, resolve identity before acting.
 
@@ -44,7 +45,7 @@ installed usage before relying on it.
 2. Launch the role:
 
    ```sh
-   squad launch [--effort LEVEL] "$role" "$name" "$worktree" "$brief_file"
+   squad launch [--model MODEL] [--effort LEVEL] "$role" "$name" "$worktree" "$brief_file"
    ```
 
    `launch` reads the role's template, `~/.config/skad-squad/templates/ss-$role.md`. Its
@@ -75,10 +76,14 @@ installed usage before relying on it.
    `launch` returns only once Herdr observes the role's turn start (`working`, or already
    `blocked` or `done`), so a `squad wait` right after it settles only when that turn ends.
    On success `launch` prints one JSON line with `name`, `role`,
-   `kind`, `workspace`, `tab`, `pane`, `worktree`, `brief`, `report`, `coordinator`, `effort` and
-   `sandbox_settings` (empty for unsandboxed roles): record them.
-   `--effort LEVEL` (`low`…`max`) overrides a claude template's `--effort` (pass `xhigh` for the reviewer
-   after implementer-sensitive); codex templates refuse it, and `effort` is the template's value without it.
+   `kind`, `workspace`, `tab`, `pane`, `worktree`, `brief`, `report`, `coordinator`, `model`,
+   `effort` and `sandbox_settings` (empty for unsandboxed roles): record them.
+   Pick `--model MODEL` and `--effort LEVEL` (`low`…`max`) from
+   [Model and effort by task](roles.md#model-and-effort-by-task). They override a claude
+   template's `--model` and `--effort`, or are appended when it has none; codex templates refuse
+   both (exit 2), and without them `model` and `effort` are the template's values. `MODEL` is one
+   plain word (letters, digits, `.`, `_`, `-`, not starting with `-`) because Herdr types the
+   command unquoted; anything else exits 2 before any tab.
 3. Exit codes that need action:
    - 3 for planner or reviewer, before any tab: no OS sandbox (Linux without bubblewrap and socat,
      macOS without `sandbox-exec`, another OS); a template with `--settings`, `--add-dir`, a bypass
@@ -88,7 +93,8 @@ installed usage before relying on it.
      launch them unsandboxed or edit the template to get past it. Installing the tools needs
      consent ([INSTALL.md](../../../../../INSTALL.md), step 1).
    - 4: the name is taken. Locate and reuse your own agent for the same assignment and turn
-     with `squad prompt`; do not duplicate it.
+     with `squad prompt`; do not duplicate it. For a repair round, `squad close` the previous
+     implementer first.
    - 6: blocked at startup (`agent_not_ready`, e.g. a trust or login dialog) before the
      assignment was sent. The tab stays open: inspect it with `squad read "$name"` and ask the
      user before answering any dialog; once it is resolved, run `squad close "$name"` and
@@ -120,7 +126,7 @@ A role idle after a Question is not delivery: do not record it as delivered or r
 
 Follow [SKILL.md](../SKILL.md#default-assignment) for coordinator questions, waiting and final delivery.
 
-1. Send feedback with `squad prompt "$name" "$text"` (or `--file PATH`; add `--wait` to wait
+1. Send follow-up text with `squad prompt "$name" "$text"` (or `--file PATH`; add `--wait` to wait
    for the turn). Like `launch`, it returns once the turn starts and exits 7 when none is
    observed. Wait with `squad wait "$name"`, without sleep, and give the shell tool a
    timeout above 540 s (the default wait is 540000 ms). It prints the first settled state:
@@ -135,9 +141,14 @@ Follow [SKILL.md](../SKILL.md#default-assignment) for coordinator questions, wai
    rejected while the coordinator is blocked on a user question; after it, read each role's
    report file, and run `squad read "$name"` for a role whose report is missing or empty: its
    final response carries the path and summary, or its Question.
-2. Keep the sole implementer and send them findings. The reviewer receives the
-   base, plan, SHA and stable diff; each review uses fresh context. Follow the
-   triage and round counter in SKILL.md, preserving existing approvals.
+2. For each repair round, run `squad close "$name"` on the implementer and launch a fresh
+   implementer with the same `$name` and a round brief (`implementer-2-brief.md`, so its report
+   is `implementer-2-report.md`): original brief path, previous report path, findings to fix and
+   current SHA. The first reviewer receives the base, plan, SHA and stable diff. After a repair,
+   a fresh delta reviewer receives the previous findings and `git diff <reviewed SHA> <new SHA>`
+   at `--effort medium` (`high` after implementer-sensitive); if it asks for a full review with
+   a reason, launch one. Each review uses fresh context. Follow the triage and round counter in
+   SKILL.md, preserving existing approvals.
 3. Independently verify SHA, diff against the base, worktree status and checks.
    Read the role's report file; `squad read "$name" --lines N` shows its terminal. If the
    report file is missing or empty, check `squad read "$name"` first and answer a Question
@@ -154,6 +165,6 @@ Follow [SKILL.md](../SKILL.md#default-assignment) for coordinator questions, wai
    own, exit 4 and none exits 5, without closing anything. Known limitation: ownership rests
    only on the workspace and the tab label, so `close` cannot tell apart two coordinators in
    one workspace using the same `<slug>-<role>` name, and it closes the whole tab, including
-   any pane the user split into it. Keep the
-   implementer alive until delivery. **Never close, restart or relaunch workspaces, tabs or
+   any pane the user split into it. Close an implementer only before its next round's
+   relaunch (step 2) or after delivery. **Never close, restart or relaunch workspaces, tabs or
    panes outside your dispatch, and never run `herdr server stop`.**

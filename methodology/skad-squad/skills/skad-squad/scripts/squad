@@ -7,6 +7,9 @@ templates_dir=${SQUAD_TEMPLATES_DIR:-$HOME/.config/skad-squad/templates}
 template_prefix=ss-
 roles="planner implementer-simple implementer implementer-sensitive reviewer"
 efforts="low medium high xhigh max"
+# A model is one plain word: Herdr types the argv into a shell unquoted. The characters are listed,
+# not ranged, so no locale widens the set.
+model_chars=abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-
 default_timeout=540000
 start_timeout=30000
 
@@ -18,7 +21,7 @@ Dispatch Skad Squad roles as background Herdr tabs of the coordinator's workspac
 Run it from the coordinator's own Herdr pane (HERDR_ENV=1).
 
 Commands:
-  launch [--report PATH] [--effort LEVEL] <role> <name> <worktree> <brief-file>
+  launch [--report PATH] [--model MODEL] [--effort LEVEL] <role> <name> <worktree> <brief-file>
       Open a background tab in <worktree> (implementers: a linked git worktree, never
       the main checkout), start the role's agent from its template and send the
       template body plus an assignment naming the brief file, the worktree, the
@@ -26,9 +29,11 @@ Commands:
       Herdr's socket). The brief stays in private state outside
       the worktree; the report defaults to <role>-report.md next to <role>-brief.md
       (<stem>-report.md for other names); a --report PATH is resolved, .. included,
-      and must also be outside the worktree. --effort LEVEL (low, medium, high, xhigh
-      or max) replaces the --effort of a claude template, or appends it when absent;
-      codex templates refuse it. Planner and reviewer (claude templates) run Bash in
+      and must also be outside the worktree. --model MODEL (one word of letters,
+      digits, '.', '_' or '-', not starting with '-') and --effort LEVEL (low, medium,
+      high, xhigh or max) replace a claude template's --model and --effort, or are
+      appended when absent; codex templates refuse both.
+      Planner and reviewer (claude templates) run Bash in
       Claude Code's OS sandbox: launch writes ~/.config/skad-squad/sandbox/<name>.json
       (0600) and appends one --settings with it (writes only to the report file and
       temp, never to any work tree of the repository or its git dirs; no network). Their
@@ -42,8 +47,8 @@ Commands:
       quoting or holds anything but a regular file, and a symlinked settings folder.
       Returns once herdr observes the role's turn
       start (working, or already blocked or done), so a following wait settles only when
-      that turn ends. Prints one JSON line, with the effective effort and the sandbox
-      settings path (empty for unsandboxed roles).
+      that turn ends. Prints one JSON line, with the effective model and effort and the
+      sandbox settings path (empty for unsandboxed roles).
   prompt [--wait] [--timeout MS] <name> (<text> | --file PATH)
       Send follow-up text to a live role and return once its turn starts, as launch;
       with --wait, print the settled status.
@@ -403,11 +408,37 @@ write_sandbox_settings() {
     fi
 }
 
+# override_flag FLAG VALUE: in cmd_launch's args, set its flag_value to the template's value of FLAG, then
+# replace it with VALUE in place, or append FLAG VALUE when the template has none (an empty VALUE keeps it).
+override_flag() {
+    local flag=$1 value=$2 index=0
+    flag_value=
+    while [ "$index" -lt ${#args[@]} ]; do
+        if [ "${args[$index]}" = "$flag" ] && [ $((index + 1)) -lt ${#args[@]} ]; then
+            flag_value=${args[$((index + 1))]}
+            if [ -n "$value" ]; then
+                args[$((index + 1))]=$value
+            fi
+            return 0
+        fi
+        index=$((index + 1))
+    done
+    if [ -n "$value" ]; then
+        args+=("$flag" "$value")
+    fi
+}
+
 cmd_launch() {
-    local positional=() report= effort=
+    local positional=() report= effort= model=
     while [ $# -gt 0 ]; do
         case $1 in
             --report) [ $# -ge 2 ] && [ -n "$2" ] || die 2 "--report needs a path"; report=$2; shift 2 ;;
+            --model) [ $# -ge 2 ] || die 2 "--model needs a model name"; model=$2; shift 2
+                case $model in
+                    '' | -* | *[!$model_chars]*)
+                        die 2 "invalid model '$model'; expected one word of letters, digits, '.', '_' or '-', not starting with '-'" ;;
+                esac
+                ;;
             --effort) [ $# -ge 2 ] || die 2 "--effort needs a level"; effort=$2; shift 2
                 case " $efforts " in
                     *" $effort "*) ;;
@@ -419,7 +450,7 @@ cmd_launch() {
             *) positional+=("$1"); shift ;;
         esac
     done
-    [ ${#positional[@]} -eq 4 ] || die 2 "usage: squad launch [--report PATH] [--effort LEVEL] <role> <name> <worktree> <brief-file>"
+    [ ${#positional[@]} -eq 4 ] || die 2 "usage: squad launch [--report PATH] [--model MODEL] [--effort LEVEL] <role> <name> <worktree> <brief-file>"
     local role=${positional[0]} name=${positional[1]} worktree=${positional[2]} brief=${positional[3]}
     case $role in
         planner | implementer-simple | implementer | implementer-sensitive | reviewer) ;;
@@ -503,27 +534,20 @@ cmd_launch() {
     if [ ${#args[@]} -gt 0 ] && [ "${args[${#args[@]} - 1]}" = -- ]; then
         unset "args[${#args[@]} - 1]"
     fi
-    # --effort LEVEL replaces the claude template's effort or is appended; codex has no such flag here.
-    local template_effort= replaced=0
+    # --model and --effort replace the claude template's values in place or are appended; codex has no
+    # such flags here. Done before sandbox_preflight, so it checks the final argv.
+    local template_model= template_effort= flag_value=
     if [ "$kind" = claude ]; then
-        index=0
-        while [ "$index" -lt ${#args[@]} ]; do
-            if [ "${args[$index]}" = --effort ] && [ $((index + 1)) -lt ${#args[@]} ]; then
-                template_effort=${args[$((index + 1))]}
-                if [ -n "$effort" ]; then
-                    args[$((index + 1))]=$effort
-                    replaced=1
-                fi
-                break
-            fi
-            index=$((index + 1))
-        done
-        if [ -n "$effort" ] && [ "$replaced" -eq 0 ]; then
-            args+=(--effort "$effort")
-        fi
+        override_flag --model "$model"
+        template_model=$flag_value
+        override_flag --effort "$effort"
+        template_effort=$flag_value
+    elif [ -n "$model" ]; then
+        die 2 "--model applies only to claude templates; $template starts $kind, so set its model in the template"
     elif [ -n "$effort" ]; then
         die 2 "--effort applies only to claude templates; $template starts $kind, so set its effort in the template"
     fi
+    model=${model:-$template_model}
     effort=${effort:-$template_effort}
     local settings=
     if [ -n "$sandbox_root" ]; then
@@ -584,9 +608,10 @@ cmd_launch() {
     note "sent the assignment to $name"
     jq -cn --arg name "$name" --arg role "$role" --arg kind "$kind" --arg workspace "$HERDR_WORKSPACE_ID" \
         --arg tab "$tab" --arg pane "$pane" --arg worktree "$worktree" --arg brief "$brief" \
-        --arg report "$report" --arg coordinator "$HERDR_PANE_ID" --arg effort "$effort" --arg settings "$settings" \
+        --arg report "$report" --arg coordinator "$HERDR_PANE_ID" --arg model "$model" --arg effort "$effort" \
+        --arg settings "$settings" \
         '{name: $name, role: $role, kind: $kind, workspace: $workspace, tab: $tab, pane: $pane,
-          worktree: $worktree, brief: $brief, report: $report, coordinator: $coordinator, effort: $effort,
+          worktree: $worktree, brief: $brief, report: $report, coordinator: $coordinator, model: $model, effort: $effort,
           sandbox_settings: $settings}'
 }
 

@@ -2,6 +2,7 @@
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 python3 - "$root" <<'PY'
+import os
 from pathlib import Path
 import re
 import shlex
@@ -45,6 +46,15 @@ for role in roles:
               f"{role}: shared body parity across three runtimes, apart from the Herdr decision relay")
         check("`Question: <decision> Options: 1) … 2) … Recommended: …`" in " ".join(native.split()),
               f"{role}: shared body states the Question format for decisions it cannot make")
+        check("Keep command output short" in " ".join(native.split()),
+              f"{role}: shared body keeps command output short (failures and summaries, not full logs)")
+        check("Implement feedback in this same session" not in " ".join(native.split())
+              and "in this same session; resolve" not in " ".join(native.split())
+              and (not role.startswith("implementer") or "repair brief" in " ".join(native.split())),
+              f"{role}: feedback may arrive in a fresh session's repair brief, not only the same session")
+        if role == "reviewer":
+            check("delta review" in " ".join(native.split()) and "full review" in " ".join(native.split()),
+                  "reviewer: delta review checks the previous findings and touched code, or escalates to full")
         contract = " ".join(native.split("## Delivery contract", 1)[-1].split())
         check("## Delivery contract" in native and "brief file" in contract
               and "report path given in the assignment" in contract,
@@ -223,6 +233,34 @@ check(all("git worktree add" in text or "delivery.md#worktree" in text for text 
       "worktree rule documented in delivery.md, the Herdr protocol, claude-code.md and codex.md")
 check("squad launch" in herdr and not any(raw in herdr for raw in ("herdr tab create", "herdr agent start", "herdr tab close")),
       "Herdr protocol launches and closes roles through the squad helper, with no raw herdr snippets")
+roles_raw = (root / "skills/skad-squad/references/roles.md").read_text()
+check("## Model and effort by task" in roles_raw and all(fragment in roles_text for fragment in (
+          "| Docs/text-only change, even in a sensitive area | N2 at most: implementer sonnet/high (or "
+          "implementer-simple sonnet/medium at N1); reviewer opus/medium |",
+          "| N2 behaviour change | implementer opus/medium; reviewer opus/high |",
+          "| N3, not sensitive | planner opus/medium if design approved, else high; implementer opus/high; "
+          "reviewer opus/high |",
+          "| N3, sensitive code | planner opus/high; implementer-sensitive opus/xhigh; reviewer opus/xhigh |",
+          "Sensitive areas still escalate code changes; only pure docs/text drops a level.",
+          "`squad launch --model", "`reasoning_effort`"))
+      and "keeps the implementer's session" not in roles_text and "round counter persists" in roles_text,
+      "roles.md: model and effort by task table, per-runtime dispatch, fresh implementer per repair round")
+check("references/roles.md#model-and-effort-by-task" in skill_text and "delta" in skill_text
+      and "round counter persists" in " ".join(skill_text.split()) and "keep their session" not in skill_text,
+      "SKILL.md links the model/effort table, states delta re-reviews and a fresh implementer per repair round")
+check("--model" in herdr and "`model`" in herdr, "herdr.md documents squad launch --model and the JSON model")
+stale = ("Keep the implementer alive until delivery", "Send feedback with SendMessage to the same ID",
+         "followup/resume for each repair", "Keep the sole implementer", "Reuse the live implementer",
+         "keep their session", "same implementer")
+dispatch_docs = {name: " ".join((references / name).read_text().split())
+                 for name in ("herdr.md", "claude-code.md", "codex.md", "superpowers.md")}
+dispatch_docs["README.md"] = " ".join((root / "README.md").read_text().split())
+check(not [(name, old) for name, text in dispatch_docs.items() for old in stale if old in text],
+      "no dispatch doc keeps the implementer's session for repairs: "
+      + ", ".join(f"{name}: {old}" for name, text in dispatch_docs.items() for old in stale if old in text))
+check(all("delta" in dispatch_docs[name] and "fresh implementer" in dispatch_docs[name]
+          for name in ("herdr.md", "claude-code.md", "codex.md", "superpowers.md")),
+      "herdr.md, claude-code.md, codex.md and superpowers.md mirror delta re-reviews and a fresh implementer per round")
 paths = [skill, root / "skills/skad-squad/references/delivery.md"] + [
     root / folder / name for role in roles for folder, name in (
         ("agents", role + ".md"),
@@ -257,6 +295,48 @@ for document in documents:
         if not resolved.exists() or (anchor and resolved.suffix == ".md" and anchor not in anchors(resolved)):
             broken.append(f"{document.relative_to(repo)} -> {link}")
 check(not broken, "relative Markdown links resolve" + (": " + ", ".join(broken) if broken else ""))
+# `make test` is quiet: FAIL/SKIP lines and each suite's last line, everything but PASS on failure, exit status kept.
+# It runs make with fake SUITES only: a recipe that ignored them would run this checker again, recursively, so it
+# needs the recipe to use $(SUITES), and a nested checker (the marker in its environment) never runs make test.
+test_recipe = re.search(r"^test:\n((?:\t.*\n)+)", (repo / "Makefile").read_text(), re.M)
+if os.environ.get("SKAD_SQUAD_MAKE_TEST_CHECK"):
+    print("SKIP make test output: already inside the make test check")
+elif not check(test_recipe is not None and "$(SUITES)" in test_recipe[1],
+               "Makefile: the test recipe runs the suites listed in $(SUITES)"):
+    pass
+elif shutil.which("make"):
+    suites = Path(tempfile.mkdtemp(prefix="make-test-check-"))
+    try:
+        fakes = {"pass": "echo 'PASS a'\necho 'PASS b'\necho 'SKIP c: no tool'\necho 'pass: 2 checks'\n",
+                 "fail": "echo 'PASS x'\necho 'FAIL y'\necho 'Traceback: boom' >&2\nexit 1\n",
+                 "silent": "exit 3\n",
+                 "next": "echo 'PASS next'\necho 'NEXT RAN'\n"}
+        for name, body in fakes.items():
+            (suites / f"{name}.sh").write_text(body)
+        make_env = {key: value for key, value in os.environ.items()
+                    if key not in ("MAKEFLAGS", "MFLAGS", "MAKELEVEL", "MAKEOVERRIDES", "VERBOSE", "SUITES")}
+        make_env["SKAD_SQUAD_MAKE_TEST_CHECK"] = "1"
+        def make_test(*names, verbose=False):
+            result = subprocess.run(["make", "-s", "-C", str(repo), "test",
+                                     "SUITES=" + " ".join(str(suites / f"{name}.sh") for name in names)]
+                                    + (["VERBOSE=1"] if verbose else []),
+                                    text=True, capture_output=True, timeout=60, env=make_env)
+            return result.returncode, result.stdout + result.stderr
+        rc, out = make_test("pass", "pass")
+        check(rc == 0 and out == "SKIP c: no tool\npass: 2 checks\n" * 2,
+              "make test prints only FAIL/SKIP lines and each suite's summary line when suites pass" + ("" if rc == 0 else f": {out!r}"))
+        rc, out = make_test("fail", "next")
+        check(rc != 0 and "FAIL y" in out and "Traceback: boom" in out and "PASS" not in out and "NEXT RAN" not in out,
+              "make test on a failing suite exits non-zero, shows its FAIL lines and stderr, hides PASS, stops there")
+        rc, out = make_test("silent", "next")
+        check(rc != 0 and "NEXT RAN" not in out, "make test keeps a silent suite's failure (non-zero) and stops")
+        rc, out = make_test("pass", "fail", "next", verbose=True)
+        check(rc != 0 and "PASS a" in out and "PASS x" in out and "Traceback: boom" in out and "NEXT RAN" not in out,
+              "make test VERBOSE=1 prints everything, PASS lines included, and still stops at a failure")
+    finally:
+        shutil.rmtree(suites)
+else:
+    print("SKIP make test output: make is not installed")
 # `make guides` must not fail just because no module has guide specs yet.
 if shutil.which("make"):
     specs = sorted(str(path.relative_to(repo)) for path in repo.glob("methodology/*/docs/guides/*.json"))

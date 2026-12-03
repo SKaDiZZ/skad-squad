@@ -26,7 +26,7 @@ flowchart TD
     C -->|"N1 · N2"| I["<b>Implementer</b> · Codex<br/>simple: gpt-6-luna, high<br/>standard: gpt-6.1-sol, high<br/>sensitive: gpt-6.1-sol, xhigh"]
 
     I -->|"N2 · N3"| R["<b>reviewer</b><br/>Claude Opus · fresh context, read-only"]
-    R -.->|"findings · same implementer,<br/>max 2 repair rounds"| I
+    R -.->|"findings · fresh implementer per round,<br/>max 2 repair rounds"| I
     R -.->|"still open after 2 rounds"| E(["Escalated to you"])
 
     C -->|"N0 · one line or value,<br/>edited inline"| V

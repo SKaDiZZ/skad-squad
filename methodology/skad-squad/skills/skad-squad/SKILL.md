@@ -11,8 +11,8 @@ orchestrate agents.
 
 ## Default assignment
 
-The coordinator is the user's session. Planner and reviewer use **Claude Opus**; implementers use **Claude**:
-Sonnet/medium for mechanical work, Opus/high for normal work and Opus/xhigh for sensitive work. After implementer-sensitive the reviewer runs at xhigh, otherwise at its default (high). Run the roles
+The coordinator is the user's session. Planner and reviewer use **Claude Opus**, implementers **Claude**; pick each
+dispatch's model and effort from [roles.md](references/roles.md#model-and-effort-by-task). Run the roles
 required by triage in order, one per phase, waiting for each result before the next. Inside a Herdr pane
 (`HERDR_ENV=1`, server running and compatible), dispatch through [Herdr](references/herdr.md); otherwise
 (no Herdr pane, herdr missing, server down or incompatible; also `claude -p`, `codex exec`, unattended mode)
@@ -24,7 +24,7 @@ Never end a turn with a plain-text question when a structured prompt exists. Wai
 the turn: end it only to ask or deliver the final summary for the whole task. Roles report doubts
 and blockers only to the coordinator, never to the user.
 For a role's Question, follow the [question relay](references/herdr.md#question-relay):
-answer locally or ask through the structured prompt; preserve the role's session until final delivery.
+answer locally or ask through the structured prompt; preserve the role's session until it delivers.
 
 ## Precedence and skill selection
 
@@ -64,7 +64,7 @@ Authentication, SQL, migrations, security, irreversible operations, deployment a
   planning, return to this N3 flow: **DO NOT follow the handoff chain**
   brainstorming → writing-plans → SDD/executing-plans. Present an artifact if approval
   is missing; preserve existing approvals. Implementer-sensitive for sensitive areas,
-  implementer otherwise. A fresh reviewer on each corrected SHA.
+  implementer otherwise.
 
 For "plan", deliver the plan and stop without implementing, regardless of level. Always use
 verification-before-completion. At N2/N3 use test-driven-development for features/bugs and
@@ -74,10 +74,13 @@ always this methodology's reviewer role. **Never executing-plans**: the coordina
 
 ## Execution limits
 
-Only one implementer writes; keep their session for feedback and later requests in the same PR, unless a
-new level needs another role. At most two repair rounds per request, persisted on resume. Each review uses
-fresh context and a stable diff; never while code changes. Do not replace the implementer or reset rounds
-to bypass the limit. When exhausted, escalate outstanding findings with evidence and an individual disposition.
+Only one implementer writes at a time. For a repair round or a later request in the same PR, close it and launch a fresh
+one (same role and worktree) with a compact brief: original brief path, previous report path, findings to fix, current
+SHA. The round counter persists, also on resume: at most two repair rounds per request; never reset it. Each review uses
+fresh context and a stable diff, never while code changes. The first review of a request is full; after a repair, a fresh
+delta reviewer gets the previous findings and `git diff <reviewed SHA> <new SHA>` at medium effort (high after
+implementer-sensitive); if it asks for a full review with a reason, run one. When rounds are exhausted, escalate
+outstanding findings with evidence and an individual disposition.
 
 Roles do not create agents, publish, change the tracker or merge. The coordinator must not initiate merge,
 deploy, release or closure either. Do not select tickets or queues automatically. Do not invent approvals: a
@@ -102,12 +105,9 @@ the coordinator.
 Read [roles.md](references/roles.md) for models, contracts and permissions. Inside Herdr follow
 [Herdr](references/herdr.md) and the optional overrides in `~/.config/skad-squad/HERDR.md`. Each role
 runs in its own background tab of the coordinator's Herdr workspace; the coordinator focuses it only if the
-user asks. Outside Herdr, use native dispatch as in Default assignment. Choose the dispatch once per task
-and record it; if Herdr fails while a Herdr role is alive, report a blocker instead of switching.
-
-Native references: [Claude Code](references/claude-code.md) and [Codex](references/codex.md). This
-methodology authorises the models in roles.md for that dispatch. If you cannot delegate, declare the
-limitation; an inline review is not independent.
+user asks. Outside Herdr, use native dispatch as in Default assignment; this methodology authorises the models
+in roles.md for it. Choose the dispatch once per task and record it; if Herdr fails while a Herdr role is alive,
+report a blocker instead of switching. If you cannot delegate, declare it; an inline review is not independent.
 
 ## Delivery and records
 

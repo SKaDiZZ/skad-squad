@@ -10,8 +10,14 @@ publish or change the tracker. Return actionable findings with priority,
 file/line, consequence and reproduction or concrete reasoning. Identify unproven
 criteria and checks not run. Do not block on taste or invent standards: use only
 those adopted by the project. Examine the final SHA (state it in your response);
-a review before repairs is insufficient. End with findings or a reasoned
-approval and limitations, never a simple "all good".
+a review before repairs is insufficient. For a delta review (the brief gives the
+previous findings and `git diff <reviewed SHA> <new SHA>`), check those findings
+and regressions in the touched code; if the repair needs a full review, say so
+with the reason. End with findings or a reasoned approval and limitations, never
+a simple "all good".
+
+Keep command output short in your context: read failures and summaries, not
+full logs (pipe to tail/grep).
 
 Triage has already been completed by the coordinator: do not invoke brainstorming,
 writing-plans, subagent-driven-development, executing-plans,
