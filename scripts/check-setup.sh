@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Read-only, offline setup check. Bash 3.2; Python is also needed by the installer.
 command -v python3 >/dev/null 2>&1 || { printf '✗ python3 — install Python 3.9+ (INSTALL.md, step 1)\n'; exit 1; }
-exec python3 -B - <<'PY'
+exec python3 -B - "$0" <<'PY'
 import json
+import os
 import platform
 from pathlib import Path
 import re
@@ -35,7 +36,24 @@ for tool in ('git', 'claude', 'codex', 'herdr', 'jq'):
 # Planner and reviewer run Bash in Claude Code's OS sandbox; without it squad refuses to launch them.
 result = read_command('uname', '-s')
 system = result.stdout.strip() if result and result.returncode == 0 else platform.system()
-if system == 'Linux':
+# WSL reports Linux; its kernel release tells WSL1 ("4.4.0-…-Microsoft") from WSL2 ("…-microsoft-standard-WSL2").
+# SKAD_SQUAD_PROC replaces /proc in tests.
+proc = Path(os.environ.get('SKAD_SQUAD_PROC') or '/proc')
+def read_text(path):
+    try:
+        return path.read_text()
+    except OSError:
+        return ''
+kernel = (read_text(proc / 'sys/kernel/osrelease') or read_text(proc / 'version')).strip()
+wsl = None
+if system == 'Linux' and 'microsoft' in kernel.lower():
+    wsl = 'WSL1' if re.search(r'-Microsoft\b', kernel) else 'WSL2'
+if wsl == 'WSL1':
+    report(False, 'WSL1 cannot run the sandbox for planner and reviewer',
+           'upgrade the distro to WSL2 (wsl --set-version <distro> 2)')
+elif wsl == 'WSL2':
+    report(True, 'WSL2 (Claude Code sandboxes it as Linux)', '')
+if system == 'Linux' and wsl != 'WSL1':
     report(bool(shutil.which('bwrap') and shutil.which('socat')), 'bubblewrap and socat on PATH (sandbox for planner and reviewer)',
            'Install them with consent (INSTALL.md, step 1); without them squad refuses to launch planner and reviewer')
     if shutil.which('bwrap'):
@@ -91,6 +109,15 @@ temporary = ('/tmp/', '/private/tmp/', '/var/tmp/', '/private/var/tmp/', '/var/f
 stable = (checkout / '.git').is_dir() and not str(checkout).startswith(temporary)
 linked = stable and all(link.is_symlink() and source.exists() and link.resolve() == source.resolve() for link, source in links)
 report(linked, 'Methodology links (17, same stable checkout)', 'Run the methodology installer from a stable clone, not /tmp or a worktree')
+if wsl:
+    # Windows drives (/mnt/c, …) are slow from WSL and sit outside the Linux permissions model.
+    # $0 names this script only when run from a file; on stdin (curl … | bash) it is just "bash".
+    script = Path(sys.argv[1]) if len(sys.argv) > 1 else None
+    checkouts = {str(checkout)} | ({str(script.resolve().parent.parent)} if script and script.is_file() else set())
+    for path in sorted(p for p in checkouts if re.match(r'/mnt/[A-Za-z]/', p + '/')):
+        report(False, 'Checkout ' + path + ' is on a Windows drive',
+               'Optional: it is slow from WSL and Windows-side files are outside the Linux permissions model; '
+               'keep the clone in the Linux filesystem (e.g. ~/skad-squad) and reinstall from there', optional=True)
 
 templates = home / '.config/skad-squad/templates'
 report(all((templates / ('ss-' + r + '.md')).is_file() for r in roles), 'Five ss-* templates readable', 'Run install.sh --only herdr after reviewing its dry-run')
