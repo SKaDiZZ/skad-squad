@@ -42,7 +42,7 @@ estimates:
 |---|---|---|
 | N0 | One line or value, with no behaviour change to discuss | Coordinator inline |
 | N1 | Mechanical change with no new logic, complete requirement, known location, local effect, no design or sensitive areas, concrete check | Only implementer-simple |
-| N2 | Understood behaviour (a new endpoint or feature, even fully specified) or bug with a clear symptom, no open design or sensitive areas | Implementer + reviewer |
+| N2 | Understood behaviour (a new endpoint, feature or bug fix, even fully specified) or bug with a clear symptom, no open design or sensitive areas | Implementer + reviewer |
 | N3 | Sensitive area, open designs, several modules or independent tasks, missing criteria, or explicit request for a planner | Planner + implementer or implementer-sensitive + reviewer |
 
 An understood change across several files for the same behaviour does not imply several modules or tasks.

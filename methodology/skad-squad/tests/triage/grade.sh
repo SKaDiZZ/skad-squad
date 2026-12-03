@@ -31,6 +31,7 @@ graded=$(jq -sc --argjson case "$case_json" --arg dir "$skill_dir" --arg file "$
   def roleset: map(ascii_downcase | sub("^\\s+"; "") | sub("\\s+$"; ""))
     | map(select(. != "coordinator")) | unique;
   def list: "[" + join(",") + "]";
+  def validskill: (.input | type) == "object" and (.input.skill | type) == "string" and (.input.skill | test("\\S"));
   def toolcalls($name): [.[] | select(.type == "assistant") | .message.content[]?
     | select(type == "object" and .type == "tool_use" and .name == $name)];
   def basedirs: [.[] | select(.type == "user") | .message.content
@@ -42,11 +43,16 @@ graded=$(jq -sc --argjson case "$case_json" --arg dir "$skill_dir" --arg file "$
   | (map(select(.type == "result")) | last) as $result
   | ($result.structured_output // null) as $out
   | basedirs as $dirs
-  | ([toolcalls("Skill")[] | .input.skill // "" | norm]
+  | toolcalls("Skill") as $skillcalls
+  # Called skills: Skill tool_use inputs plus every loaded skill base dir (.../skills/<name>).
+  | ([$skillcalls[] | select(validskill) | .input.skill | norm]
+      + [$dirs[] | capture("/skills/(?<n>[^/]+)/?$") | .n | norm]
       | map(select(. != "skad-squad" and . != "using-superpowers")) | unique) as $called
   | (($case.forbidden_skills // []) | map(norm)) as $forbidden
   | [
       (if $init == null then "stream format: no init event in \($file)" else empty end),
+      (if ($skillcalls | map(select(validskill | not)) | length) > 0
+       then "stream format: Skill call without input.skill in \($file)" else empty end),
       (if $result == null then "stream format: no result event in \($file)"
        elif $result.subtype != "success" then "run ended: \($result.subtype)"
        elif $out == null then "run ended: no structured_output"

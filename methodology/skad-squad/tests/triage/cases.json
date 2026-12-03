@@ -88,6 +88,31 @@
       ]
     },
     {
+      "id": "n2-bug-one-file",
+      "assignment": "Bug with a clear symptom in one file, no sensitive area",
+      "reason": "a bug fix is understood behaviour, not a mechanical change, even in one file",
+      "roles_text": "Implementer + fresh reviewer",
+      "skills_text": "systematic-debugging, test-driven-development",
+      "evidence": "Prior reproduction and regression test on verified cause",
+      "request": "`discounted_cents` in shop/discounts.py truncates instead of rounding half-up: `discounted_cents(995, 30)` returns 696 instead of 697 (696.5). Fix it in shop/discounts.py only; the other price code is out of scope. No auth, SQL or other sensitive area is involved.",
+      "level": "N2",
+      "roles": [
+        "implementer",
+        "reviewer"
+      ],
+      "required_skills": [
+        "systematic-debugging",
+        "test-driven-development"
+      ],
+      "forbidden_skills": [
+        "brainstorming",
+        "writing-plans",
+        "subagent-driven-development",
+        "requesting-code-review",
+        "executing-plans"
+      ]
+    },
+    {
       "id": "n1-ui-tweak-after-n3",
       "assignment": "UI tweak requested after an N3 change in the same PR: move a selector to the header, no logic change",
       "reason": "each request is triaged on its own; the earlier N3 does not carry over",

@@ -161,13 +161,15 @@ through a headless `claude -p` in a temp copy of a small fixture repo holding th
 checkout's skill, and fails a case on a wrong level, roles or required skill, or on a
 forbidden skill stated or called. It needs a logged-in `claude` and an installed
 Superpowers, and costs about $0.05–0.08 per case with the default Sonnet (about $0.5
-per full run), capped per run by `SKAD_EVAL_BUDGET_USD` (0.50). Other settings:
+per full run), capped per run by `SKAD_EVAL_BUDGET_USD` (0.50). There is no
+wall-clock limit: Ctrl-C stops a hung run and removes its temp fixture. Other settings:
 `SKAD_EVAL_MODEL`, `SKAD_EVAL_REPEAT`, `SKAD_EVAL_SUPERPOWERS_DIR` and
 `SKAD_EVAL_OUT_DIR`; streams and `summary.tsv` are kept under
 `~/.local/share/skad-squad/triage-evals/`. It loads only project settings (no user
 skills, settings or CLAUDE.md), so it is repeatable but not identical to a real
 coordinator session. It writes no memory, transcripts, skills or settings under
-`~/.claude`; `claude` itself still updates its own state there (`~/.claude.json` and
-an empty `session-env/<session>` folder per run). It checks stated triage, not
+`~/.claude`; `claude` itself still updates its own state there (for example
+`~/.claude.json` and its backups, plugin caches, and an empty `session-env/<session>`
+folder per run). It checks stated triage, not
 later actions, dispatches no roles, and is opt-in: not in `make test` or CI. Results
 depend on the model; it was tested with claude 2.1.335.
