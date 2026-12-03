@@ -14,6 +14,10 @@ instead of switching: a native implementer would be a second writer.
 
 Before the first dispatch, tell the user:
 "Herdr unavailable (<reason>): dispatching <role> as a native Claude Code sub-agent."
+For planner and reviewer, add: "It is not sandboxed: its Bash is read-only by contract only."
+Native sub-agents share the coordinator's process and sandbox settings, and agent frontmatter
+cannot carry a sandbox, so the [read-only sandbox](roles.md#read-only-sandbox) applies only to
+Herdr dispatch.
 Triage, gates, rounds and delivery stay the same as with Herdr.
 
 ## Dispatch

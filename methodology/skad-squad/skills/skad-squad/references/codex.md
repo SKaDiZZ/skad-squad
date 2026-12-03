@@ -28,7 +28,8 @@ Naming the role does not load it.
 5. Use `spawn_agent` with `fork_turns="none"`, `model` and `reasoning_effort` from
    roles.md (the TOML's `model_reasoning_effort`); pass `xhigh` for the reviewer after
    implementer-sensitive. This methodology authorises those overrides. Do not assume support for
-   `agent_type` or per-agent sandboxing; read-only is a contract, not isolation.
+   `agent_type`. Sub-agents inherit the parent turn's sandbox and approval settings, which an agent
+   file cannot replace, so read-only is a contract, not isolation.
 6. Record the ID and effective model confirmation if available. The catalogue
    or request does not prove which model ran inference. Read the role's report file.
 7. Keep the implementer; use followup/resume for each repair in the same session.

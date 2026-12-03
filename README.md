@@ -8,18 +8,18 @@ Your Claude Code session is the coordinator. It triages each request into a leve
 
 | Role | Model | Job |
 |---|---|---|
-| planner | Claude Opus | Read-only: current behaviour, criteria, plan |
+| planner | Claude Opus | Read-only (sandboxed Bash in Herdr): current behaviour, criteria, plan |
 | implementer-simple | Claude Sonnet, medium effort | Mechanical, low-risk changes |
 | implementer | Claude Opus, high effort | Normal features and bug fixes |
 | implementer-sensitive | Claude Opus, xhigh effort | Auth, data, migrations, security, deployment |
-| reviewer | Claude Opus | Read-only, fresh-context review of the final diff |
+| reviewer | Claude Opus | Read-only (sandboxed Bash in Herdr), fresh-context review of the final diff |
 
 Only one implementer writes code; reviews always run in fresh context; nothing merges,
 deploys or touches your tracker without you.
 
 ## Quick start
 
-Requirements: Linux or macOS, Git, Python 3.9+, `jq`, [Claude Code](https://code.claude.com/docs/en/setup),
+Requirements: Linux (with bubblewrap and socat) or macOS, Git, Python 3.9+, `jq`, [Claude Code](https://code.claude.com/docs/en/setup),
 the [Superpowers](https://github.com/obra/superpowers#installation) plugin and
 [Herdr](https://herdr.dev) 0.8+.
 

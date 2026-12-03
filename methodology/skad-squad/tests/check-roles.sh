@@ -86,6 +86,14 @@ for role in roles:
             check(set(flags.get("--allowedTools", "").split(",")) == {"Bash", "Read", "Grep", "Glob", "WebFetch", "WebSearch"}
                   and set(flags.get("--disallowedTools", "").split(",")) == {"Edit", "Write", "NotebookEdit", "Agent", "Skill", "AskUserQuestion", "ExitPlanMode", "Workflow", "Artifact", "SendMessage"},
                   f"{role}: read tools and write/dispatch limits")
+            # squad launch appends the only --settings (the generated sandbox); a second one would replace it.
+            check(argv.count("--setting-sources") == 1 and argv[argv.index("--setting-sources") + 1] == "user"
+                  and not any(arg == flag or arg.startswith(flag + "=") for arg in argv
+                              for flag in ("--settings", "--add-dir", "--dangerously-skip-permissions",
+                                           "--allow-dangerously-skip-permissions"))
+                  and "bypassPermissions" not in command,
+                  f"{role}: loads only user settings, and no --settings, --add-dir or bypass flag that would replace "
+                  "or widen the sandbox squad adds")
     except (OSError, IndexError) as error:
         check(False, f"{role}: {error}")
 patterns = [("personal path", re.compile(r"/" + r"Users/")),
@@ -141,6 +149,12 @@ if check(skill.is_file(), "SKILL.md present"):
           "SKILL.md: native fallback outside Herdr")
 claude_code = (root / "skills/skad-squad/references/claude-code.md").read_text()
 check("HERDR_ENV" in claude_code and "~/.claude/agents" in claude_code, "claude-code.md: fallback conditions")
+roles_text = " ".join((root / "skills/skad-squad/references/roles.md").read_text().split())
+check(all(fragment in roles_text for fragment in (
+          "`--setting-sources user`", "exactly one `--settings`", "fails closed", "no network",
+          "`~/.local/share/skad-squad`", "Native Claude planner and reviewer are not sandboxed"))
+      and "sandbox" in " ".join(claude_code.split()) and "not sandboxed" in " ".join(claude_code.split()),
+      "roles.md states the Herdr read-only sandbox, its fail-closed start and limits; claude-code.md the native limit")
 codex = (root / "skills/skad-squad/references/codex.md").read_text()
 for name, text in (("claude-code.md", claude_code), ("codex.md", codex)):
     flat = " ".join(text.split())

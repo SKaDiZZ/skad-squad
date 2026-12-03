@@ -72,7 +72,9 @@ Then, in any project, ask “use the Skad Squad methodology” or invoke
 
 Requires Bash and Python 3.9+, available on macOS/Linux. For Herdr, the `herdr`
 terminal workspace manager 0.8.x; Claude Code/Codex must support the models and flags
-listed in [roles.md](skills/skad-squad/references/roles.md).
+listed in [roles.md](skills/skad-squad/references/roles.md). Herdr planner and reviewer
+run Bash in Claude Code's [read-only sandbox](skills/skad-squad/references/roles.md#read-only-sandbox),
+which needs bubblewrap and socat on Linux ([INSTALL.md, step 1](../../INSTALL.md)).
 From a stable checkout, run:
 
 ```sh
@@ -139,6 +141,7 @@ bash methodology/skad-squad/tests/check-roles.sh
 bash methodology/skad-squad/tests/test-install.sh
 bash methodology/skad-squad/tests/test-squad.sh
 bash methodology/skad-squad/tests/test-check-setup.sh
+SKAD_SQUAD_LIVE_SANDBOX=1 bash methodology/skad-squad/tests/test-sandbox-live.sh  # opt-in, see below
 ```
 
 Installer tests use only a temporary HOME. The `squad` helper test runs the
@@ -153,3 +156,9 @@ and in the root AGENTS.md / CLAUDE.md, INSTALL.md and setup checker. If
 line, comments with `#`) to the local scan without printing them. It does not create that file.
 The [triage test](tests/triage-cases.md) is a written walkthrough, not a trial
 with independent agents or a live Herdr Desktop test.
+The opt-in sandbox test (`make skad-squad-sandbox-live`) generates the planner's sandbox
+settings with `squad launch` and a fake `herdr`, then runs a real, logged-in Claude Code with
+Haiku (at most $0.30) to check from outside that writes to the worktree, commits, network and a
+`dangerouslyDisableSandbox` retry are blocked while git reads, temp files, this repo's `make test`
+and the report write work, and that Claude Code refuses to start without the sandbox. It never
+changes `~/.claude` settings, prints SKIP without the opt-in, and is not part of `make test` or CI.

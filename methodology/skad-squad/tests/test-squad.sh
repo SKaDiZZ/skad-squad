@@ -104,18 +104,62 @@ def template_parts(role):
     body = text.split("---", 2)[2].strip()
     return kind, args, body
 
-with tempfile.TemporaryDirectory(prefix="squad-test-") as temporary:
+def settings_split(argv):
+    # The argv without its `--settings VALUE` pairs (or `--settings=VALUE`), and those values.
+    rest, values, index = [], [], 0
+    while index < len(argv):
+        if argv[index] == "--settings":
+            values.append(argv[index + 1] if index + 1 < len(argv) else None)
+            index += 2
+            continue
+        if argv[index].startswith("--settings="):
+            values.append(argv[index].split("=", 1)[1])
+        else:
+            rest.append(argv[index])
+        index += 1
+    return rest, values
+
+def stub(path, body="exit 0"):
+    path.write_text("#!/bin/sh\n" + body + "\n")
+    path.chmod(0o755)
+
+with tempfile.TemporaryDirectory(prefix="squad-test-") as temporary, \
+        tempfile.TemporaryDirectory(prefix="squad-home-") as home_directory:
     base = Path(temporary) / "spaces in path"
     fake_bin = base / "fake bin"
     fake_bin.mkdir(parents=True)
     herdr = fake_bin / "herdr"
     herdr.write_text(f"#!{sys.executable}\n" + FAKE_HERDR)
     herdr.chmod(0o755)
-    home = base / "home"
-    home.mkdir()
+    # Read-only roles need the OS sandbox: stub Linux with bubblewrap and socat, so the
+    # result does not depend on the machine; refusal cases below use other PATHs.
+    stub(fake_bin / "uname", 'printf "%s\\n" "${FAKE_UNAME:-Linux}"')
+    stub(fake_bin / "bwrap")
+    stub(fake_bin / "socat")
+    # Herdr types the role's argv into a shell, so the generated settings path must be plain:
+    # HOME (and the private state below it) has no spaces, unlike the repo and worktree.
+    home = Path(home_directory)
+    state_root = home / ".local/share/skad-squad"
     # Keep only PATH entries without a real herdr, so the fake is the only one reachable.
     clean_path = [entry for entry in os.environ.get("PATH", os.defpath).split(os.pathsep)
                   if entry and not os.access(os.path.join(entry, "herdr"), os.X_OK)]
+    # PATHs without the real bwrap, socat or sandbox-exec: the fake herdr, chosen stubs and
+    # links to the tools squad needs.
+    tools = base / "tools"
+    tools.mkdir()
+    for tool in ("bash", "zsh", "git", "jq", "awk", "mktemp", "cat", "rm", "dirname", "basename", "sleep", "mkdir", "mv"):
+        found = shutil.which(tool, path=os.pathsep.join(clean_path))
+        if found:
+            (tools / tool).symlink_to(found)
+    herdr_only = base / "herdr only"
+    herdr_only.mkdir()
+    (herdr_only / "herdr").symlink_to(herdr)
+    def sandbox_path(system, *present):
+        directory = Path(tempfile.mkdtemp(prefix="stubs-", dir=base))
+        stub(directory / "uname", f'printf "%s\\n" "{system}"')
+        for tool in present:
+            stub(directory / tool)
+        return os.pathsep.join([str(herdr_only), str(directory), str(tools)])
     log = base / "herdr-calls.jsonl"
     scenario_path = base / "scenario.json"
     env = {key: value for key, value in os.environ.items() if not key.startswith(("HERDR_", "SQUAD_", "GIT_"))}
@@ -130,8 +174,33 @@ with tempfile.TemporaryDirectory(prefix="squad-test-") as temporary:
     worktree = base / "repo-wt" / "task one"
     subprocess.run(git + ["-C", str(repo), "worktree", "add", "-q", "-b", "feat/task", str(worktree)], env=env, check=True)
     worktree_real = os.path.realpath(worktree)
-    state = base / "state" / "repo" / "task"
+    state = state_root / "interactive" / "repo" / "task"
     state.mkdir(parents=True)
+    state_root_real = os.path.realpath(state_root)
+
+    def git_dirs(path):
+        # The physical git dir and common dir of a work tree, as git reports them.
+        output = subprocess.run(git + ["-C", str(path), "rev-parse", "--git-dir", "--git-common-dir"],
+                                env=env, check=True, text=True, capture_output=True).stdout.splitlines()
+        return [os.path.realpath(os.path.join(path, line)) for line in output]
+
+    def expected_settings(*denied):
+        return {"sandbox": {"enabled": True, "failIfUnavailable": True, "allowUnsandboxedCommands": False,
+                            "autoAllowBashIfSandboxed": True,
+                            "filesystem": {"allowWrite": [state_root_real], "denyWrite": sorted(set(denied))},
+                            "network": {"allowedDomains": []}}}
+
+    def load_settings(path):
+        # The generated settings with denyWrite sorted; None if missing, unreadable or with duplicates.
+        try:
+            settings = json.loads(Path(path).read_text())
+            denied = settings["sandbox"]["filesystem"]["denyWrite"]
+        except (OSError, ValueError, KeyError, TypeError):
+            return None
+        if len(denied) != len(set(denied)):
+            return None
+        settings["sandbox"]["filesystem"]["denyWrite"] = sorted(denied)
+        return settings
 
     def run(*args, scenario=None, extra_env=None, drop_env=(), shell=None):
         log.write_text("")
@@ -191,12 +260,21 @@ with tempfile.TemporaryDirectory(prefix="squad-test-") as temporary:
     # launch and prompt without --wait return only once herdr observed the turn start.
     started = ["--wait", "--until", "working", "--until", "blocked", "--until", "done", "--timeout", "30000"]
 
-    # Launch every role from its template.
+    # Launch every role from its template. Planner and reviewer get exactly one --settings with a
+    # generated sandbox file next to the brief; implementers launch with the template args only.
+    worktree_git_dir, common_dir = git_dirs(worktree)
+    def agent_args(start, name, kind):
+        head = ["agent", "start", name, "--kind", kind, "--pane", "w1:p9", "--timeout", "60000", "--"]
+        if len(start) != 1 or start[0][:len(head)] != head:
+            return None
+        return start[0][len(head):]
     for role in roles:
         kind, args, body = template_parts(role)
         role_brief = state / f"{role}-brief.md"
         role_brief.write_text(f"Brief for {role}: criteria and plan.\n")
         name = f"task-{role}"
+        sandboxed = role in ("planner", "reviewer")
+        settings_path = os.path.realpath(state / f"{role}-sandbox.json")
         result, calls = run("launch", role, name, str(worktree), str(role_brief))
         tab_create = called(calls, "tab", "create")
         start = called(calls, "agent", "start")
@@ -205,10 +283,13 @@ with tempfile.TemporaryDirectory(prefix="squad-test-") as temporary:
             launched = json.loads(result.stdout)
         except ValueError:
             launched = {}
+        launched_args = agent_args(start, name, kind)
+        rest, values = settings_split(launched_args or [])
         check(result.returncode == 0
               and tab_create == [["tab", "create", "--workspace", "w1", "--cwd", worktree_real,
                                   "--label", name, "--no-focus"]]
-              and start == [["agent", "start", name, "--kind", kind, "--pane", "w1:p9", "--timeout", "60000", "--", *args]]
+              and launched_args is not None and rest == args
+              and (values == [settings_path] if sandboxed else launched_args == args)
               and len(prompt) == 1 and prompt[0][2] == name
               and prompt[0][3] == assignment(body, role, role_brief, state / f"{role}-report.md")
               and prompt[0][4:] == started
@@ -217,9 +298,17 @@ with tempfile.TemporaryDirectory(prefix="squad-test-") as temporary:
               and launched == {"name": name, "role": role, "kind": kind, "workspace": "w1", "tab": "w1:t9",
                                "pane": "w1:p9", "worktree": worktree_real, "brief": os.path.realpath(role_brief),
                                "report": os.path.realpath(state / f"{role}-report.md"), "coordinator": "w1:p1",
-                               "effort": args[args.index("--effort") + 1] if "--effort" in args else ""},
-              f"launch {role} records tab create, agent start argv equal to template args minus `--`, "
-              "prompt containing body and brief file" + ("" if result.returncode == 0 else f" ({result.stderr.strip()})"))
+                               "effort": args[args.index("--effort") + 1] if "--effort" in args else "",
+                               "sandbox_settings": settings_path if sandboxed else ""},
+              f"launch {role} records tab create, agent start argv equal to template args minus `--`"
+              + (" plus one --settings" if sandboxed else ", unchanged")
+              + ", prompt containing body and brief file" + ("" if result.returncode == 0 else f" ({result.stderr.strip()})"))
+        if sandboxed:
+            check(load_settings(settings_path) == expected_settings(worktree_real, worktree_git_dir, common_dir, settings_path),
+                  f"{role}: sandbox settings fail closed, allow writes only to private state, deny the worktree, "
+                  "its git dir, the common git dir and the settings file itself, and allow no network")
+        else:
+            check(not os.path.exists(settings_path), f"{role}: no sandbox settings file is written")
         if role == "planner":
             check("criteria and plan" not in prompt[0][3] and f"Report path: {os.path.realpath(state)}/planner-report.md"
                   in prompt[0][3], "prompt names brief and report paths, not brief contents")
@@ -232,21 +321,45 @@ with tempfile.TemporaryDirectory(prefix="squad-test-") as temporary:
         result, calls = run("launch", "reviewer", "task-reviewer", str(worktree), str(named))
         derived[brief_name] = result.returncode == 0 and json.loads(result.stdout)["report"] == os.path.realpath(state / report_name)
     check(all(derived.values()), "report derived from <role>-brief.md, or <stem>-report.md for other names")
-    custom = base / "other state" / "custom report.md"
+    custom = state_root / "other state" / "custom report.md"
     result, calls = run("launch", "planner", "task-planner", "--report", str(custom), str(worktree), str(brief))
     custom_ok = (result.returncode == 0 and json.loads(result.stdout)["report"] == os.path.realpath(custom)
                  and f"Report path: {os.path.realpath(custom)}" in called(calls, "agent", "prompt")[0][3])
     result, calls = run("launch", "planner", "task-planner", str(worktree), str(brief), "--report", str(worktree / "r.md"))
     check(custom_ok and result.returncode == 2 and not called(calls, "tab", "create"),
           "--report overrides; a report inside the worktree → exit 2")
-    escape = base / "state" / ".." / "repo-wt" / "task one" / "new dir" / "r.md"
+    # From private state up to / with .., then down into the worktree.
+    escape = Path(str(state_root) + "/.." * (len(Path(state_root_real).parts) - 1) + str(worktree) + "/new dir/r.md")
     result, calls = run("launch", "planner", "task-planner", "--report", str(escape), str(worktree), str(brief))
     escaped = result.returncode == 2 and "outside the worktree" in result.stderr and not called(calls, "tab", "create")
-    dotted = base / "state" / "not yet" / ".." / "." / "dotted-report.md"
+    dotted = state_root / "not yet" / ".." / "." / "dotted-report.md"
     result, calls = run("launch", "planner", "task-planner", "--report", str(dotted), str(worktree), str(brief))
     check(escaped and result.returncode == 0
-          and json.loads(result.stdout)["report"] == os.path.realpath(base / "state" / "dotted-report.md"),
+          and json.loads(result.stdout)["report"] == os.path.realpath(state_root / "dotted-report.md"),
           "--report is resolved before the worktree check: a ../ escape into the worktree → exit 2")
+
+    # A sandboxed role can write only inside ~/.local/share/skad-squad, so its report must be there;
+    # implementers keep any report outside the worktree.
+    outside_report = base / "other state" / "custom report.md"
+    outside_brief_dir = home / "briefs"
+    outside_brief_dir.mkdir()
+    outside_brief = outside_brief_dir / "planner-brief.md"
+    outside_brief.write_text("Brief outside private state.\n")
+    escape_state = state_root / ".." / "elsewhere-report.md"
+    refused_reports = [run("launch", role, f"task-{role}", *report, str(worktree), str(role_brief))
+                       for role in ("planner", "reviewer")
+                       for report, role_brief in ((("--report", str(outside_report)), brief),
+                                                  (("--report", str(escape_state)), brief),
+                                                  ((), outside_brief))]
+    implementer_report, implementer_calls = run("launch", "implementer", "task-implementer", "--report",
+                                                str(outside_report), str(worktree), str(brief))
+    check(all(r.returncode == 2 and "~/.local/share/skad-squad" in r.stderr and not called(c, "tab", "create")
+              for r, c in refused_reports) and len(refused_reports) == 6
+          and not (outside_brief_dir / "planner-sandbox.json").exists()
+          and implementer_report.returncode == 0
+          and json.loads(implementer_report.stdout)["report"] == os.path.realpath(outside_report),
+          "planner/reviewer report outside ~/.local/share/skad-squad (explicit, ../ escape or derived from the brief) "
+          "→ exit 2, no tab create; implementers keep it")
 
     # Validation happens before any tab is created.
     inside_brief = worktree / "brief.md"
@@ -281,6 +394,19 @@ with tempfile.TemporaryDirectory(prefix="squad-test-") as temporary:
     check(all(r.returncode == 0 and called(c, "tab", "create")[0][5] == os.path.realpath(repo) for r, c in accepted)
           and linked.returncode == 0 and called(linked_calls, "tab", "create")[0][5] == worktree_real,
           "planner accepts the main checkout; implementer accepts the linked worktree")
+    # The sandbox denies writes to the launch directory (the tab's cwd), its work tree and git dirs.
+    main_git_dir, main_common_dir = git_dirs(repo)
+    planner_settings = os.path.realpath(state / "planner-sandbox.json")
+    denied_settings = {}
+    for label, path in (("main checkout", repo), ("subdirectory", subdirectory)):
+        result, calls = run("launch", "planner", "task-planner", str(path), str(brief))
+        denied_settings[label] = load_settings(planner_settings) if result.returncode == 0 else None
+    check(main_git_dir == main_common_dir
+          and denied_settings["main checkout"] == expected_settings(os.path.realpath(repo), main_git_dir, planner_settings)
+          and denied_settings["subdirectory"] == expected_settings(
+              os.path.realpath(subdirectory), os.path.realpath(repo), main_git_dir, planner_settings),
+          "planner in the main checkout or a subdirectory: denyWrite names the launch directory, the work tree "
+          "and its .git once each")
 
     # A template whose command does not start with claude or codex (e.g. an env prefix) is rejected.
     bad_templates = base / "bad templates"
@@ -299,8 +425,9 @@ with tempfile.TemporaryDirectory(prefix="squad-test-") as temporary:
     expected = list(reviewer_args)
     if "--effort" in expected:
         expected[expected.index("--effort") + 1] = "xhigh"
+    rest, values = settings_split(start[0][start[0].index("--") + 1:] if start else [])
     check(result.returncode == 0 and "--effort" in reviewer_args and start
-          and start[0][start[0].index("--") + 1:] == expected and json.loads(result.stdout)["effort"] == "xhigh",
+          and rest == expected and len(values) == 1 and json.loads(result.stdout)["effort"] == "xhigh",
           "launch --effort xhigh replaces the template's --effort in the argv and records it in the JSON")
     no_effort = base / "no effort templates"
     no_effort.mkdir()
@@ -314,12 +441,14 @@ with tempfile.TemporaryDirectory(prefix="squad-test-") as temporary:
     result, calls = run("launch", "planner", "task-planner", str(worktree), str(brief), "--effort", "max",
                         extra_env={"SQUAD_TEMPLATES_DIR": str(no_effort)})
     start = called(calls, "agent", "start")
-    appended = (result.returncode == 0 and start and start[0][start[0].index("--") + 1:] == stripped_args + ["--effort", "max"]
+    rest, values = settings_split(start[0][start[0].index("--") + 1:] if start else [])
+    appended = (result.returncode == 0 and rest == stripped_args + ["--effort", "max"] and len(values) == 1
                 and json.loads(result.stdout)["effort"] == "max")
     result, calls = run("launch", "planner", "task-planner", str(worktree), str(brief),
                         extra_env={"SQUAD_TEMPLATES_DIR": str(no_effort)})
     start = called(calls, "agent", "start")
-    check(appended and result.returncode == 0 and start[0][start[0].index("--") + 1:] == stripped_args
+    rest, values = settings_split(start[0][start[0].index("--") + 1:] if start else [])
+    check(appended and result.returncode == 0 and rest == stripped_args and len(values) == 1
           and json.loads(result.stdout)["effort"] == "",
           "launch --effort appends it when the template has none; without --effort the argv is unchanged and effort is empty")
     invalid_efforts = [run("launch", "reviewer", "task-reviewer", *option, str(worktree), str(brief))
@@ -339,6 +468,93 @@ with tempfile.TemporaryDirectory(prefix="squad-test-") as temporary:
     check(refused_codex and result.returncode == 0 and json.loads(result.stdout)["effort"] == ""
           and called(calls, "agent", "start")[0][-2:] == ["--sandbox", "read-only"],
           "launch --effort on a codex template → exit 2, no tab create; without it codex launches unchanged")
+    check(json.loads(result.stdout or "{}").get("sandbox_settings") == "" and "Claude Code sandbox" in result.stderr,
+          "a codex reviewer template gets no --settings and squad says the Claude Code sandbox does not apply")
+
+    # Fail closed: planner and reviewer never start without an OS sandbox or with a template that
+    # could replace or bypass the generated settings; squad refuses before opening a tab (exit 3).
+    for leftover in state.glob("*-sandbox.json"):
+        leftover.unlink()
+    def refused_before_tab(result, calls, *words):
+        return (result.returncode == 3 and not called(calls, "tab", "create") and not called(calls, "agent", "start")
+                and all(word in result.stderr for word in words) and not list(state.glob("*-sandbox.json")))
+    missing = {
+        "Linux without bwrap": (sandbox_path("Linux", "socat"), ("bwrap",)),
+        "Linux without socat": (sandbox_path("Linux", "bwrap"), ("socat",)),
+        "Linux without either": (sandbox_path("Linux"), ("bwrap", "socat")),
+        "macOS without sandbox-exec": (sandbox_path("Darwin", "bwrap", "socat"), ("sandbox-exec",)),
+        "unsupported OS": (sandbox_path("FreeBSD", "bwrap", "socat", "sandbox-exec"), ("FreeBSD",)),
+    }
+    for label, (path, words) in missing.items():
+        outcomes = [run("launch", role, f"task-{role}", str(worktree), str(brief), extra_env={"PATH": path})
+                    for role in ("planner", "reviewer")]
+        check(all(refused_before_tab(result, calls, *words) for result, calls in outcomes),
+              f"{label}: planner and reviewer refused with exit 3 before any tab, no settings written")
+    macos, macos_calls = run("launch", "planner", "task-planner", str(worktree), str(brief),
+                             extra_env={"PATH": sandbox_path("Darwin", "sandbox-exec")})
+    rest, values = settings_split(agent_args(called(macos_calls, "agent", "start"), "task-planner", "claude") or [])
+    unsandboxed = {role: run("launch", role, f"task-{role}", str(worktree), str(brief),
+                             extra_env={"PATH": sandbox_path("Linux")})
+                   for role in ("implementer-simple", "implementer", "implementer-sensitive")}
+    check(macos.returncode == 0 and values == [planner_settings]
+          and all(result.returncode == 0
+                  and agent_args(called(calls, "agent", "start"), f"task-{role}", "claude") == template_parts(role)[1]
+                  for role, (result, calls) in unsandboxed.items()),
+          "macOS with sandbox-exec launches the planner sandboxed; implementers launch unchanged without any sandbox tool")
+    for leftover in state.glob("*-sandbox.json"):
+        leftover.unlink()
+
+    unsafe_templates = base / "unsafe templates"
+    unsafe_templates.mkdir()
+    # Template flags that would replace the generated settings, bypass permissions or add writable dirs,
+    # and the word the refusal names.
+    unsafe_flags = {"--settings /tmp/other.json": "--settings", "--settings={}": "--settings",
+                    "--setting-sources user --settings x.json": "--settings",
+                    "--dangerously-skip-permissions": "--dangerously-skip-permissions",
+                    "--allow-dangerously-skip-permissions": "--allow-dangerously-skip-permissions",
+                    "--permission-mode bypassPermissions": "bypassPermissions",
+                    "--permission-mode=bypassPermissions": "bypassPermissions", "--add-dir /tmp": "--add-dir"}
+    for flags, word in unsafe_flags.items():
+        for role in ("planner", "reviewer"):
+            text = (templates_dir / f"{template_prefix}{role}.md").read_text()
+            (unsafe_templates / f"{template_prefix}{role}.md").write_text(text.replace(" --strict-mcp-config", f" {flags} --strict-mcp-config", 1))
+        outcomes = [run("launch", role, f"task-{role}", str(worktree), str(brief),
+                        extra_env={"SQUAD_TEMPLATES_DIR": str(unsafe_templates)}) for role in ("planner", "reviewer")]
+        check(all(refused_before_tab(result, calls, word) for result, calls in outcomes),
+              f"planner/reviewer template with {flags} → exit 3 before any tab, no settings written")
+
+    spaced = state_root / "interactive" / "repo" / "task two" / "planner-brief.md"
+    spaced.parent.mkdir(parents=True)
+    spaced.write_text("Brief in a folder with a space.\n")
+    shell_chars = state_root / "interactive" / "repo" / "task{a,b}" / "planner-brief.md"
+    shell_chars.parent.mkdir(parents=True)
+    shell_chars.write_text("Brief in a folder with brace characters.\n")
+    for unsafe in (spaced, shell_chars):
+        result, calls = run("launch", "planner", "task-planner", str(worktree), str(unsafe))
+        check(result.returncode == 3 and not called(calls, "tab", "create") and os.path.realpath(unsafe.parent) in result.stderr
+              and not (unsafe.parent / "planner-sandbox.json").exists(),
+              f"a sandbox settings path Herdr would type unquoted ({unsafe.parent.name}) → exit 3 before any tab")
+
+    result, calls = run("launch", "planner", "task-planner", "--report", str(state / "planner-sandbox.json"),
+                        str(worktree), str(brief))
+    check(result.returncode == 2 and not called(calls, "tab", "create") and not (state / "planner-sandbox.json").exists(),
+          "a report path equal to the generated sandbox settings → exit 2 before any tab")
+
+    # The folders the sandbox may write must exist before Claude Code starts (bubblewrap ignores
+    # missing paths): launch creates ~/.local/share/skad-squad and the report's folder.
+    fresh_home = Path(tempfile.mkdtemp(prefix="fresh-home-"))
+    try:
+        fresh_brief = fresh_home / "planner-brief.md"
+        fresh_brief.write_text("Brief.\n")
+        fresh_report = fresh_home / ".local/share/skad-squad/interactive/new/planner-report.md"
+        result, calls = run("launch", "planner", "task-planner", "--report", str(fresh_report), str(worktree),
+                            str(fresh_brief), extra_env={"HOME": str(fresh_home)})
+        settings = load_settings(fresh_home / "planner-sandbox.json")
+        check(result.returncode == 0 and fresh_report.parent.is_dir() and settings is not None
+              and settings["sandbox"]["filesystem"]["allowWrite"] == [os.path.realpath(fresh_home / ".local/share/skad-squad")],
+              "launch creates private state and the report's folder, and allows writes to that private state")
+    finally:
+        shutil.rmtree(fresh_home)
 
     taken = {"agent list": ok({"type": "agent_list", "agents": [
         {"name": "task-planner", "agent_status": "idle", "workspace_id": "w1", "tab_id": "w1:t4", "pane_id": "w1:p4"}]})}

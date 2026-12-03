@@ -32,8 +32,11 @@ with tempfile.TemporaryDirectory(prefix="check-setup-test-") as temporary:
         path.write_text("#!/bin/sh\n" + body + "\n")
         path.chmod(0o755)
 
-    for tool in ("git", "claude", "jq"):
+    for tool in ("git", "claude", "jq", "socat"):
         stub(tool)
+    # The OS sandbox for planner and reviewer: Linux with a working bubblewrap unless overridden.
+    stub("uname", 'printf "%s\\n" "${FAKE_UNAME-Linux}"')
+    stub("bwrap", 'exit "${FAKE_BWRAP_RC-0}"')
     # Shell builtins only: the stub PATH has no other tools.
     stub("herdr", '''case "$1" in
   --version) printf '%s\\n' "${FAKE_HERDR_VERSION-herdr 0.8.2}" ;;
@@ -97,7 +100,56 @@ esac''')
           "herdr missing → no version line (and herdr on PATH stays ✗)")
     (base / "herdr-parked").rename(bin_dir / "herdr")
 
-    results = (without, with_codex, without_claude, no_herdr, *(result for result, _ in versions.values()))
+    # Sandbox for planner and reviewer: bubblewrap and socat on Linux, sandbox-exec on macOS.
+    def sandbox_lines(lines):
+        return [line for line in lines if "sandbox" in line.lower() or "bubblewrap" in line.lower()]
+    sandbox_ready = sandbox_lines(with_lines)
+    check(any(line.startswith("✓ bubblewrap and socat") for line in sandbox_ready)
+          and any(line.startswith("✓ bubblewrap can create a sandbox") for line in sandbox_ready)
+          and not any(line.startswith(("✗", "⚠")) for line in sandbox_ready),
+          "Linux with bubblewrap and socat that can create a sandbox shows ✓")
+    sandbox_results = []
+    for tool in ("bwrap", "socat"):
+        (bin_dir / tool).rename(base / f"{tool}-parked")
+        result, lines = run()
+        sandbox_results.append(result)
+        check(any(line.startswith("✗ bubblewrap and socat") for line in lines) and result.returncode != 0
+              and (tool != "bwrap" or not any("can create a sandbox" in line for line in lines)),
+              f"Linux without {tool} → ✗ bubblewrap and socat, exit non-zero")
+        (base / f"{tool}-parked").rename(bin_dir / tool)
+    blocked, blocked_lines = run(FAKE_BWRAP_RC="1")
+    sandbox_results.append(blocked)
+    check(any(line.startswith("✗ bubblewrap can create a sandbox") and "user namespaces" in line for line in blocked_lines)
+          and blocked.returncode != 0,
+          "bubblewrap that cannot create a sandbox (blocked user namespaces) → ✗")
+    stub("sandbox-exec")
+    macos, macos_lines = run(FAKE_UNAME="Darwin")
+    (bin_dir / "sandbox-exec").unlink()
+    macos_missing, macos_missing_lines = run(FAKE_UNAME="Darwin")
+    other, other_lines = run(FAKE_UNAME="FreeBSD")
+    sandbox_results += [macos, macos_missing, other]
+    check(any(line.startswith("✓ sandbox-exec") for line in macos_lines)
+          and not any("bubblewrap" in line for line in macos_lines)
+          and failed_lines(macos_lines) == failed_lines(with_lines)
+          and any(line.startswith("✗ sandbox-exec") for line in macos_missing_lines),
+          "macOS: sandbox-exec ✓ when present, ✗ when missing; bubblewrap is not required")
+    check(any(line.startswith("✗") and "FreeBSD" in line and "sandbox" in line.lower() for line in other_lines),
+          "an OS without Claude Code's sandbox → ✗ naming it")
+    settings = home / ".claude" / "settings.json"
+    settings.write_text('{"sandbox": {"excludedCommands": ["docker *"]}, "permissions": {"additionalDirectories": ["/srv"]}}')
+    widened, widened_lines = run()
+    settings.write_text("{not json")
+    broken, broken_lines = run()
+    settings.unlink()
+    sandbox_results += [widened, broken]
+    check(any(line.startswith("⚠") and "sandbox.excludedCommands" in line and "permissions.additionalDirectories" in line
+              for line in widened_lines)
+          and failed_lines(widened_lines) == failed_lines(with_lines) and widened.returncode == with_codex.returncode
+          and not any(line.startswith("⚠") and "settings.json" in line for line in with_lines),
+          "user settings that widen every sandbox (excludedCommands, additionalDirectories) → ⚠ naming the keys, "
+          "exit code unaffected")
+
+    results = (without, with_codex, without_claude, no_herdr, *(result for result, _ in versions.values()), *sandbox_results)
     check(all((result.returncode != 0) == bool(failed_lines(result.stdout.splitlines())) for result in results),
           "exit code is non-zero iff a ✗ line exists")
 

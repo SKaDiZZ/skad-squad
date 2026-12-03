@@ -9,11 +9,11 @@ Do not change global configuration to force it.
 
 | Role | Native Claude | Native Codex (effort) | Herdr (CLI, model) |
 |---|---|---|---|
-| planner | opus, high | gpt-6.1-sol, high | Claude opus, high, dontAsk |
+| planner | opus, high | gpt-6.1-sol, high | Claude opus, high, dontAsk, sandboxed |
 | implementer-simple | sonnet, medium | gpt-6-luna, medium | Claude sonnet, medium |
 | implementer | opus, high | gpt-6.1-sol, high | Claude opus, high |
 | implementer-sensitive | opus, xhigh | gpt-6.1-sol, xhigh | Claude opus, xhigh |
-| reviewer | opus, high | gpt-6.1-sol, high | Claude opus, high, dontAsk |
+| reviewer | opus, high | gpt-6.1-sol, high | Claude opus, high, dontAsk, sandboxed |
 
 Planner and reviewer use Opus in all Claude dispatches.
 When the implementer was implementer-sensitive, the reviewer runs at xhigh (Herdr
@@ -48,12 +48,14 @@ security, critical architecture, irreversible changes and deployment require
 escalation. If implementer-simple discovers them, it stops writing and returns the
 assignment to the coordinator; it does not decide a design independently.
 
-Native Claude disables editing for planner/reviewer, but Bash and MCP remain
-subject to the read-only contract; they do not provide technical isolation.
+Native Claude planner and reviewer are not sandboxed: they deny editing tools, but their
+Bash and MCP rest on the read-only contract, because native sub-agents share the
+coordinator's process and sandbox settings and agent frontmatter cannot carry a sandbox.
+Herdr is the enforced path ([read-only sandbox](#read-only-sandbox)).
 The contract allows one write outside the worktree for every role: its report
 file in private state, written with Bash when editing tools are disabled.
-Native Codex does not offer per-agent sandboxing in the API described here;
-the TOML is an instruction source, not a permission guarantee. In Herdr, implementers
+Native Codex sub-agents inherit the parent's sandbox and approval settings, which an agent
+file cannot replace; the TOML is an instruction source, not a permission guarantee. In Herdr, implementers
 run Claude Code with `--dangerously-skip-permissions` so edits, tests and commits do
 not stop at invisible approvals, and deny
 `Agent,AskUserQuestion,ExitPlanMode,Workflow,Artifact,SendMessage`;
@@ -63,13 +65,47 @@ expand scope or authorise new actions: the contract limits them to the assignmen
 The first bypass launch on a machine may show Claude Code's one-time confirmation
 dialog (`agent_not_ready`); ask the user before accepting it.
 
-In Herdr, planner and reviewer use `--permission-mode dontAsk`, allow
+In Herdr, planner and reviewer use `--permission-mode dontAsk` and `--setting-sources user`, allow
 `Bash,Read,Grep,Glob,WebFetch,WebSearch` and deny
 `Edit,Write,NotebookEdit,Agent,Skill,AskUserQuestion,ExitPlanMode,Workflow,Artifact,SendMessage`.
 Both commands end in ` --`; Herdr drops it because the brief is sent with `herdr agent prompt`.
-They do not use plan mode. Bash remains unrestricted: read-only is a role contract,
-not technical isolation.
+They do not use plan mode, and their Bash runs in a [read-only sandbox](#read-only-sandbox).
 Every Herdr role also starts with `--strict-mcp-config` and no `--mcp-config`, so it loads
 no MCP servers or their instructions: roles never use the tracker, and the coordinator
 copies the criteria into the brief.
 Native Claude agents retain their frontmatter and their own limits.
+
+## Read-only sandbox
+
+In Herdr, `squad launch` adds exactly one `--settings` to the planner's and reviewer's command:
+a file it writes next to the brief (`<stem>-sandbox.json`) that runs every Bash command, and the
+processes it starts, in Claude Code's OS sandbox (bubblewrap and socat on Linux, Seatbelt on macOS).
+
+- Bash writes only to `~/.local/share/skad-squad` and the per-user temp folder: never to the launch
+  folder, its work tree, its git dir or the shared git dir (no commits, branches or index changes),
+  nor to the settings file. Their report must therefore be in `~/.local/share/skad-squad`.
+- Bash has no network (`git push`, `gh`, `curl` fail) and cannot open Unix sockets.
+- It fails closed. `squad launch` refuses (exit 3, before opening a tab) without the OS sandbox,
+  with a template that has `--settings`, `--add-dir` or a bypass flag (a second `--settings`
+  silently replaces the first), or with a settings path that needs shell quoting. Claude Code
+  refuses to start when the sandbox cannot, and ignores `dangerouslyDisableSandbox`.
+- `--setting-sources user` keeps the repository's `.claude/settings*.json` (hooks, permissions,
+  env, sandbox entries) from loading; with the sandbox set from `--settings`, Claude Code ignores
+  project entries that would loosen it anyway.
+
+Limits:
+
+- Only Bash is sandboxed: Read, Grep and Glob read whatever the user can, and WebFetch and
+  WebSearch keep their own network access.
+- Herdr's control socket is a Unix socket, so a sandboxed planner or reviewer cannot run
+  `herdr agent prompt`: its notification or Question does not reach the coordinator, which
+  relies on `squad wait`, the report file and `squad read` ([Herdr](herdr.md#follow-up-verification-and-cleanup)).
+- Private state is one writable folder: a role can change other runs' briefs, reports and
+  `install-manifest.json`.
+- Your `~/.claude/settings.json` still loads: its sandbox lists (`excludedCommands`, `allowWrite`,
+  `allowedDomains`, `allowAllUnixSockets`) and `permissions.additionalDirectories` widen the roles'
+  sandbox too, and `scripts/check-setup.sh` warns about them. Managed settings outrank `--settings`.
+- A project's tests that need `~/.cache`, another writable folder or the network fail inside
+  the sandbox; the reviewer reports them as checks not run.
+- Native dispatch and Codex templates are not sandboxed (see above); `squad launch` says so for
+  a codex planner or reviewer template.

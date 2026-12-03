@@ -27,9 +27,16 @@ Commands:
       (<stem>-report.md for other names); a --report PATH is resolved, .. included,
       and must also be outside the worktree. --effort LEVEL (low, medium, high, xhigh
       or max) replaces the --effort of a claude template, or appends it when absent;
-      codex templates refuse it. Returns once herdr observes the role's turn start
-      (working, or already blocked or done), so a following wait settles only when
-      that turn ends. Prints one JSON line, with the effective effort.
+      codex templates refuse it. Planner and reviewer (claude templates) run Bash in
+      Claude Code's OS sandbox: launch writes <stem>-sandbox.json next to the brief and
+      appends one --settings with it (writes only to ~/.local/share/skad-squad and temp,
+      no network); their report must be inside ~/.local/share/skad-squad. Before any tab
+      it refuses (exit 3) a Linux without bwrap and socat, a macOS without sandbox-exec,
+      another OS, a template with --settings, --add-dir or a bypass flag, and a settings
+      path that would need shell quoting. Returns once herdr observes the role's turn
+      start (working, or already blocked or done), so a following wait settles only when
+      that turn ends. Prints one JSON line, with the effective effort and the sandbox
+      settings path (empty for unsandboxed roles).
   prompt [--wait] [--timeout MS] <name> (<text> | --file PATH)
       Send follow-up text to a live role and return once its turn starts, as launch;
       with --wait, print the settled status.
@@ -52,7 +59,8 @@ Options may appear anywhere; -- ends options.
 
 Exit codes:
   0 ok; 1 unexpected herdr error; 2 usage or validation; 3 environment (outside Herdr,
-  missing tool or template, server down); 4 name taken or close refused; 5 agent not
+  missing tool or template, server down, no OS sandbox or an unsafe template or path for
+  planner/reviewer); 4 name taken or close refused; 5 agent not
   found; 6 needs attention (blocked); 7 prompt stalled (launch or prompt saw no turn start:
   no state change within 5 s, or no working, blocked or done within 30 s); 124 wait
   timeout or still working.
@@ -218,6 +226,68 @@ submit_started() {
     esac
 }
 
+# Planner and reviewer run Bash in Claude Code's OS sandbox, set by the one --settings that launch
+# adds. Refuse (exit 3, before any tab) a template flag that would replace, widen or bypass it, and
+# an OS without the sandbox: Claude Code also refuses to start then (failIfUnavailable).
+sandbox_preflight() {
+    local role=$1 template=$2 arg system missing=
+    shift 2
+    for arg in "$@"; do
+        case $arg in
+            --settings | --settings=* | --add-dir | --add-dir=* | --dangerously-skip-permissions | \
+                --allow-dangerously-skip-permissions | --permission-mode=bypassPermissions | bypassPermissions)
+                die 3 "$template has $arg, which would replace, widen or bypass the sandbox squad adds for the $role; remove it (references/roles.md)" ;;
+        esac
+    done
+    system=$(uname -s 2>/dev/null || true)
+    case $system in
+        Linux)
+            command -v bwrap >/dev/null 2>&1 || missing="bwrap"
+            command -v socat >/dev/null 2>&1 || missing="${missing:+$missing and }socat"
+            [ -z "$missing" ] ||
+                die 3 "the $role runs Bash in Claude Code's sandbox, which needs bubblewrap and socat on Linux; $missing not on PATH. Install them with the user's consent (INSTALL.md, step 1); refusing to start the $role unsandboxed"
+            ;;
+        Darwin)
+            command -v sandbox-exec >/dev/null 2>&1 ||
+                die 3 "the $role runs Bash in Claude Code's sandbox, which needs sandbox-exec on macOS; it is not on PATH, so refusing to start the $role unsandboxed"
+            ;;
+        *) die 3 "Claude Code's sandbox supports Linux and macOS, not '${system:-unknown}'; refusing to start the $role unsandboxed" ;;
+    esac
+}
+
+# The sandbox settings file next to the brief: <role>-brief.md -> <role>-sandbox.json, other names
+# -> <stem>-sandbox.json. Herdr types the argv into the pane's shell, so the path must need no quoting.
+sandbox_settings_path() {
+    local brief=$1 stem path pattern='^/[A-Za-z0-9._/+@:-]+$'
+    stem=$(basename "$brief")
+    case $stem in
+        *-brief.md) stem=${stem%-brief.md} ;;
+        *) stem=${stem%.*} ;;
+    esac
+    path="$(dirname "$brief")/$stem-sandbox.json"
+    [[ $path =~ $pattern ]] ||
+        die 3 "the sandbox settings path $path needs shell quoting, but Herdr types it unquoted; keep the brief in a private state folder whose path has only letters, digits and ._/+@:-"
+    printf '%s\n' "$path"
+}
+
+# Write the settings atomically: Bash sandboxed or refused (never unsandboxed), writes only to private
+# state and temp, never to the launch directory, its work tree, git dir, common git dir or this file;
+# no network.
+write_sandbox_settings() {
+    local path=$1 state_root=$2 worktree=$3 top=$4 git_dir=$5 common_dir=$6 temporary
+    temporary=$(mktemp "$(dirname "$path")/.sandbox.XXXXXX") || die 3 "cannot write the sandbox settings next to $path"
+    if ! jq -n --arg state "$state_root" --arg settings "$path" --arg worktree "$worktree" --arg top "$top" \
+        --arg git_dir "$git_dir" --arg common_dir "$common_dir" \
+        '{sandbox: {enabled: true, failIfUnavailable: true, allowUnsandboxedCommands: false,
+                    autoAllowBashIfSandboxed: true,
+                    filesystem: {allowWrite: [$state],
+                                 denyWrite: ([$worktree, $top, $git_dir, $common_dir, $settings] | unique)},
+                    network: {allowedDomains: []}}}' >"$temporary" || ! mv -f "$temporary" "$path"; then
+        rm -f "$temporary"
+        die 3 "cannot write the sandbox settings $path"
+    fi
+}
+
 cmd_launch() {
     local positional=() report= effort=
     while [ $# -gt 0 ]; do
@@ -248,11 +318,11 @@ cmd_launch() {
         die 2 "worktree is not inside a git work tree: $worktree"
     local top git_dir common_dir
     top=$(cd "$worktree" && cd "$(git rev-parse --show-toplevel)" && pwd -P)
+    # A linked worktree has its own git dir; the main checkout's equals the common dir.
+    git_dir=$(cd "$worktree" && cd "$(git rev-parse --git-dir)" && pwd -P)
+    common_dir=$(cd "$worktree" && cd "$(git rev-parse --git-common-dir)" && pwd -P)
     case $role in
         implementer*)
-            # A linked worktree has its own git dir; the main checkout's equals the common dir.
-            git_dir=$(cd "$worktree" && cd "$(git rev-parse --git-dir)" && pwd -P)
-            common_dir=$(cd "$worktree" && cd "$(git rev-parse --git-common-dir)" && pwd -P)
             [ "$git_dir" != "$common_dir" ] ||
                 die 2 "implementers run only in a linked worktree, not the main checkout $top; create one with git worktree add (references/delivery.md#worktree)"
             ;;
@@ -274,6 +344,18 @@ cmd_launch() {
     case $report in
         "$top"/*) die 2 "the report must live in private state outside the worktree: $report" ;;
         "$brief") die 2 "the report path must differ from the brief: $report" ;;
+    esac
+    # Planner and reviewer Bash runs in Claude Code's sandbox, which writes only to private state.
+    local state_root=
+    case $role in
+        planner | reviewer)
+            mkdir -p "$HOME/.local/share/skad-squad" && state_root=$(cd "$HOME/.local/share/skad-squad" && pwd -P) ||
+                die 3 "cannot create private state $HOME/.local/share/skad-squad"
+            case $report in
+                "$state_root"/*) ;;
+                *) die 2 "the $role report must live in ~/.local/share/skad-squad ($state_root), the only folder its sandbox can write: $report" ;;
+            esac
+            ;;
     esac
 
     call agent list
@@ -323,6 +405,20 @@ cmd_launch() {
         die 2 "--effort applies only to claude templates; $template starts $kind, so set its effort in the template"
     fi
     effort=${effort:-$template_effort}
+    local settings=
+    if [ -n "$state_root" ]; then
+        if [ "$kind" = claude ]; then
+            sandbox_preflight "$role" "$template" ${args[@]+"${args[@]}"}
+            settings=$(sandbox_settings_path "$brief") || exit $?
+            [ "$report" != "$settings" ] || die 2 "the report path must differ from the sandbox settings: $report"
+            mkdir -p "$(dirname "$report")" || die 3 "cannot create the report's folder $(dirname "$report")"
+            write_sandbox_settings "$settings" "$state_root" "$worktree" "$top" "$git_dir" "$common_dir"
+            args+=(--settings "$settings")
+            note "sandbox settings for $name: $settings"
+        else
+            note "$template starts $kind: the Claude Code sandbox does not apply, so the $role is read-only only as far as $kind's own flags make it"
+        fi
+    fi
     local body
     body=$(awk '/^---$/{if (++n == 2) {body = 1; next}} body && (started || NF) {started = 1; print}' "$template")
 
@@ -360,9 +456,10 @@ cmd_launch() {
     note "sent the assignment to $name"
     jq -cn --arg name "$name" --arg role "$role" --arg kind "$kind" --arg workspace "$HERDR_WORKSPACE_ID" \
         --arg tab "$tab" --arg pane "$pane" --arg worktree "$worktree" --arg brief "$brief" \
-        --arg report "$report" --arg coordinator "$HERDR_PANE_ID" --arg effort "$effort" \
+        --arg report "$report" --arg coordinator "$HERDR_PANE_ID" --arg effort "$effort" --arg settings "$settings" \
         '{name: $name, role: $role, kind: $kind, workspace: $workspace, tab: $tab, pane: $pane,
-          worktree: $worktree, brief: $brief, report: $report, coordinator: $coordinator, effort: $effort}'
+          worktree: $worktree, brief: $brief, report: $report, coordinator: $coordinator, effort: $effort,
+          sandbox_settings: $settings}'
 }
 
 cmd_prompt() {
