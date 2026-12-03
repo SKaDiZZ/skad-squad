@@ -15,6 +15,13 @@ in every command below; never use `/tmp` or a worktree for methodology symlinks.
 1. **Check the two bootstrap tools:** `git --version && python3 --version`
    (Python 3.9+). If missing, ask before installing [Git](https://git-scm.com/downloads/)
    or [Python](https://www.python.org/downloads/).
+   Planner and reviewer run Bash in [Claude Code's sandbox](https://code.claude.com/docs/en/sandboxing),
+   and Herdr dispatch refuses to start them without it. macOS ships it (`sandbox-exec`). On Linux,
+   check `command -v bwrap socat`; if either is missing, ask before installing bubblewrap and socat
+   with the system's package manager (e.g. `sudo apt-get install bubblewrap socat`,
+   `sudo dnf install bubblewrap socat` or `sudo pacman -S bubblewrap socat`). If
+   `bwrap --ro-bind / / --unshare-net true` then fails, unprivileged user namespaces are blocked
+   (e.g. by Ubuntu's AppArmor policy): report it; changing that system policy is the user's call.
 
 2. **Clone or update.** For an existing folder, check origin and local changes
    before pulling; stop if it is another repo, a worktree or has changes:

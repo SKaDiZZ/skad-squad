@@ -22,14 +22,28 @@ Commands:
       Open a background tab in <worktree> (implementers: a linked git worktree, never
       the main checkout), start the role's agent from its template and send the
       template body plus an assignment naming the brief file, the worktree, the
-      report path and the coordinator ID. The brief stays in private state outside
+      report path and the coordinator ID (not for sandboxed roles, which cannot reach
+      Herdr's socket). The brief stays in private state outside
       the worktree; the report defaults to <role>-report.md next to <role>-brief.md
       (<stem>-report.md for other names); a --report PATH is resolved, .. included,
       and must also be outside the worktree. --effort LEVEL (low, medium, high, xhigh
       or max) replaces the --effort of a claude template, or appends it when absent;
-      codex templates refuse it. Returns once herdr observes the role's turn start
-      (working, or already blocked or done), so a following wait settles only when
-      that turn ends. Prints one JSON line, with the effective effort.
+      codex templates refuse it. Planner and reviewer (claude templates) run Bash in
+      Claude Code's OS sandbox: launch writes ~/.config/skad-squad/sandbox/<name>.json
+      (0600) and appends one --settings with it (writes only to the report file and
+      temp, never to any work tree of the repository or its git dirs; no network). Their
+      report must be inside ~/.local/share/skad-squad/interactive; launch creates it empty
+      (0600) and refuses (exit 2) a report elsewhere, a path through a symlink below that
+      folder, or an existing report that is not an empty regular file with one link.
+      Before any tab it refuses
+      (exit 3) a Linux without bwrap and socat, a macOS without sandbox-exec, another OS,
+      a template with --settings, --add-dir, a bypass flag, --mcp-config, --plugin-dir
+      or anything but one --setting-sources user, a settings path that would need shell
+      quoting or holds anything but a regular file, and a symlinked settings folder.
+      Returns once herdr observes the role's turn
+      start (working, or already blocked or done), so a following wait settles only when
+      that turn ends. Prints one JSON line, with the effective effort and the sandbox
+      settings path (empty for unsandboxed roles).
   prompt [--wait] [--timeout MS] <name> (<text> | --file PATH)
       Send follow-up text to a live role and return once its turn starts, as launch;
       with --wait, print the settled status.
@@ -44,7 +58,8 @@ Commands:
       Close the role's tab after checking it belongs to this dispatch: in the
       coordinator's workspace, labelled <name>, not the coordinator's own tab. When
       no live agent has that name (e.g. after agent_not_ready), close the unique tab
-      of the workspace labelled <name> instead; refuse when there are several.
+      of the workspace labelled <name> instead; refuse when there are several. After
+      closing, remove the agent's sandbox settings file, if any.
   help
       Print this help.
 
@@ -52,7 +67,8 @@ Options may appear anywhere; -- ends options.
 
 Exit codes:
   0 ok; 1 unexpected herdr error; 2 usage or validation; 3 environment (outside Herdr,
-  missing tool or template, server down); 4 name taken or close refused; 5 agent not
+  missing tool or template, server down, no OS sandbox or an unsafe template or path for
+  planner/reviewer); 4 name taken or close refused; 5 agent not
   found; 6 needs attention (blocked); 7 prompt stalled (launch or prompt saw no turn start:
   no state change within 5 s, or no working, blocked or done within 30 s); 124 wait
   timeout or still working.
@@ -218,6 +234,175 @@ submit_started() {
     esac
 }
 
+# Planner and reviewer run Bash in Claude Code's OS sandbox, set by the one --settings that launch
+# adds. Refuse (exit 3, before any tab) a template flag that would replace, widen, bypass or escape it
+# (repository hooks, MCP servers and plugins run outside it), and an OS without the sandbox: Claude
+# Code also refuses to start then (failIfUnavailable).
+sandbox_preflight() {
+    local role=$1 template=$2 arg system missing= sources=0 user_only=0 previous=
+    shift 2
+    for arg in "$@"; do
+        case $arg in
+            --settings | --settings=* | --add-dir | --add-dir=* | --dangerously-skip-permissions | \
+                --allow-dangerously-skip-permissions | --permission-mode=bypassPermissions | bypassPermissions | \
+                --mcp-config | --mcp-config=* | --plugin-dir | --plugin-dir=* | --setting-sources=*)
+                die 3 "$template has $arg, which would replace, widen, bypass or escape the sandbox squad adds for the $role; remove it (references/roles.md)" ;;
+        esac
+        if [ "$previous" = --setting-sources ] && [ "$arg" = user ]; then
+            user_only=1
+        fi
+        if [ "$arg" = --setting-sources ]; then
+            sources=$((sources + 1))
+        fi
+        previous=$arg
+    done
+    [ "$sources" -eq 1 ] && [ "$user_only" -eq 1 ] ||
+        die 3 "$template must have exactly one '--setting-sources user': other setting sources load the repository's hooks and settings, which run outside the sandbox (references/roles.md)"
+    system=$(uname -s 2>/dev/null || true)
+    case $system in
+        Linux)
+            command -v bwrap >/dev/null 2>&1 || missing="bwrap"
+            command -v socat >/dev/null 2>&1 || missing="${missing:+$missing and }socat"
+            [ -z "$missing" ] ||
+                die 3 "the $role runs Bash in Claude Code's sandbox, which needs bubblewrap and socat on Linux; $missing not on PATH. Install them with the user's consent (INSTALL.md, step 1); refusing to start the $role unsandboxed"
+            ;;
+        Darwin)
+            command -v sandbox-exec >/dev/null 2>&1 ||
+                die 3 "the $role runs Bash in Claude Code's sandbox, which needs sandbox-exec on macOS; it is not on PATH, so refusing to start the $role unsandboxed"
+            ;;
+        *) die 3 "Claude Code's sandbox supports Linux and macOS, not '${system:-unknown}'; refusing to start the $role unsandboxed" ;;
+    esac
+}
+
+# Print the settings path for agent $1: ~/.config/skad-squad/sandbox/<name>.json, outside every folder
+# a sandboxed role can write (names are unique among live Herdr agents). Herdr types the argv into the
+# pane's shell, so the path must need no quoting. The folder is created 0700; anything but a regular
+# file at the path, or a symlinked folder, is refused.
+sandbox_settings_path() {
+    local directory="$HOME/.config/skad-squad/sandbox" path pattern='^/[A-Za-z0-9._/+@:-]+$'
+    [[ $directory/$1.json =~ $pattern ]] ||
+        die 3 "the sandbox settings path $directory/$1.json needs shell quoting, but Herdr types it unquoted; HOME must have only letters, digits and ._/+@:-"
+    [ ! -L "$directory" ] || die 3 "the sandbox settings folder $directory is a symlink; make it a real folder outside every sandbox-writable folder"
+    mkdir -p "$directory" && chmod 700 "$directory" || die 3 "cannot create the sandbox settings folder $directory"
+    path="$(cd "$directory" && pwd -P)/$1.json"
+    [[ $path =~ $pattern ]] ||
+        die 3 "the sandbox settings path $path needs shell quoting, but Herdr types it unquoted; use a settings folder whose path has only letters, digits and ._/+@:-"
+    if [ -L "$path" ] || { [ -e "$path" ] && [ ! -f "$path" ]; }; then
+        die 3 "$path exists and is not a regular file; remove it after checking where it came from"
+    fi
+    printf '%s\n' "$path"
+}
+
+# Add the physical path of $1 to work_trees when it exists (missing, prunable work trees are skipped).
+add_work_tree() {
+    local resolved
+    if resolved=$(cd "$1" 2>/dev/null && pwd -P); then
+        work_trees+=("$resolved")
+    fi
+}
+
+# Fill work_trees with every existing work tree of the repository at $1 (common git dir $2): the main
+# checkout and each linked worktree. git 2.36+ lists them NUL-separated; older git has no -z, so read
+# its own records instead, one path per file ($2/worktrees/<id>/gitdir names <worktree>/.git, relative
+# to that folder since git 2.48's relative paths), which stays exact for any character in a path.
+list_work_trees() {
+    local line entry content
+    work_trees=()
+    if git -C "$1" worktree list --porcelain -z >/dev/null 2>&1; then
+        while IFS= read -r -d '' line; do
+            case $line in
+                'worktree '*) add_work_tree "${line#worktree }" ;;
+            esac
+        done < <(git -C "$1" worktree list --porcelain -z)
+        return 0
+    fi
+    add_work_tree "${2%/.git}"
+    for entry in "$2"/worktrees/*/gitdir; do
+        [ -f "$entry" ] || continue
+        content=$(cat "$entry" && printf x) || continue
+        content=${content%x}
+        content=${content%$'\n'}
+        case $content in
+            /*) ;;
+            *) content="$(dirname "$entry")/$content" ;;
+        esac
+        add_work_tree "${content%/.git}"
+    done
+}
+
+# Refuse (exit 2, before any tab) a sandboxed role's report that would redirect or share its one
+# allowed write: a path that, as given ($1), runs through a symlink below interactive/ ($2), or a
+# report ($3, resolved) that exists as anything but an empty regular file with a single link.
+check_report() {
+    local given=$1 root=$2 report=$3 lexical="$HOME/.local/share/skad-squad/interactive" rest current part
+    case $given in
+        /*) ;;
+        *) given="$PWD/$given" ;;
+    esac
+    case $given in
+        "$lexical"/*) rest=${given#"$lexical"/} ;;
+        "$root"/*) rest=${given#"$root"/} ;;
+        *) rest= ;;
+    esac
+    # Walk it as the OS will: every component checked so far is a real folder, so .. is its parent.
+    current=$root
+    while [ -n "$rest" ]; do
+        part=${rest%%/*}
+        if [ "$part" = "$rest" ]; then rest=; else rest=${rest#*/}; fi
+        case $part in
+            '' | .) continue ;;
+            ..) current=$(dirname "$current"); continue ;;
+        esac
+        current="${current%/}/$part"
+        [ ! -L "$current" ] ||
+            die 2 "the report path runs through the symlink $current; a sandboxed role's report must be reached through real folders only (references/roles.md#read-only-sandbox)"
+    done
+    if [ -L "$report" ] || { [ -e "$report" ] && [ ! -f "$report" ]; }; then
+        die 2 "the report path $report exists and is not a regular file; remove it after checking where it came from"
+    fi
+    if [ -e "$report" ]; then
+        [ -z "$(find "$report" -prune -links +1)" ] ||
+            die 2 "the report $report has other hard links, so writing it would change them too; remove it after checking them"
+        [ ! -s "$report" ] ||
+            die 2 "the report $report already has content; read it, then use a new report path (e.g. a round suffix) or empty it"
+    fi
+}
+
+# Create the report empty (0600) as the one file the sandbox may write, without following a link
+# planted after check_report: noclobber opens a new file with O_EXCL.
+create_report() {
+    mkdir -p "$(dirname "$1")" || die 3 "cannot create the report's folder $(dirname "$1")"
+    if [ -e "$1" ] || [ -L "$1" ]; then
+        chmod 600 "$1" || die 3 "cannot set the report's mode: $1"
+    else
+        (umask 077 && set -C && : >"$1") || die 3 "cannot create the report $1"
+    fi
+    [ -f "$1" ] && [ ! -L "$1" ] || die 3 "the report $1 is not a regular file"
+}
+
+# Write the settings atomically (0600): Bash sandboxed or refused (never unsandboxed), writes only to
+# the report file $2 and temp, never to the launch directory ($3), the repository's git dir ($4), common git dir ($5),
+# any of its work trees (the rest) or the settings folder (user allowWrite entries merge in); no network.
+write_sandbox_settings() {
+    local path=$1 writable=$2 launch=$3 git_dir=$4 common_dir=$5 temporary trees='[]' tree
+    shift 5
+    for tree in "$@"; do
+        trees=$(jq -n --argjson trees "$trees" --arg tree "$tree" '$trees + [$tree]') ||
+            die 3 "cannot write the sandbox settings $path"
+    done
+    temporary=$(mktemp "$(dirname "$path")/.sandbox.XXXXXX") || die 3 "cannot write the sandbox settings next to $path"
+    if ! jq -n --arg writable "$writable" --arg launch "$launch" --arg git_dir "$git_dir" --arg common_dir "$common_dir" \
+        --arg settings_dir "$(dirname "$path")" --argjson trees "$trees" \
+        '{sandbox: {enabled: true, failIfUnavailable: true, allowUnsandboxedCommands: false,
+                    autoAllowBashIfSandboxed: true,
+                    filesystem: {allowWrite: [$writable],
+                                 denyWrite: ([$launch, $git_dir, $common_dir, $settings_dir] + $trees | unique)},
+                    network: {allowedDomains: []}}}' >"$temporary" || ! mv -f "$temporary" "$path"; then
+        rm -f "$temporary"
+        die 3 "cannot write the sandbox settings $path"
+    fi
+}
+
 cmd_launch() {
     local positional=() report= effort=
     while [ $# -gt 0 ]; do
@@ -248,32 +433,49 @@ cmd_launch() {
         die 2 "worktree is not inside a git work tree: $worktree"
     local top git_dir common_dir
     top=$(cd "$worktree" && cd "$(git rev-parse --show-toplevel)" && pwd -P)
+    # A linked worktree has its own git dir; the main checkout's equals the common dir.
+    git_dir=$(cd "$worktree" && cd "$(git rev-parse --git-dir)" && pwd -P)
+    common_dir=$(cd "$worktree" && cd "$(git rev-parse --git-common-dir)" && pwd -P)
     case $role in
         implementer*)
-            # A linked worktree has its own git dir; the main checkout's equals the common dir.
-            git_dir=$(cd "$worktree" && cd "$(git rev-parse --git-dir)" && pwd -P)
-            common_dir=$(cd "$worktree" && cd "$(git rev-parse --git-common-dir)" && pwd -P)
             [ "$git_dir" != "$common_dir" ] ||
                 die 2 "implementers run only in a linked worktree, not the main checkout $top; create one with git worktree add (references/delivery.md#worktree)"
             ;;
     esac
     [ -f "$brief" ] && [ -s "$brief" ] || die 2 "brief is not an existing, non-empty file: $brief"
+    local given_report=$report resolved
     brief="$(cd "$(dirname "$brief")" && pwd -P)/$(basename "$brief")"
     case $brief in
         "$top"/*) die 2 "the brief must live in private state outside the worktree: $brief" ;;
     esac
     # The report goes next to the brief: <role>-brief.md -> <role>-report.md, other names -> <stem>-report.md.
     if [ -n "$report" ]; then
-        report=$(resolve_path "$report") || die 2 "the report path must name a file that can be created: $report"
+        resolved=$(resolve_path "$report") || die 2 "the report path must name a file that can be created: $report"
+        report=$resolved
     else
         case $brief in
             *-brief.md) report="${brief%-brief.md}-report.md" ;;
             *) report=$(basename "$brief"); report="$(dirname "$brief")/${report%.*}-report.md" ;;
         esac
+        given_report="$(dirname "${positional[3]}")/$(basename "$report")"
     fi
     case $report in
         "$top"/*) die 2 "the report must live in private state outside the worktree: $report" ;;
         "$brief") die 2 "the report path must differ from the brief: $report" ;;
+    esac
+    # Planner and reviewer Bash runs in Claude Code's sandbox, which writes only their report file, in the
+    # interactive runs' folder of private state (not install state such as the manifest and backups).
+    local sandbox_root=
+    case $role in
+        planner | reviewer)
+            mkdir -p "$HOME/.local/share/skad-squad/interactive" &&
+                sandbox_root=$(cd "$HOME/.local/share/skad-squad/interactive" && pwd -P) ||
+                die 3 "cannot create private state $HOME/.local/share/skad-squad/interactive"
+            case $report in
+                "$sandbox_root"/*) ;;
+                *) die 2 "the $role report must live in ~/.local/share/skad-squad/interactive ($sandbox_root), the only folder its sandbox can write: $report" ;;
+            esac
+            ;;
     esac
 
     call agent list
@@ -323,6 +525,23 @@ cmd_launch() {
         die 2 "--effort applies only to claude templates; $template starts $kind, so set its effort in the template"
     fi
     effort=${effort:-$template_effort}
+    local settings=
+    if [ -n "$sandbox_root" ]; then
+        if [ "$kind" = claude ]; then
+            sandbox_preflight "$role" "$template" ${args[@]+"${args[@]}"}
+            check_report "$given_report" "$sandbox_root" "$report"
+            settings=$(sandbox_settings_path "$name") || exit $?
+            local work_trees=()
+            list_work_trees "$worktree" "$common_dir"
+            create_report "$report"
+            write_sandbox_settings "$settings" "$report" "$worktree" "$git_dir" "$common_dir" "$top" \
+                ${work_trees[@]+"${work_trees[@]}"}
+            args+=(--settings "$settings")
+            note "sandbox settings for $name: $settings"
+        else
+            note "$template starts $kind: the Claude Code sandbox does not apply, so the $role is read-only only as far as $kind's own flags make it"
+        fi
+    fi
     local body
     body=$(awk '/^---$/{if (++n == 2) {body = 1; next}} body && (started || NF) {started = 1; print}' "$template")
 
@@ -354,15 +573,21 @@ cmd_launch() {
     note "started $name ($kind)"
 
     local text
-    text=$(printf '%s\n\nRole assignment: %s. Read your full assignment in the brief file %s before anything else.\nWorktree: %s\nReport path: %s\nCoordinator ID: %s' \
-        "$body" "$role" "$brief" "$worktree" "$report" "$HERDR_PANE_ID")
+    text=$(printf '%s\n\nRole assignment: %s. Read your full assignment in the brief file %s before anything else.\nWorktree: %s\nReport path: %s' \
+        "$body" "$role" "$brief" "$worktree" "$report")
+    # A sandboxed role cannot reach Herdr's socket, so it gets no Coordinator ID: it returns its summary
+    # or Question in its final response and report file, and the coordinator waits with squad wait.
+    if [ -z "$settings" ]; then
+        text=$(printf '%s\nCoordinator ID: %s' "$text" "$HERDR_PANE_ID")
+    fi
     submit_started "$name" "$text" "the assignment"
     note "sent the assignment to $name"
     jq -cn --arg name "$name" --arg role "$role" --arg kind "$kind" --arg workspace "$HERDR_WORKSPACE_ID" \
         --arg tab "$tab" --arg pane "$pane" --arg worktree "$worktree" --arg brief "$brief" \
-        --arg report "$report" --arg coordinator "$HERDR_PANE_ID" --arg effort "$effort" \
+        --arg report "$report" --arg coordinator "$HERDR_PANE_ID" --arg effort "$effort" --arg settings "$settings" \
         '{name: $name, role: $role, kind: $kind, workspace: $workspace, tab: $tab, pane: $pane,
-          worktree: $worktree, brief: $brief, report: $report, coordinator: $coordinator, effort: $effort}'
+          worktree: $worktree, brief: $brief, report: $report, coordinator: $coordinator, effort: $effort,
+          sandbox_settings: $settings}'
 }
 
 cmd_prompt() {
@@ -520,7 +745,16 @@ close_labelled_tab() {
         [ "$attempt" -lt 5 ] || die 1 "closed tab $tab but herdr tab list still shows it"
         sleep 0.2
     done
+    remove_sandbox_settings "$name"
     printf 'closed %s %s\n' "$name" "$tab"
+}
+
+# After a successful close, drop the agent's sandbox settings: a regular file only, never a link.
+remove_sandbox_settings() {
+    local path="$HOME/.config/skad-squad/sandbox/$1.json"
+    if [ -f "$path" ] && [ ! -L "$path" ]; then
+        rm -f "$path" || note "could not remove the sandbox settings $path"
+    fi
 }
 
 cmd_close() {
@@ -566,6 +800,7 @@ cmd_close() {
         [ "$attempt" -lt 5 ] || die 1 "closed tab $tab but $name is still listed by herdr agent list"
         sleep 0.2
     done
+    remove_sandbox_settings "$name"
     printf 'closed %s %s\n' "$name" "$tab"
 }
 

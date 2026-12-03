@@ -72,7 +72,9 @@ Then, in any project, ask “use the Skad Squad methodology” or invoke
 
 Requires Bash and Python 3.9+, available on macOS/Linux. For Herdr, the `herdr`
 terminal workspace manager 0.8.x; Claude Code/Codex must support the models and flags
-listed in [roles.md](skills/skad-squad/references/roles.md).
+listed in [roles.md](skills/skad-squad/references/roles.md). Herdr planner and reviewer
+run Bash in Claude Code's [read-only sandbox](skills/skad-squad/references/roles.md#read-only-sandbox),
+which needs bubblewrap and socat on Linux ([INSTALL.md, step 1](../../INSTALL.md)).
 From a stable checkout, run:
 
 ```sh
@@ -140,6 +142,7 @@ bash methodology/skad-squad/tests/test-install.sh
 bash methodology/skad-squad/tests/test-squad.sh
 bash methodology/skad-squad/tests/test-check-setup.sh
 bash methodology/skad-squad/tests/test-triage-evals.sh
+SKAD_SQUAD_LIVE_SANDBOX=1 bash methodology/skad-squad/tests/test-sandbox-live.sh  # opt-in, see below
 ```
 
 Installer tests use only a temporary HOME. The `squad` helper test runs the
@@ -173,3 +176,14 @@ coordinator session. It writes no memory, transcripts, skills or settings under
 folder per run). It checks stated triage, not
 later actions, dispatches no roles, and is opt-in: not in `make test` or CI. Results
 depend on the model; it was tested with claude 2.1.335.
+
+The opt-in sandbox test (`make skad-squad-sandbox-live`) generates the planner's sandbox
+settings with `squad launch` and a fake `herdr`, then runs a real, logged-in Claude Code with
+Haiku (at most $0.30) to check from outside that writes to the worktree, the main checkout, a
+sibling worktree (all three in the sandbox's writable temp folder, with a positive control, so only
+denyWrite protects them), install state and the settings file, files or symlinks next to the
+report, commits, network and a `dangerouslyDisableSandbox` retry are blocked while git reads, temp
+files, this repo's `make test` and a heredoc overwriting the report work, that the work trees gain
+only Claude Code's own empty `.claude/.cc-writes/`, and that Claude Code refuses to start without
+the sandbox. It never
+changes `~/.claude` settings, prints SKIP without the opt-in, and is not part of `make test` or CI.

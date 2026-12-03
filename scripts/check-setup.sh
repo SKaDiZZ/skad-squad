@@ -3,6 +3,7 @@
 command -v python3 >/dev/null 2>&1 || { printf '✗ python3 — install Python 3.9+ (INSTALL.md, step 1)\n'; exit 1; }
 exec python3 -B - <<'PY'
 import json
+import platform
 from pathlib import Path
 import re
 import shutil
@@ -31,6 +32,43 @@ for tool in ('git', 'claude', 'codex', 'herdr', 'jq'):
         report(bool(shutil.which(tool)), tool + ' on PATH', 'Optional: only for Codex dispatch; see INSTALL.md, step 2', optional=True)
     else:
         report(bool(shutil.which(tool)), tool + ' on PATH', 'Install it or fix PATH; see INSTALL.md, step 1')
+# Planner and reviewer run Bash in Claude Code's OS sandbox; without it squad refuses to launch them.
+result = read_command('uname', '-s')
+system = result.stdout.strip() if result and result.returncode == 0 else platform.system()
+if system == 'Linux':
+    report(bool(shutil.which('bwrap') and shutil.which('socat')), 'bubblewrap and socat on PATH (sandbox for planner and reviewer)',
+           'Install them with consent (INSTALL.md, step 1); without them squad refuses to launch planner and reviewer')
+    if shutil.which('bwrap'):
+        result = read_command('bwrap', '--ro-bind', '/', '/', '--unshare-net', 'true')
+        report(bool(result) and result.returncode == 0, 'bubblewrap can create a sandbox',
+               'It fails, so unprivileged user namespaces look blocked (e.g. Ubuntu AppArmor); '
+               'planner and reviewer cannot start until they are allowed; see INSTALL.md, step 1')
+elif system == 'Darwin':
+    report(bool(shutil.which('sandbox-exec')), 'sandbox-exec on PATH (sandbox for planner and reviewer)',
+           'macOS ships /usr/bin/sandbox-exec; fix PATH, otherwise squad refuses to launch planner and reviewer')
+else:
+    report(False, 'Claude Code sandbox for planner and reviewer on ' + (system or 'this OS'),
+           'Claude Code sandboxes only Linux and macOS, so squad refuses to launch planner and reviewer here')
+# Planner and reviewer load user settings, whose sandbox lists merge into theirs.
+try:
+    user_settings = json.loads((home / '.claude/settings.json').read_text())
+except (OSError, ValueError):
+    user_settings = {}
+def setting(path):
+    value = user_settings
+    for key in path.split('.'):
+        value = value.get(key) if isinstance(value, dict) else None
+    return value
+widening = [key for key in ('sandbox.excludedCommands', 'sandbox.filesystem.allowWrite', 'sandbox.network.allowedDomains',
+                            'sandbox.network.allowAllUnixSockets', 'sandbox.network.allowUnixSockets',
+                            'sandbox.network.allowLocalBinding', 'sandbox.enableWeakerNestedSandbox',
+                            'sandbox.network.httpProxyPort', 'sandbox.network.socksProxyPort',
+                            'permissions.additionalDirectories', 'sandbox.allowNestedUserNamespaces',
+                            'sandbox.enableWeakerNetworkIsolation', 'sandbox.network.allowMachLookup') if setting(key)]
+report(not widening, 'User settings leave the planner and reviewer sandbox closed',
+       'Optional: ~/.claude/settings.json sets ' + ', '.join(widening) + ', which also applies to the sandboxed planner '
+       'and reviewer (they load user settings); see methodology/skad-squad/skills/skad-squad/references/roles.md',
+       optional=True)
 for runtime in ('claude', 'codex'):
     cache = home / ('.' + runtime) / 'plugins/cache'
     found = any(p.is_file() for p in cache.glob('*/superpowers/*/skills/using-superpowers/SKILL.md'))

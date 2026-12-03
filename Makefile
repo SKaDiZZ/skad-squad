@@ -1,6 +1,6 @@
 # Toolkit entry point: methodology checks and shared helpers.
 .DEFAULT_GOAL := test
-.PHONY: test guides eval
+.PHONY: test guides eval skad-squad-sandbox-live
 RECORDINGS ?= $(HOME)/Desktop
 
 # The methodology's own tests; installer and checker tests use a fake HOME.
@@ -15,6 +15,10 @@ test:
 # Pick cases with CASES="n0-typo n2-endpoint".
 eval:
 	bash methodology/skad-squad/tests/run-triage-evals.sh $(CASES)
+
+# Opt-in: the planner/reviewer sandbox with a real, logged-in Claude Code (Haiku, at most $0.30).
+skad-squad-sandbox-live:
+	SKAD_SQUAD_LIVE_SANDBOX=1 bash methodology/skad-squad/tests/test-sandbox-live.sh
 
 # Guide videos for every module with docs/guides/*.json (recordings are never committed).
 GUIDE_SPECS := $(wildcard methodology/*/docs/guides/*.json)

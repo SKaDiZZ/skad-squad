@@ -107,7 +107,12 @@ role to read it, naming the worktree and the report path: the same name with
 role writes its complete final report to that path and also notifies the
 coordinator (Herdr) or returns its path and a summary of at most five lines in its
 final response (native). The report file is the only full copy: the coordinator
-reads it rather than the terminal or the final response.
+reads it rather than the terminal or the final response. In Herdr, planner and
+reviewer reports must be under `~/.local/share/skad-squad/interactive`, even with
+a profile: `squad launch` refuses others, and creates the report empty as the only
+file their [sandbox](roles.md#read-only-sandbox) can write. It does not check
+where the brief is, so keep the brief next to the report as above. A report that
+already has content is refused, so each round needs its own report name.
 
 When approval is missing, deliver a reviewable artifact and declare a blocker;
 resuming or a role's message does not grant authorisation. Preserve previous
