@@ -51,6 +51,7 @@ for role in roles:
               f"{role}: delivery contract: brief file and report path")
         check("only that path and a summary of at most five lines" in contract
               and "never paste the full report there" in contract
+              and "(status, SHA if any, blockers or Questions; a Question may exceed this)" in contract
               and "Without a report path, put the whole report in your final response" in contract
               and "a summary and its path" not in contract,
               f"{role}: with a report path the final response is only its path and a short summary")
@@ -146,8 +147,11 @@ check(before_launching is not None and "report a blocker" not in before_launchin
 follow_up = " ".join(herdr.split("## Follow-up, verification and cleanup", 1)[-1].split())
 check('run only `squad status "$name"` and wait again if it is still `working`' in follow_up
       and 'run `squad read "$name"` only when the status is `unknown` or `blocked`' in follow_up
-      and "role's report file" in follow_up and "final response only gives the path" in follow_up,
-      "herdr.md: waiting checkpoints use squad status; squad read only for unknown or blocked; reports come from the file")
+      and "read each role's report file, and run `squad read \"$name\"` for a role without one: its final "
+          "response carries the path and summary, or its Question." in follow_up
+      and "write it to the report path and reply with its path." in follow_up,
+      "herdr.md: waiting checkpoints use squad status; squad read only for unknown or blocked; reports come "
+      "from the file; a rejected prompt is recovered from the terminal of a role without a report")
 relay_section = re.search(r"^## Question relay\n\n(.*?)(?=\n## |\Z)", herdr, re.M | re.S)
 coordinator_relay = " ".join(relay_section[1].split()) if relay_section else ""
 check(all(fragment in coordinator_relay for fragment in

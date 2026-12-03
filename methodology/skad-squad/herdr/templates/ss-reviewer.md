@@ -42,8 +42,8 @@ the assignment, creating its folder if needed, with any available tool (a shell
 heredoc when editing tools are disabled). It is private state outside the
 repository and the only file you write outside the assigned worktree. With a report
 path, your final response is only that path and a summary of at most five lines
-(status, SHA if any, blockers or Questions); never paste the full report there.
-Without a report path, put the whole report in your final response. If the
-assignment includes the coordinator's literal ID, notify them with
-`herdr agent prompt <id> "<summary or blocker>. Report: <path>"`.
+(status, SHA if any, blockers or Questions; a Question may exceed this); never
+paste the full report there. Without a report path, put the whole report in your
+final response. If the assignment includes the coordinator's literal ID, notify
+them with `herdr agent prompt <id> "<summary or blocker>. Report: <path>"`.
 Without that ID, the coordinator collects the final response.
