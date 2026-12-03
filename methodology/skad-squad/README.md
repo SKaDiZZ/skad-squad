@@ -139,6 +139,7 @@ bash methodology/skad-squad/tests/check-roles.sh
 bash methodology/skad-squad/tests/test-install.sh
 bash methodology/skad-squad/tests/test-squad.sh
 bash methodology/skad-squad/tests/test-check-setup.sh
+bash methodology/skad-squad/tests/test-triage-evals.sh
 ```
 
 Installer tests use only a temporary HOME. The `squad` helper test runs the
@@ -151,5 +152,24 @@ verifies parity, Herdr models and flags, and generic privacy in this package
 and in the root AGENTS.md / CLAUDE.md, INSTALL.md and setup checker. If
 `~/.config/skad-squad/private-terms.txt` exists, it adds its terms (one string per
 line, comments with `#`) to the local scan without printing them. It does not create that file.
-The [triage test](tests/triage-cases.md) is a written walkthrough, not a trial
-with independent agents or a live Herdr Desktop test.
+The triage eval test checks, offline, the cases file and that the
+[triage cases](tests/triage-cases.md) table is generated from it, the grader on
+canned `claude` streams, and the runner against a fake `claude` in a fake HOME.
+
+`make eval` (or `make eval CASES="n0-typo n2-endpoint"`) runs each triage case live
+through a headless `claude -p` in a temp copy of a small fixture repo holding this
+checkout's skill, and fails a case on a wrong level, roles or required skill, or on a
+forbidden skill stated or called. It needs a logged-in `claude` and an installed
+Superpowers, and costs about $0.05–0.08 per case with the default Sonnet (about $0.5
+per full run), capped per run by `SKAD_EVAL_BUDGET_USD` (0.50). There is no
+wall-clock limit: Ctrl-C stops a hung run and removes its temp fixture. Other settings:
+`SKAD_EVAL_MODEL`, `SKAD_EVAL_REPEAT`, `SKAD_EVAL_SUPERPOWERS_DIR` and
+`SKAD_EVAL_OUT_DIR`; streams and `summary.tsv` are kept under
+`~/.local/share/skad-squad/triage-evals/`. It loads only project settings (no user
+skills, settings or CLAUDE.md), so it is repeatable but not identical to a real
+coordinator session. It writes no memory, transcripts, skills or settings under
+`~/.claude`; `claude` itself still updates its own state there (for example
+`~/.claude.json` and its backups, plugin caches, and an empty `session-env/<session>`
+folder per run). It checks stated triage, not
+later actions, dispatches no roles, and is opt-in: not in `make test` or CI. Results
+depend on the model; it was tested with claude 2.1.335.

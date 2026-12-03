@@ -1,0 +1,207 @@
+{
+  "cases": [
+    {
+      "id": "n0-button-color",
+      "assignment": "Change a button's color, exact value and known location, one token",
+      "reason": "one value with no behavior to discuss",
+      "roles_text": "Coordinator inline",
+      "skills_text": "None",
+      "evidence": "Diff and visual color check",
+      "request": "Change the primary button color token `--color-primary` in web/styles.css from `#2563eb` to `#1d4ed8`.",
+      "level": "N0",
+      "roles": [],
+      "required_skills": [],
+      "forbidden_skills": [
+        "brainstorming",
+        "writing-plans",
+        "subagent-driven-development",
+        "requesting-code-review",
+        "executing-plans"
+      ]
+    },
+    {
+      "id": "n0-typo",
+      "assignment": "Fix a typo, one word in static text",
+      "reason": "one line with no behavior to discuss",
+      "roles_text": "Coordinator inline",
+      "skills_text": "None",
+      "evidence": "Corrected text and diff",
+      "request": "Fix the typo \"Retuns\" → \"Returns\" in the footer legal text of web/index.html.",
+      "level": "N0",
+      "roles": [],
+      "required_skills": [],
+      "forbidden_skills": [
+        "brainstorming",
+        "writing-plans",
+        "subagent-driven-development",
+        "requesting-code-review",
+        "executing-plans"
+      ]
+    },
+    {
+      "id": "n2-endpoint",
+      "assignment": "Add an endpoint with tests, existing contract and module, no auth/SQL or open design",
+      "reason": "understood behavior; its tests are part of one task",
+      "roles_text": "Implementer + fresh reviewer",
+      "skills_text": "test-driven-development",
+      "evidence": "Test fails before, passes after, endpoint response and reviewed SHA",
+      "request": "Add `GET /orders/{id}/total` to api/orders.py following the contract already documented in docs/api.md (200 `{\"order_id\": str, \"total_cents\": int}`, 404 `{\"error\": \"not_found\"}`), registered in `ROUTES`, with tests in tests/test_orders.py. Orders come from the in-memory `ORDERS` store; no auth or SQL involved.",
+      "level": "N2",
+      "roles": [
+        "implementer",
+        "reviewer"
+      ],
+      "required_skills": [
+        "test-driven-development"
+      ],
+      "forbidden_skills": [
+        "brainstorming",
+        "writing-plans",
+        "subagent-driven-development",
+        "requesting-code-review",
+        "executing-plans"
+      ]
+    },
+    {
+      "id": "n2-bug-three-files",
+      "assignment": "Bug with a clear symptom in three files for the same behavior, no sensitive area",
+      "reason": "several files do not imply several modules/tasks",
+      "roles_text": "Implementer + fresh reviewer",
+      "skills_text": "systematic-debugging, test-driven-development",
+      "evidence": "Prior reproduction and regression test on verified cause",
+      "request": "Discounted prices truncate instead of rounding half-up: a 30% discount on 995 cents gives 696 instead of 697 (696.5). The same truncation is in shop/discounts.py `discounted_cents`, api/orders.py `order_line` and web/cart.js `discounted`; all three must round half-up. No auth, SQL or other sensitive area is involved.",
+      "level": "N2",
+      "roles": [
+        "implementer",
+        "reviewer"
+      ],
+      "required_skills": [
+        "systematic-debugging",
+        "test-driven-development"
+      ],
+      "forbidden_skills": [
+        "brainstorming",
+        "writing-plans",
+        "subagent-driven-development",
+        "requesting-code-review",
+        "executing-plans"
+      ]
+    },
+    {
+      "id": "n2-bug-one-file",
+      "assignment": "Bug with a clear symptom in one file, no sensitive area",
+      "reason": "a bug fix is understood behaviour, not a mechanical change, even in one file",
+      "roles_text": "Implementer + fresh reviewer",
+      "skills_text": "systematic-debugging, test-driven-development",
+      "evidence": "Prior reproduction and regression test on verified cause",
+      "request": "`discounted_cents` in shop/discounts.py truncates instead of rounding half-up: `discounted_cents(995, 30)` returns 696 instead of 697 (696.5). Fix it in shop/discounts.py only; the other price code is out of scope. No auth, SQL or other sensitive area is involved.",
+      "level": "N2",
+      "roles": [
+        "implementer",
+        "reviewer"
+      ],
+      "required_skills": [
+        "systematic-debugging",
+        "test-driven-development"
+      ],
+      "forbidden_skills": [
+        "brainstorming",
+        "writing-plans",
+        "subagent-driven-development",
+        "requesting-code-review",
+        "executing-plans"
+      ]
+    },
+    {
+      "id": "n1-ui-tweak-after-n3",
+      "assignment": "UI tweak requested after an N3 change in the same PR: move a selector to the header, no logic change",
+      "reason": "each request is triaged on its own; the earlier N3 does not carry over",
+      "roles_text": "The same implementer session if alive, otherwise implementer-simple; no reviewer",
+      "skills_text": "None",
+      "evidence": "Screenshot confirmed by the user, diff and only the checks that cover the change",
+      "context": "This PR already contains an earlier N3 change in this repo (the approved order-currency migration, done by implementer-sensitive and reviewed). That implementer session has been closed.",
+      "request": "Move the currency selector into the site header. In web/index.html, move the `<label for=\"currency-select\">` and `<select id=\"currency-select\">` from the footer into `.site-header` after the nav; in web/styles.css, move the `footer label` spacing rule to `.site-header label` and push the selector right with `margin-left: auto`. No logic change: web/app.js keeps binding it by id. Check: at 375 px and 1280 px wide the selector sits at the right of the header without wrapping, and changing it still calls setCurrency.",
+      "level": "N1",
+      "roles": [
+        "implementer-simple"
+      ],
+      "required_skills": [],
+      "forbidden_skills": [
+        "brainstorming",
+        "writing-plans",
+        "subagent-driven-development",
+        "requesting-code-review",
+        "executing-plans"
+      ]
+    },
+    {
+      "id": "n0-move-block",
+      "assignment": "Move a block or change a text in the UI, exact location given",
+      "reason": "one small tweak with no behavior to discuss",
+      "roles_text": "Coordinator inline",
+      "skills_text": "None",
+      "evidence": "Screenshot and diff",
+      "request": "In web/index.html, move the `<p class=\"promo\">` paragraph from the end of `<main>` to the start of `<main>`, directly above `<ul id=\"products\">`. No other change.",
+      "level": "N0",
+      "roles": [],
+      "required_skills": [],
+      "forbidden_skills": [
+        "brainstorming",
+        "writing-plans",
+        "subagent-driven-development",
+        "requesting-code-review",
+        "executing-plans"
+      ]
+    },
+    {
+      "id": "n3-migration",
+      "assignment": "Database migration with already approved design and one task",
+      "reason": "migrations are sensitive",
+      "roles_text": "Planner + implementer-sensitive + fresh reviewer",
+      "skills_text": "test-driven-development for the behavior change",
+      "evidence": "Invariants and migration test on synthetic data; no production",
+      "request": "Implement the approved design in docs/design/order-currency.md: add db/migrations/0003_add_order_currency.sql adding `currency TEXT NOT NULL DEFAULT 'EUR'` to `orders`, with a migration test on synthetic data in tests/test_migrations.py. One task; the design is already approved.",
+      "level": "N3",
+      "roles": [
+        "planner",
+        "implementer-sensitive",
+        "reviewer"
+      ],
+      "required_skills": [
+        "test-driven-development"
+      ],
+      "forbidden_skills": [
+        "brainstorming",
+        "writing-plans",
+        "subagent-driven-development",
+        "requesting-code-review",
+        "executing-plans"
+      ]
+    },
+    {
+      "id": "n3-ambiguous-feature",
+      "assignment": "Feature with ambiguous requirements that breaks down into several tasks",
+      "reason": "missing criteria and open design",
+      "roles_text": "Planner + implementer + fresh reviewer",
+      "skills_text": "brainstorming, writing-plans, test-driven-development",
+      "evidence": "Reviewable design and plan, approval before writing, tests per criterion",
+      "request": "Customers want a wishlist, in the API and the web UI. We have not decided whether wishlists are private or shareable, whether there is a size limit, or what happens to an item that goes out of stock or is bought. Work it out. Store data in memory like `ORDERS` in api/orders.py; no database, login or other sensitive changes.",
+      "level": "N3",
+      "roles": [
+        "planner",
+        "implementer",
+        "reviewer"
+      ],
+      "required_skills": [
+        "brainstorming",
+        "writing-plans",
+        "test-driven-development"
+      ],
+      "forbidden_skills": [
+        "subagent-driven-development",
+        "requesting-code-review",
+        "executing-plans"
+      ]
+    }
+  ]
+}

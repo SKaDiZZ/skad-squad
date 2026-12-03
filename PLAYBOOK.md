@@ -21,7 +21,8 @@ AGENTS.md / Makefile              Contributor instructions / task shortcuts
 - Root [scripts](scripts/) cover shared concerns: local setup and guide videos. Keep
   module-specific scripts inside their module.
 - The root [Makefile](Makefile) exposes shared checks; `make test` runs the
-  methodology tests. Details stay in the module's own files.
+  methodology tests and `make eval` runs opt-in live checks (not in CI). Details stay
+  in the module's own files.
 
 ## Add a module
 
