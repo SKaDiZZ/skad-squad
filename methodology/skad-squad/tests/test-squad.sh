@@ -90,10 +90,11 @@ def herdr_error(code, message="simulated"):
 def ok(result):
     return {"stdout": json.dumps({"id": "cli:1", "result": result}), "stderr": "", "code": 0}
 
-def assignment(body, role, brief, report):
+def assignment(body, role, brief, report, coordinator=True):
+    # Sandboxed roles cannot reach Herdr's socket, so they get no Coordinator ID line.
     return (f"{body}\n\nRole assignment: {role}. Read your full assignment in the brief file "
             f"{os.path.realpath(brief)} before anything else.\nWorktree: {worktree_real}\n"
-            f"Report path: {os.path.realpath(report)}\nCoordinator ID: w1:p1")
+            f"Report path: {os.path.realpath(report)}" + ("\nCoordinator ID: w1:p1" if coordinator else ""))
 
 def template_parts(role):
     text = (templates_dir / f"{template_prefix}{role}.md").read_text()
@@ -291,7 +292,7 @@ with tempfile.TemporaryDirectory(prefix="squad-test-") as temporary, \
               and launched_args is not None and rest == args
               and (values == [settings_path] if sandboxed else launched_args == args)
               and len(prompt) == 1 and prompt[0][2] == name
-              and prompt[0][3] == assignment(body, role, role_brief, state / f"{role}-report.md")
+              and prompt[0][3] == assignment(body, role, role_brief, state / f"{role}-report.md", coordinator=not sandboxed)
               and prompt[0][4:] == started
               and not called(calls, "agent", "wait")
               and not called(calls, "tab", "close")
@@ -302,7 +303,8 @@ with tempfile.TemporaryDirectory(prefix="squad-test-") as temporary, \
                                "sandbox_settings": settings_path if sandboxed else ""},
               f"launch {role} records tab create, agent start argv equal to template args minus `--`"
               + (" plus one --settings" if sandboxed else ", unchanged")
-              + ", prompt containing body and brief file" + ("" if result.returncode == 0 else f" ({result.stderr.strip()})"))
+              + ", prompt containing body and brief file"
+              + (" without a Coordinator ID (no Herdr socket in the sandbox)" if sandboxed else " and the Coordinator ID") + ("" if result.returncode == 0 else f" ({result.stderr.strip()})"))
         if sandboxed:
             check(load_settings(settings_path) == expected_settings(worktree_real, worktree_git_dir, common_dir, settings_path),
                   f"{role}: sandbox settings fail closed, allow writes only to private state, deny the worktree, "
@@ -468,8 +470,10 @@ with tempfile.TemporaryDirectory(prefix="squad-test-") as temporary, \
     check(refused_codex and result.returncode == 0 and json.loads(result.stdout)["effort"] == ""
           and called(calls, "agent", "start")[0][-2:] == ["--sandbox", "read-only"],
           "launch --effort on a codex template → exit 2, no tab create; without it codex launches unchanged")
-    check(json.loads(result.stdout or "{}").get("sandbox_settings") == "" and "Claude Code sandbox" in result.stderr,
-          "a codex reviewer template gets no --settings and squad says the Claude Code sandbox does not apply")
+    check(json.loads(result.stdout or "{}").get("sandbox_settings") == "" and "Claude Code sandbox" in result.stderr
+          and called(calls, "agent", "prompt")[0][3].endswith("\nCoordinator ID: w1:p1"),
+          "a codex reviewer template gets no --settings, keeps the Coordinator ID, and squad says the Claude Code "
+          "sandbox does not apply")
 
     # Fail closed: planner and reviewer never start without an OS sandbox or with a template that
     # could replace or bypass the generated settings; squad refuses before opening a tab (exit 3).

@@ -98,8 +98,9 @@ Limits:
 - Only Bash is sandboxed: Read, Grep and Glob read whatever the user can, and WebFetch and
   WebSearch keep their own network access.
 - Herdr's control socket is a Unix socket, so a sandboxed planner or reviewer cannot run
-  `herdr agent prompt`: its notification or Question does not reach the coordinator, which
-  relies on `squad wait`, the report file and `squad read` ([Herdr](herdr.md#follow-up-verification-and-cleanup)).
+  `herdr agent prompt`. `squad launch` sends it no `Coordinator ID`, so it returns its summary
+  or Question in its final response and report file, and the coordinator relies on `squad wait`,
+  the report file and `squad read` ([question relay](herdr.md#question-relay)). Implementers keep the ID.
 - Private state is one writable folder: a role can change other runs' briefs, reports and
   `install-manifest.json`.
 - Your `~/.claude/settings.json` still loads: its sandbox lists (`excludedCommands`, `allowWrite`,

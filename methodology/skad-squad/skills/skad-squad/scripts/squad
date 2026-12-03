@@ -22,7 +22,8 @@ Commands:
       Open a background tab in <worktree> (implementers: a linked git worktree, never
       the main checkout), start the role's agent from its template and send the
       template body plus an assignment naming the brief file, the worktree, the
-      report path and the coordinator ID. The brief stays in private state outside
+      report path and the coordinator ID (not for sandboxed roles, which cannot reach
+      Herdr's socket). The brief stays in private state outside
       the worktree; the report defaults to <role>-report.md next to <role>-brief.md
       (<stem>-report.md for other names); a --report PATH is resolved, .. included,
       and must also be outside the worktree. --effort LEVEL (low, medium, high, xhigh
@@ -450,8 +451,13 @@ cmd_launch() {
     note "started $name ($kind)"
 
     local text
-    text=$(printf '%s\n\nRole assignment: %s. Read your full assignment in the brief file %s before anything else.\nWorktree: %s\nReport path: %s\nCoordinator ID: %s' \
-        "$body" "$role" "$brief" "$worktree" "$report" "$HERDR_PANE_ID")
+    text=$(printf '%s\n\nRole assignment: %s. Read your full assignment in the brief file %s before anything else.\nWorktree: %s\nReport path: %s' \
+        "$body" "$role" "$brief" "$worktree" "$report")
+    # A sandboxed role cannot reach Herdr's socket, so it gets no Coordinator ID: it returns its summary
+    # or Question in its final response and report file, and the coordinator waits with squad wait.
+    if [ -z "$settings" ]; then
+        text=$(printf '%s\nCoordinator ID: %s' "$text" "$HERDR_PANE_ID")
+    fi
     submit_started "$name" "$text" "the assignment"
     note "sent the assignment to $name"
     jq -cn --arg name "$name" --arg role "$role" --arg kind "$kind" --arg workspace "$HERDR_WORKSPACE_ID" \
