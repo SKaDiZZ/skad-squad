@@ -79,7 +79,8 @@ legacy_paths = {
 
 try:
     git = subprocess.run(["git", "-C", str(root), "rev-parse", "--git-common-dir", "--git-dir"], capture_output=True, text=True)
-    if git.returncode == 0 and len(set(git.stdout.splitlines())) == 2:
+    # git prints these relative to root or absolute depending on the folder; compare resolved paths.
+    if git.returncode == 0 and len({(root / line).resolve() for line in git.stdout.splitlines()}) == 2:
         print("WARNING: source in worktree; keep this path while using its links.")
 except FileNotFoundError:
     pass

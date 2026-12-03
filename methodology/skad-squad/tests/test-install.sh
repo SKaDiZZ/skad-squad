@@ -6,6 +6,7 @@ python3 -B - "$root" <<'PY'
 import json
 import os
 import re
+import shutil
 from pathlib import Path
 import subprocess
 import sys
@@ -417,6 +418,30 @@ Path.rename, Path.symlink_to = fail_rename, fail_symlink
         result = subprocess.run(["/bin/bash", str(checker)], env=setup_env, text=True, capture_output=True)
         assert all("✓ Precedence in ~/" + str(path.relative_to(home)) in result.stdout
                    for path in precedence_files), (result.stdout, result.stderr)
+    # The worktree warning compares resolved git paths: a module in a subfolder of a main checkout
+    # must not warn (git prints the common dir relative there), a linked worktree must.
+    worktree_warning = "WARNING: source in worktree"
+    before_worktree_checks = snapshot()
+    git_env = {k: v for k, v in env.items() if not k.startswith("GIT_")}
+    def git(*args, cwd):
+        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t",
+                        "-c", "init.defaultBranch=main", *args],
+                       cwd=cwd, env=git_env, check=True, capture_output=True)
+    def dry_run(module):
+        result = subprocess.run(["bash", str(module / "install.sh")], env=git_env, text=True, capture_output=True)
+        assert result.returncode == 0 and "DRY-RUN" in result.stdout, (result.stdout, result.stderr)
+        return result.stdout
+    repo = Path(temporary) / "repo"
+    module = repo / "methodology/skad-squad"
+    shutil.copytree(root, module, ignore=shutil.ignore_patterns("tests"))
+    git("init", "-q", cwd=repo)
+    git("add", "-A", cwd=repo)
+    git("commit", "-qm", "init", cwd=repo)
+    assert worktree_warning not in dry_run(module), "A main checkout must not warn about a worktree"
+    linked = Path(temporary) / "linked"
+    git("worktree", "add", "-q", str(linked), cwd=repo)
+    assert worktree_warning in dry_run(linked / "methodology/skad-squad"), "A linked worktree must warn"
+    assert snapshot() == before_worktree_checks, "Dry runs must not write into HOME"
     state.write_text('{"version": 1, "entries": {"invalid": {"target": 123}}}')
     assert "manifest" in run("--yes", ok=False)
 print(f"test-install: {count} invocations verified in fake HOME")
