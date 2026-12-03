@@ -1,0 +1,39 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "level",
+    "roles",
+    "skills"
+  ],
+  "properties": {
+    "level": {
+      "type": "string",
+      "enum": [
+        "N0",
+        "N1",
+        "N2",
+        "N3"
+      ]
+    },
+    "roles": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "planner",
+          "implementer-simple",
+          "implementer",
+          "implementer-sensitive",
+          "reviewer"
+        ]
+      }
+    },
+    "skills": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  }
+}

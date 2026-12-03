@@ -1,6 +1,6 @@
 # Toolkit entry point: methodology checks and shared helpers.
 .DEFAULT_GOAL := test
-.PHONY: test guides
+.PHONY: test guides eval
 RECORDINGS ?= $(HOME)/Desktop
 
 # The methodology's own tests; installer and checker tests use a fake HOME.
@@ -9,6 +9,12 @@ test:
 	bash methodology/skad-squad/tests/test-install.sh
 	bash methodology/skad-squad/tests/test-squad.sh
 	bash methodology/skad-squad/tests/test-check-setup.sh
+	bash methodology/skad-squad/tests/test-triage-evals.sh
+
+# Opt-in live triage evals: needs a logged-in claude and Superpowers; costs money; not in CI.
+# Pick cases with CASES="n0-typo n2-endpoint".
+eval:
+	bash methodology/skad-squad/tests/run-triage-evals.sh $(CASES)
 
 # Guide videos for every module with docs/guides/*.json (recordings are never committed).
 GUIDE_SPECS := $(wildcard methodology/*/docs/guides/*.json)

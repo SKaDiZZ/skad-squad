@@ -1,0 +1,4 @@
+Invoke the skad-squad skill and act as its coordinator for TRIAGE ONLY. Read whatever repo files you need, then return the triage of the request below as the structured output and stop. Take no other action: do not edit, run, dispatch, create worktrees, branches or PRs, and do not ask questions.
+- level: N0, N1, N2 or N3.
+- roles: the roles you would dispatch for this request, in order; empty when the coordinator does it inline.
+- skills: the additional development skills (Superpowers or repo skills) the work at this level requires, by bare name; leave out skad-squad.
