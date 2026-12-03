@@ -161,14 +161,17 @@ temp_bullet = re.search(r"^- The per-user temp folder.*?(?=\n- |\n\n|\Z)",
                         (root / "skills/skad-squad/references/roles.md").read_text(), re.M | re.S)
 temp_bullet = " ".join(temp_bullet[0].split()) if temp_bullet else ""
 check(all(fragment in temp_bullet for fragment in (
-          "follows such a link, even a dangling one", "create each file there exclusively",
-          "never with a plain redirect to a fixed name", "Prefer `mktemp`",
-          "`set -C` before `>`", "still opens an existing fifo or device",
-          "While a sandboxed role runs, it can still replace such a file", "do not reopen it by name",
-          "(`/tmp/claude`, `~/.claude/debug`, `~/.npm/_logs`)")),
-      "roles.md: files in temp are created exclusively (mktemp preferred, set -C limits), never by a plain "
-      "redirect to a fixed name, not reopened while a sandboxed role runs, and likewise in the other writable paths")
-codex =(root / "skills/skad-squad/references/codex.md").read_text()
+          "follows such a link, even a dangling one", "can also swap a file you created there for such a link",
+          "creating a new file exclusively (not with the Write or Edit tools) and filling it in that same step",
+          "never with a plain redirect to a fixed name", "never write to it again by name",
+          "Prefer `mktemp -u`", "`set -C` before `>`", "`f=$(mktemp -u) && (set -C; cmd >\"$f\")`",
+          "still opens an existing fifo or device", "not `tee`",
+          "(`/tmp/claude`, `~/.claude/debug`, `~/.npm/_logs`)"))
+      and "While a sandboxed role runs" not in temp_bullet,
+      "roles.md: files in temp are always created exclusively under an unpredictable name and filled in one step "
+      "(mktemp -u with set -C, its limits), never by a plain redirect to a fixed name or the Write/Edit tools, "
+      "never written again by name, and likewise in the other writable paths")
+codex = (root / "skills/skad-squad/references/codex.md").read_text()
 for name, text in (("claude-code.md", claude_code), ("codex.md", codex)):
     flat = " ".join(text.split())
     check(all(fragment in flat for fragment in (
@@ -199,9 +202,9 @@ check("`squad launch` creates their report empty" in coordinator_relay
       and "`squad read \"$name\"` when it is missing or empty" in coordinator_relay,
       "coordinator reads a sandboxed role's final response when its pre-created report is missing or empty")
 delivery_text = " ".join((root / "skills/skad-squad/references/delivery.md").read_text().split())
-check("an empty report means they have not delivered, so read their final response "
+check("a missing or empty report means they have not delivered, so read their final response "
       "([question relay](herdr.md#question-relay))" in delivery_text,
-      "delivery.md: an empty sandboxed report sends the coordinator to the final response")
+      "delivery.md: a missing or empty planner or reviewer report sends the coordinator to the final response")
 check(all(fragment in coordinator_relay for fragment in
           ("brief/repo rules", "runtime's structured prompt", "role's options")),
       "coordinator answers locally or relays the role's options through a structured prompt")

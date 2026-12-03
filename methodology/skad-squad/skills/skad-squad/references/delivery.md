@@ -110,8 +110,8 @@ final response (native). The report file is the only full copy: the coordinator
 reads it rather than the terminal or the final response. In Herdr, planner and
 reviewer reports must be under `~/.local/share/skad-squad/interactive`, even with
 a profile: `squad launch` refuses others, and creates the report empty as the only
-file their [sandbox](roles.md#read-only-sandbox) can write; an empty report means
-they have not delivered, so read their final response
+file their [sandbox](roles.md#read-only-sandbox) can write; a missing or empty
+report means they have not delivered, so read their final response
 ([question relay](herdr.md#question-relay)). It does not check
 where the brief is, so keep the brief next to the report as above. A report that
 already has content is refused, so each round needs its own report name.
