@@ -57,10 +57,11 @@ esac''')
         return str(root)
     plain_proc = fake_proc("linux", "6.8.0-45-generic")
 
-    def run(**extra_env):
+    def run(command=None, **extra_env):
         env = dict(os.environ, HOME=str(home), PATH=str(bin_dir), SKAD_SQUAD_PROC=plain_proc)
         env.update(extra_env)
-        result = subprocess.run(["/bin/bash", str(checker)], env=env, text=True, capture_output=True, timeout=60)
+        result = subprocess.run(command or ["/bin/bash", str(checker)], env=env, text=True, capture_output=True,
+                                timeout=60)
         assert "Traceback" not in result.stderr, result.stderr
         return result, result.stdout.splitlines()
 
@@ -179,7 +180,19 @@ esac''')
           "WSL checkout under /mnt/c → ⚠ to keep it in the Linux filesystem, exit code unaffected")
     check(not any(line.startswith("⚠") and "/mnt/" in line for line in mnt_linux_lines),
           "plain Linux with a checkout under /mnt/c shows no WSL warning")
-    sandbox_results += [wsl2, wsl2_blocked, wsl1, mnt_wsl, mnt_linux]
+    # Without a script file ($0 is "bash" when piped, or any name with bash -c), no path is derived from $0.
+    phantom = windows_checkout + "/scripts/check-setup.sh"
+    wsl2_proc = fake_proc("wsl2-phantom", "5.15.153.1-microsoft-standard-WSL2")
+    no_file, no_file_lines = run(["/bin/bash", "-c", checker.read_text(), phantom], SKAD_SQUAD_PROC=wsl2_proc)
+    check(not any("/mnt/" in line for line in no_file_lines)
+          and failed_lines(no_file_lines) == failed_lines(wsl2_lines) and no_file.returncode == wsl2.returncode,
+          "WSL with $0 not an existing file (bash -c, stdin) → no checkout warning derived from $0")
+    piped = subprocess.run(["/bin/bash"], input=checker.read_text(), env=dict(os.environ, HOME=str(home), PATH=str(bin_dir),
+                           SKAD_SQUAD_PROC=wsl2_proc), text=True, capture_output=True, timeout=60, cwd=str(base))
+    check("Traceback" not in piped.stderr and failed_lines(piped.stdout.splitlines()) == failed_lines(wsl2_lines)
+          and not any("Windows drive" in line for line in piped.stdout.splitlines()),
+          "checker fed on stdin runs and adds no Windows-drive warning")
+    sandbox_results += [wsl2, wsl2_blocked, wsl1, mnt_wsl, mnt_linux, no_file, piped]
     settings = home / ".claude" / "settings.json"
     # Every user key that widens the roles' sandbox, as Claude Code 2.1.335 names them.
     widening_keys = ("sandbox.excludedCommands", "sandbox.filesystem.allowWrite", "sandbox.network.allowedDomains",

@@ -103,7 +103,8 @@ In Herdr, `squad launch` adds exactly one `--settings` to the planner's and revi
 a file it writes as `~/.config/skad-squad/sandbox/<name>.json` (0600, outside every folder the
 sandbox can write) that runs every Bash command, and the processes it starts, in Claude Code's OS
 sandbox (bubblewrap and socat on Linux, Seatbelt on macOS). WSL2 is supported as Linux; WSL1 and
-native Windows have no sandbox, so squad fails closed there and does not launch planner or reviewer.
+native Windows have no sandbox, so Claude Code refuses to start planner and reviewer there
+(`failIfUnavailable`); nothing runs unsandboxed.
 
 - Bash writes only to the role's own report file and the per-user temp folder, plus the paths
   Claude Code always leaves writable (per its 2.1.335 binary: `/tmp/claude`, `~/.claude/debug`,

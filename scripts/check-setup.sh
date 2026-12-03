@@ -111,7 +111,9 @@ linked = stable and all(link.is_symlink() and source.exists() and link.resolve()
 report(linked, 'Methodology links (17, same stable checkout)', 'Run the methodology installer from a stable clone, not /tmp or a worktree')
 if wsl:
     # Windows drives (/mnt/c, …) are slow from WSL and sit outside the Linux permissions model.
-    checkouts = {str(checkout), str(Path(sys.argv[1]).resolve().parent.parent)} if len(sys.argv) > 1 else {str(checkout)}
+    # $0 names this script only when run from a file; on stdin (curl … | bash) it is just "bash".
+    script = Path(sys.argv[1]) if len(sys.argv) > 1 else None
+    checkouts = {str(checkout)} | ({str(script.resolve().parent.parent)} if script and script.is_file() else set())
     for path in sorted(p for p in checkouts if re.match(r'/mnt/[A-Za-z]/', p + '/')):
         report(False, 'Checkout ' + path + ' is on a Windows drive',
                'Optional: it is slow from WSL and Windows-side files are outside the Linux permissions model; '
