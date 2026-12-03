@@ -147,6 +147,7 @@ check(before_launching is not None and "report a blocker" not in before_launchin
 follow_up = " ".join(herdr.split("## Follow-up, verification and cleanup", 1)[-1].split())
 check('run only `squad status "$name"` and wait again if it is still `working`' in follow_up
       and 'run `squad read "$name"` only when the status is `unknown` or `blocked`' in follow_up
+      and "if it is `idle` or `done`, continue as after exit 0" in follow_up
       and "read each role's report file, and run `squad read \"$name\"` for a role without one: its final "
           "response carries the path and summary, or its Question." in follow_up
       and "write it to the report path and reply with its path." in follow_up,

@@ -381,22 +381,26 @@ Path.rename, Path.symlink_to = fail_rename, fail_symlink
     install_doc = (root.parent.parent / "INSTALL.md").read_text()
     step = install_doc.split("4. **Personal precedence", 1)[1].split("5. **Herdr", 1)[0]
     migration = textwrap.dedent(re.search(r"```sh\n(.*?)```", step, re.S)[1])
-    legacy_line = "Para trabajo de desarrollo usa la skill skad-squad; su triaje decide qué skills de Superpowers aplican."
-    line = "For development work use the skad-squad skill; its triage decides which Superpowers skills apply."
+    # Earlier recommended lines: Spanish, then English without the role exception (it loaded the skill in roles).
+    legacy_lines = ("Para trabajo de desarrollo usa la skill skad-squad; su triaje decide qué skills de Superpowers aplican.",
+                    "For development work use the skad-squad skill; its triage decides which Superpowers skills apply.")
+    line = ("For development work use the skad-squad skill, unless the first message assigns a role; "
+            "its triage decides which Superpowers skills apply.")
     isolated_bin = home / "test-bin"
     isolated_bin.mkdir()
     (isolated_bin / "python3").symlink_to(sys.executable)
     setup_env = dict(env, PATH=str(isolated_bin))
     precedence_files = [home / name for name in (".claude/CLAUDE.md", ".codex/AGENTS.md")]
     checker = root.parent.parent / "scripts/check-setup.sh"
-    for fixture in (legacy_line, legacy_line + "\n" + line, line, ""):
+    fixtures = [*legacy_lines, *(legacy + "\n" + line for legacy in legacy_lines), "\n".join(legacy_lines), line, ""]
+    for fixture in fixtures:
         for path in precedence_files:
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text("Other instructions\n" + fixture + "\n")
         result = subprocess.run(["/bin/bash", str(checker)], env=setup_env, text=True, capture_output=True)
         reports = [entry for entry in result.stdout.splitlines() if "Precedence in ~/" in entry]
         assert len(reports) == 2, (result.stdout, result.stderr)
-        if legacy_line in fixture:
+        if any(legacy in fixture.splitlines() for legacy in legacy_lines):
             assert all("outdated" in entry.lower() and "replace" in entry.lower() and entry.startswith("✗")
                        for entry in reports), reports
         elif line in fixture:
@@ -407,7 +411,7 @@ Path.rename, Path.symlink_to = fail_rename, fail_symlink
             result = subprocess.run(["/bin/bash", "-c", migration], env=env, text=True, capture_output=True)
             assert result.returncode == 0, (result.stdout, result.stderr)
             assert all(path.read_text().splitlines().count(line) == 1
-                       and legacy_line not in path.read_text().splitlines()
+                       and not set(legacy_lines) & set(path.read_text().splitlines())
                        and "Other instructions" in path.read_text().splitlines()
                        for path in precedence_files), "Precedence migration must replace the old line"
         result = subprocess.run(["/bin/bash", str(checker)], env=setup_env, text=True, capture_output=True)
@@ -418,5 +422,5 @@ Path.rename, Path.symlink_to = fail_rename, fail_symlink
 print(f"test-install: {count} invocations verified in fake HOME")
 print("test-install: all five installed Herdr templates launch with their single-space argv")
 print("test-install: hc/herdr-core links migrate to herdr/skad-squad, preserving foreign files")
-print("test-setup: 4 precedence cases verified with the real checker and repeated documented migration")
+print(f"test-setup: {len(fixtures)} precedence cases verified with the real checker and repeated documented migration")
 PY
