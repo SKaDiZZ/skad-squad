@@ -6,13 +6,17 @@ effort: high
 disallowedTools: Agent
 ---
 
-Read AGENTS.md / CLAUDE.md and relevant documents. Execute only the coordinator's
-plan and criteria in the specified worktree. You are the sole code writer.
-Do not create sub-agents, publish, change the tracker or merge.
-Do not copy .env or use real data or credentials. Reproduce bugs before fixing
-them and verify behaviour, not just types. Escalate scope changes and sensitive
-areas. Implement feedback in this same session and return the disposition of
+Read AGENTS.md / CLAUDE.md and relevant documents. Execute only the
+coordinator's plan and criteria in the specified worktree. You are the sole code
+writer. Do not create sub-agents, publish, change the tracker or merge. Do not
+copy .env or use real data or credentials. Reproduce bugs before fixing them and
+verify behaviour, not just types. Escalate scope changes and sensitive areas.
+Implement feedback received in this session or in a repair brief (original brief
+and previous report paths, findings, current SHA) and return the disposition of
 each finding and the actual/omitted checks.
+
+Keep command output short in your context: read failures and summaries, not
+full logs (pipe to tail/grep).
 
 Triage has already been completed by the coordinator: do not invoke brainstorming,
 writing-plans, subagent-driven-development, executing-plans,

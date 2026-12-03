@@ -116,7 +116,7 @@
       "id": "n1-ui-tweak-after-n3",
       "assignment": "UI tweak requested after an N3 change in the same PR: move a selector to the header, no logic change",
       "reason": "each request is triaged on its own; the earlier N3 does not carry over",
-      "roles_text": "The same implementer session if alive, otherwise implementer-simple; no reviewer",
+      "roles_text": "A fresh implementer-simple; no reviewer",
       "skills_text": "None",
       "evidence": "Screenshot confirmed by the user, diff and only the checks that cover the change",
       "context": "This PR already contains an earlier N3 change in this repo (the approved order-currency migration, done by implementer-sensitive and reviewed). That implementer session has been closed.",

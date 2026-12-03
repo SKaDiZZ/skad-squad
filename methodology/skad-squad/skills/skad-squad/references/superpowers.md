@@ -34,11 +34,14 @@ methodology's `reviewer` role.
 - Writing-plans: at N3 with several tasks, order dependencies, scope and validation
   per criterion in an artifact. The coordinator writes an N1/N2 brief.
 - Execution (extracted from subagent-driven-development): give the sole implementer
-  a self-contained brief with scope, criteria, interfaces, worktree and validation;
-  keep their session and review their evidence before advancing.
+  a self-contained brief with scope, criteria, interfaces, worktree and validation,
+  and review their evidence before advancing. Each repair round gets a fresh implementer
+  with a compact brief (original brief and previous report paths, findings, current SHA).
   Tasks order the work, rather than creating additional implementers.
 - Review (extracted from requesting-code-review): give this methodology's reviewer
   the base, final SHA, criteria, stable diff and evidence with clean context.
+  After a repair, a delta review checks the previous findings and the repair diff
+  ([execution limits](../SKILL.md#execution-limits)).
   The report explains consequences and evidence.
 - Verification: run the relevant checks and read results before claiming success.
   Report every omitted check with its reason and effect on confidence.

@@ -324,6 +324,7 @@ with tempfile.TemporaryDirectory(prefix="squad-test-") as temporary, \
               and launched == {"name": name, "role": role, "kind": kind, "workspace": "w1", "tab": "w1:t9",
                                "pane": "w1:p9", "worktree": worktree_real, "brief": os.path.realpath(role_brief),
                                "report": os.path.realpath(state / f"{role}-report.md"), "coordinator": "w1:p1",
+                               "model": args[args.index("--model") + 1] if "--model" in args else "",
                                "effort": args[args.index("--effort") + 1] if "--effort" in args else "",
                                "sandbox_settings": settings_path if sandboxed else ""},
               f"launch {role} records tab create, agent start argv equal to template args minus `--`"
@@ -515,6 +516,84 @@ with tempfile.TemporaryDirectory(prefix="squad-test-") as temporary, \
           and called(calls, "agent", "prompt")[0][3].endswith("\nCoordinator ID: w1:p1"),
           "a codex reviewer template gets no --settings, keeps the Coordinator ID, and squad says the Claude Code "
           "sandbox does not apply")
+
+    # --model overrides the claude template's model in place, appends it when absent, refuses codex,
+    # and accepts only one plain word: Herdr types the argv into a shell unquoted.
+    def launched(result, calls):
+        start = called(calls, "agent", "start")
+        rest, values = settings_split(start[0][start[0].index("--") + 1:] if start else [])
+        payload = json.loads(result.stdout) if result.returncode == 0 and result.stdout else {}
+        return rest, values, payload
+    result, calls = run("launch", "reviewer", "task-reviewer", "--model", "sonnet", str(worktree), str(brief))
+    rest, values, payload = launched(result, calls)
+    expected = list(reviewer_args)
+    if "--model" in expected:
+        expected[expected.index("--model") + 1] = "sonnet"
+    check(result.returncode == 0 and "--model" in reviewer_args and rest == expected and rest.count("--model") == 1
+          and len(values) == 1 and payload.get("model") == "sonnet" and payload.get("effort") == "high",
+          "launch --model sonnet replaces the reviewer template's --model in place (one --model, one --settings) "
+          "and records it in the JSON")
+    _, implementer_args, _ = template_parts("implementer")
+    result, calls = run("launch", "implementer", "task-implementer", "--model", "claude-sonnet-5-5",
+                        str(worktree), str(brief))
+    start = called(calls, "agent", "start")
+    expected = list(implementer_args)
+    if "--model" in expected:
+        expected[expected.index("--model") + 1] = "claude-sonnet-5-5"
+    check(result.returncode == 0 and start and start[0][start[0].index("--") + 1:] == expected
+          and json.loads(result.stdout).get("model") == "claude-sonnet-5-5",
+          "launch --model on an implementer replaces its template's model and records the full model ID")
+    result, calls = run("launch", "reviewer", "task-reviewer", str(worktree), str(brief))
+    rest, values, payload = launched(result, calls)
+    check(result.returncode == 0 and rest == list(reviewer_args) and len(values) == 1
+          and payload.get("model") == "opus",
+          "without --model the reviewer argv is unchanged and the JSON records the template's model")
+    no_model = base / "no model templates"
+    no_model.mkdir()
+    command = planner_template_text.split("command: ", 1)[1].splitlines()[0].split(" ")
+    if "--model" in command:
+        del command[command.index("--model"):command.index("--model") + 2]
+    no_model_args = command[1:-1]
+    (no_model / f"{template_prefix}planner.md").write_text(planner_template_text.replace(
+        planner_template_text.split("command: ", 1)[1].splitlines()[0], " ".join(command), 1))
+    result, calls = run("launch", "planner", "task-planner", "--model", "opus", str(worktree), str(brief),
+                        extra_env={"SQUAD_TEMPLATES_DIR": str(no_model)})
+    rest, values, payload = launched(result, calls)
+    appended = (result.returncode == 0 and rest == no_model_args + ["--model", "opus"] and len(values) == 1
+                and payload.get("model") == "opus")
+    result, calls = run("launch", "planner", "task-planner", str(worktree), str(brief),
+                        extra_env={"SQUAD_TEMPLATES_DIR": str(no_model)})
+    rest, values, payload = launched(result, calls)
+    check(appended and result.returncode == 0 and rest == no_model_args and len(values) == 1
+          and payload.get("model") == "",
+          "launch --model appends it when the template has none; without --model the argv is unchanged and model is empty")
+    result, calls = run("launch", "reviewer", "task-reviewer", "--model", "opus", "--effort", "medium",
+                        str(worktree), str(brief))
+    rest, values, payload = launched(result, calls)
+    expected = list(reviewer_args)
+    expected[expected.index("--model") + 1] = "opus"
+    expected[expected.index("--effort") + 1] = "medium"
+    check(result.returncode == 0 and rest == expected and len(values) == 1
+          and payload.get("model") == "opus" and payload.get("effort") == "medium",
+          "launch --model with --effort applies both and keeps the single generated --settings")
+    invalid_models = [run("launch", "reviewer", "task-reviewer", *option, str(worktree), str(brief))
+                      for option in (("--model", ""), ("--model", "-x"), ("--model", "--settings"), ("--model", "a b"),
+                                     ("--model", "op;us"), ("--model", "x$y"), ("--model", "opus[1m]"),
+                                     ("--model", "op`us`"), ("--model", "opüs"), ("--model",))]
+    check(all(r.returncode == 2 and ("invalid model" in r.stderr or "--model needs" in r.stderr)
+              and not called(c, "tab", "create") for r, c in invalid_models),
+          "launch --model with an empty, flag-like, shell-special, non-ASCII or missing value → exit 2, no tab create")
+    result, calls = run("launch", "reviewer", "task-reviewer", "--model", "gpt-6.1-sol", str(worktree), str(brief),
+                        extra_env={"SQUAD_TEMPLATES_DIR": str(codex_templates)})
+    refused_codex = (result.returncode == 2 and "codex" in result.stderr and "--model" in result.stderr
+                     and not called(calls, "tab", "create"))
+    result, calls = run("launch", "reviewer", "task-reviewer", str(worktree), str(brief),
+                        extra_env={"SQUAD_TEMPLATES_DIR": str(codex_templates)})
+    check(refused_codex and result.returncode == 0 and json.loads(result.stdout).get("model") == ""
+          and called(calls, "agent", "start")[0][-2:] == ["--sandbox", "read-only"],
+          "launch --model on a codex template → exit 2, no tab create; without it the codex JSON model is empty")
+    result, _ = run("help")
+    check("--model MODEL" in result.stdout, "help documents launch --model")
 
     # Fail closed: planner and reviewer never start without an OS sandbox or with a template that
     # could replace or bypass the generated settings; squad refuses before opening a tab (exit 3).

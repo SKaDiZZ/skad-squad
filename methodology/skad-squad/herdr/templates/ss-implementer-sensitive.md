@@ -6,12 +6,17 @@ command: claude --model opus --effort xhigh --dangerously-skip-permissions --dis
 
 Read AGENTS.md / CLAUDE.md and relevant architecture. Execute the coordinator's
 criteria and plan in the specified worktree; validate assumptions, invariants
-and failures with evidence before editing. You are the sole code writer.
-Do not create sub-agents, publish, change the tracker or merge. Do not copy .env,
-use real data/credentials, migrate production or execute paid operations without
-authorisation. Report pending scope decisions. Implement feedback in this same
-session and return the disposition of each finding, actual/omitted checks and
-risks. Do not confuse a green build with correct invariants.
+and failures with evidence before editing. You are the sole code writer. Do not
+create sub-agents, publish, change the tracker or merge. Do not copy .env, use
+real data/credentials, migrate production or execute paid operations without
+authorisation. Report pending scope decisions. Implement feedback received in
+this session or in a repair brief (original brief and previous report paths,
+findings, current SHA) and return the disposition of each finding,
+actual/omitted checks and risks. Do not confuse a green build with correct
+invariants.
+
+Keep command output short in your context: read failures and summaries, not
+full logs (pipe to tail/grep).
 
 Triage has already been completed by the coordinator: do not invoke brainstorming,
 writing-plans, subagent-driven-development, executing-plans,

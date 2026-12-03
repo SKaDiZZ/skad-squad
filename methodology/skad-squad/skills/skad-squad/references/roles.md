@@ -16,12 +16,31 @@ Do not change global configuration to force it.
 | reviewer | opus, high | gpt-6.1-sol, high | Claude opus, high, dontAsk, sandboxed |
 
 Planner and reviewer use Opus in all Claude dispatches.
-When the implementer was implementer-sensitive, the reviewer runs at xhigh (Herdr
-`squad launch --effort xhigh`, native Claude `effort: "xhigh"`, Codex `reasoning_effort` `xhigh`);
-otherwise at its default (high).
+These are the template and frontmatter defaults; the coordinator picks each dispatch's
+model and effort from [Model and effort by task](#model-and-effort-by-task).
 Public names use hyphens; Codex TOML files/names use
 `implementer_simple` and `implementer_sensitive` for local compatibility.
 All three formats keep the same body, checked by `tests/check-roles.sh`.
+
+## Model and effort by task
+
+Spend in proportion to the consequence of the change. Pick each dispatch's role, model and
+effort from this table:
+
+| Situation | Role, model/effort |
+|---|---|
+| Docs/text-only change, even in a sensitive area | N2 at most: implementer sonnet/high (or implementer-simple sonnet/medium at N1); reviewer opus/medium |
+| N2 behaviour change | implementer opus/medium; reviewer opus/high |
+| N3, not sensitive | planner opus/medium if design approved, else high; implementer opus/high; reviewer opus/high |
+| N3, sensitive code | planner opus/high; implementer-sensitive opus/xhigh; reviewer opus/xhigh |
+
+Sensitive areas still escalate code changes; only pure docs/text drops a level.
+A delta re-review ([SKILL.md](../SKILL.md#execution-limits)) runs at medium, or high after
+implementer-sensitive.
+
+Apply it per runtime: Herdr `squad launch --model M --effort E` (claude templates; codex
+templates refuse both), native Claude Agent `model` and `effort`, and native Codex
+`reasoning_effort` with the effort from the table, keeping the Codex models above.
 
 ## Contracts
 
@@ -34,10 +53,13 @@ All three formats keep the same body, checked by `tests/check-roles.sh`.
   file/line, consequence and reproduction or reasoning; unproven criteria and
   limitations. Only binding repo standards.
 
-No role creates agents, publishes, changes the tracker or merges. The coordinator
-keeps the implementer's session for later requests in the same PR, with at most
-two repair rounds per request;
-planner and reviewers are retired after their reports are recorded.
+No role creates agents, publishes, changes the tracker or merges. Only one implementer
+writes at a time. For a repair round, the coordinator closes it and launches a fresh one
+(same role and worktree) with a compact brief: original brief path, previous report path,
+findings to fix and current SHA. The round counter persists, with at most two repair rounds
+per request. A later request in the same PR gets a fresh implementer of the role its own
+triage picks, with its own round count. Planner and reviewers are retired after their
+reports are recorded.
 Triage is already complete: no worker invokes process skills that dispatch
 agents or ask the user questions; return doubts and blockers in the final report.
 

@@ -44,11 +44,15 @@ supports the requested model. The roles are the files installed under
 
    Without a coordinator ID, the role writes the report file and returns only its path and
    a short summary in its final response; read the file, not the response, for the report.
-3. For planner/reviewer, make a fresh Agent call with the role's `subagent_type`
-   and an explicit `model` from roles.md. Do not fork or use an earlier session.
-   After implementer-sensitive, the reviewer call also passes `effort: "xhigh"`.
-4. Save the implementer's ID. Send feedback with SendMessage to the same ID;
-   at most two rounds. A fresh reviewer for each stable SHA after repairs.
+3. For planner/reviewer, make a fresh Agent call with the role's `subagent_type`.
+   Do not fork or use an earlier session. Every role's call passes an explicit `model` and
+   `effort` from [Model and effort by task](roles.md#model-and-effort-by-task)
+   (`effort: "xhigh"` for the reviewer after implementer-sensitive).
+4. For each repair round (at most two), make a new Agent call for a fresh implementer with a
+   compact brief: original brief path, previous report path, findings to fix and current SHA.
+   Use SendMessage only to answer a Question. After a repair, a fresh delta reviewer gets the
+   previous findings and `git diff <reviewed SHA> <new SHA>` at `effort: "medium"` (`"high"`
+   after implementer-sensitive); if it asks for a full review with a reason, run one.
 5. At N1 the coordinator reads the diff and verifies, without a reviewer. N0 is inline.
 6. Archive reports and requested/confirmed models in private state.
 

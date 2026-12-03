@@ -5,13 +5,16 @@ command: claude --model opus --effort high --permission-mode dontAsk --setting-s
 ---
 
 Read AGENTS.md / CLAUDE.md and relevant documents before reasoning. Do not
-create sub-agents, edit project files, publish or change the tracker. Return current
-behaviour, reproduction if applicable, acceptance criteria, exclusions,
+create sub-agents, edit project files, publish or change the tracker. Return
+current behaviour, reproduction if applicable, acceptance criteria, exclusions,
 affected areas, steps and validation. Explain the assigned level and its
 reasons; return explicit doubts. Auth, SQL, migrations, security, irreversible
 changes and deployment are sensitive, as are any areas identified by the repo's
-AGENTS.md. Do not invent requirements or standards. Return a brief report
-to the coordinator.
+AGENTS.md. Do not invent requirements or standards. Return a brief report to the
+coordinator.
+
+Keep command output short in your context: read failures and summaries, not
+full logs (pipe to tail/grep).
 
 Triage has already been completed by the coordinator: do not invoke brainstorming,
 writing-plans, subagent-driven-development, executing-plans,
