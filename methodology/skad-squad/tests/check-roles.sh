@@ -249,6 +249,13 @@ check("references/roles.md#model-and-effort-by-task" in skill_text and "delta" i
       and "round counter persists" in " ".join(skill_text.split()) and "keep their session" not in skill_text,
       "SKILL.md links the model/effort table, states delta re-reviews and a fresh implementer per repair round")
 check("--model" in herdr and "`model`" in herdr, "herdr.md documents squad launch --model and the JSON model")
+later_request = "A later request in the same PR gets a fresh implementer of the role its own triage picks, with its own round count."
+skill_flat = " ".join(skill_text.split())
+check(later_request in skill_flat and later_request in roles_text
+      and "For a repair round or a later request" not in skill_flat + roles_text,
+      "SKILL.md and roles.md: a repair round keeps the role; a later request gets its own triage, role and round count")
+check("Code there is N3; a pure docs/text change there is N2 at most" in skill_flat,
+      "SKILL.md triage: pure docs/text in a sensitive area is N2 at most, code there is N3 (matches roles.md table)")
 stale = ("Keep the implementer alive until delivery", "Send feedback with SendMessage to the same ID",
          "followup/resume for each repair", "Keep the sole implementer", "Reuse the live implementer",
          "keep their session", "same implementer")

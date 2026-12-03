@@ -50,6 +50,7 @@ Tests for an endpoint are part of its task. "Plan" at N1/N2 is a brief coordinat
 requires that role outside N3. When unsure, choose the lower level, except for sensitive areas; once set, only
 escalate within that request. Triage each new request alone, even in the same PR (a later UI tweak: N0–N2).
 Authentication, SQL, migrations, security, irreversible operations, deployment and repo-named areas are sensitive.
+Code there is N3; a pure docs/text change there is N2 at most ([table](references/roles.md#model-and-effort-by-task)).
 
 ## Flow by level
 
@@ -59,12 +60,10 @@ Authentication, SQL, migrations, security, irreversible operations, deployment a
 - **N2:** brief and short plan by the coordinator, implementer, reproduction before
   bug fixes, behaviour tests and a reviewer with fresh context on the final SHA.
   No independent planner is required.
-- **N3:** independent planner. The coordinator uses brainstorming **only** for
-  open design and writing-plans **only** for more than one task. After design or
-  planning, return to this N3 flow: **DO NOT follow the handoff chain**
-  brainstorming → writing-plans → SDD/executing-plans. Present an artifact if approval
-  is missing; preserve existing approvals. Implementer-sensitive for sensitive areas,
-  implementer otherwise.
+- **N3:** independent planner. The coordinator uses brainstorming **only** for open design and writing-plans
+  **only** for more than one task. After design or planning, return to this N3 flow: **DO NOT follow the
+  handoff chain** brainstorming → writing-plans → SDD/executing-plans. Present an artifact if approval is
+  missing; preserve existing approvals. Implementer-sensitive for sensitive areas, implementer otherwise.
 
 For "plan", deliver the plan and stop without implementing, regardless of level. Always use
 verification-before-completion. At N2/N3 use test-driven-development for features/bugs and
@@ -74,13 +73,14 @@ always this methodology's reviewer role. **Never executing-plans**: the coordina
 
 ## Execution limits
 
-Only one implementer writes at a time. For a repair round or a later request in the same PR, close it and launch a fresh
-one (same role and worktree) with a compact brief: original brief path, previous report path, findings to fix, current
-SHA. The round counter persists, also on resume: at most two repair rounds per request; never reset it. Each review uses
-fresh context and a stable diff, never while code changes. The first review of a request is full; after a repair, a fresh
-delta reviewer gets the previous findings and `git diff <reviewed SHA> <new SHA>` at medium effort (high after
-implementer-sensitive); if it asks for a full review with a reason, run one. When rounds are exhausted, escalate
-outstanding findings with evidence and an individual disposition.
+Only one implementer writes at a time. For a repair round, close it and launch a fresh one (same role and worktree)
+with a compact brief: original brief path, previous report path, findings to fix, current SHA. The round counter
+persists, also on resume: at most two repair rounds per request; never reset it. A later request in the same PR gets a
+fresh implementer of the role its own triage picks, with its own round count. Each review uses fresh context and a
+stable diff, never while code changes. The first review of a request is full; after a repair, a fresh delta reviewer
+gets the previous findings and `git diff <reviewed SHA> <new SHA>` at medium effort (high after implementer-sensitive);
+if it asks for a full review with a reason, run one. When rounds are exhausted, escalate outstanding findings with
+evidence and an individual disposition.
 
 Roles do not create agents, publish, change the tracker or merge. The coordinator must not initiate merge,
 deploy, release or closure either. Do not select tickets or queues automatically. Do not invent approvals: a

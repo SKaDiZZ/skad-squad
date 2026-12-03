@@ -54,11 +54,12 @@ templates refuse both), native Claude Agent `model` and `effort`, and native Cod
   limitations. Only binding repo standards.
 
 No role creates agents, publishes, changes the tracker or merges. Only one implementer
-writes at a time. For a repair round or a later request in the same PR, the coordinator
-closes it and launches a fresh one (same role and worktree) with a compact brief: original
-brief path, previous report path, findings to fix and current SHA. The round counter
-persists, with at most two repair rounds per request;
-planner and reviewers are retired after their reports are recorded.
+writes at a time. For a repair round, the coordinator closes it and launches a fresh one
+(same role and worktree) with a compact brief: original brief path, previous report path,
+findings to fix and current SHA. The round counter persists, with at most two repair rounds
+per request. A later request in the same PR gets a fresh implementer of the role its own
+triage picks, with its own round count. Planner and reviewers are retired after their
+reports are recorded.
 Triage is already complete: no worker invokes process skills that dispatch
 agents or ask the user questions; return doubts and blockers in the final report.
 
