@@ -60,7 +60,10 @@ installed usage before relying on it.
    ```
 
    The report path is `<role>-report.md` next to the brief unless `--report PATH` overrides it;
-   both stay outside the worktree (`launch` resolves `PATH`, `..` included, before checking). On success `launch` prints one JSON line with `name`, `role`,
+   both stay outside the worktree (`launch` resolves `PATH`, `..` included, before checking).
+   `launch` returns only once Herdr observes the role's turn start (`working`, or already
+   `blocked` or `done`), so a `squad wait` right after it settles only when that turn ends.
+   On success `launch` prints one JSON line with `name`, `role`,
    `kind`, `workspace`, `tab`, `pane`, `worktree`, `brief`, `report`, `coordinator` and `effort`: record them.
    `--effort LEVEL` (`low`…`max`) overrides a claude template's `--effort` (pass `xhigh` for the reviewer
    after implementer-sensitive); codex templates refuse it, and `effort` is the template's value without it.
@@ -72,7 +75,8 @@ installed usage before relying on it.
      user before answering any dialog; once it is resolved, run `squad close "$name"` and
      launch again. `close` works even if Herdr never registered the agent's name
      ([cleanup](#follow-up-verification-and-cleanup)).
-   - 7: the assignment did not start within five seconds (`agent_prompt_stalled`). Check
+   - 7: no turn start was observed: no state change within five seconds
+     (`agent_prompt_stalled`), or no `working`, `blocked` or `done` within 30 s. Check
      `squad status "$name"`: `working` means it arrived, so wait. Otherwise inspect it with
      `squad read "$name"` and resend with `squad prompt` only if you confirm the task did not arrive.
    - 1 after a failed agent start: `launch` closed the tab it had opened, or says that it
@@ -95,7 +99,8 @@ A role idle after a Question is not delivery: do not record it as delivered or r
 Follow [SKILL.md](../SKILL.md#default-assignment) for coordinator questions, waiting and final delivery.
 
 1. Send feedback with `squad prompt "$name" "$text"` (or `--file PATH`; add `--wait` to wait
-   for the turn). Wait with `squad wait "$name"`, without sleep, and give the shell tool a
+   for the turn). Like `launch`, it returns once the turn starts and exits 7 when none is
+   observed. Wait with `squad wait "$name"`, without sleep, and give the shell tool a
    timeout above 540 s (the default wait is 540000 ms). It prints the first settled state:
    `idle` or `done` exit 0, `blocked` exits 6. Exit 124 (`working` or `unknown`) is a
    checkpoint: run only `squad status "$name"` and wait again if it is still `working`;

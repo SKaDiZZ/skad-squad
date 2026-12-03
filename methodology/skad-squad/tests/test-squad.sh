@@ -60,6 +60,23 @@ defaults = {
 response = scenario.get(key, defaults.get(key, {"stdout": "", "stderr": json.dumps({"id": "cli:1", "error": {"code": "unexpected", "message": "no fake for " + key}}), "code": 1}))
 if isinstance(response, list):
     response = response[min(seen, len(response)) - 1]
+# "prompt states": the statuses herdr observes from submission on, modelling agent prompt:
+# without --wait it returns at once; with --wait it first needs a change from a non-working
+# state (else agent_prompt_stalled), then returns the first --until state (else timeout).
+states = scenario.get("prompt states")
+if key == "agent prompt" and states:
+    def error(code):
+        return {"stdout": "", "stderr": json.dumps({"id": "cli:1", "error": {"code": code, "message": "simulated"}}), "code": 1}
+    if "--wait" not in argv:
+        response = ok({"type": "agent_prompted", "agent": agent(target, states[0])})
+    else:
+        until = [argv[i + 1] for i, a in enumerate(argv) if a == "--until"] or ["idle", "done", "blocked"]
+        start = 0 if states[0] == "working" else next((i for i, s in enumerate(states) if s != states[0]), None)
+        if start is None:
+            response = error("agent_prompt_stalled")
+        else:
+            match = next((s for s in states[start:] if s in until), None)
+            response = ok({"type": "agent_prompted", "agent": agent(target, match)}) if match else error("timeout")
 if response.get("stdout"):
     sys.stdout.write(response["stdout"] + "\n")
 if response.get("stderr"):
@@ -171,6 +188,9 @@ with tempfile.TemporaryDirectory(prefix="squad-test-") as temporary:
     check(result.returncode == 0 and "squad: warning: herdr version unknown" in result.stderr,
           "unknown herdr version warns, still exit 0")
 
+    # launch and prompt without --wait return only once herdr observed the turn start.
+    started = ["--wait", "--until", "working", "--until", "blocked", "--until", "done", "--timeout", "30000"]
+
     # Launch every role from its template.
     for role in roles:
         kind, args, body = template_parts(role)
@@ -191,6 +211,8 @@ with tempfile.TemporaryDirectory(prefix="squad-test-") as temporary:
               and start == [["agent", "start", name, "--kind", kind, "--pane", "w1:p9", "--timeout", "60000", "--", *args]]
               and len(prompt) == 1 and prompt[0][2] == name
               and prompt[0][3] == assignment(body, role, role_brief, state / f"{role}-report.md")
+              and prompt[0][4:] == started
+              and not called(calls, "agent", "wait")
               and not called(calls, "tab", "close")
               and launched == {"name": name, "role": role, "kind": kind, "workspace": "w1", "tab": "w1:t9",
                                "pane": "w1:p9", "worktree": worktree_real, "brief": os.path.realpath(role_brief),
@@ -356,6 +378,37 @@ with tempfile.TemporaryDirectory(prefix="squad-test-") as temporary:
     check(stalled and result.returncode == 7, "prompt stalled → exit 7")
     result, calls = run("prompt", "task-planner", "more work", scenario={"agent prompt": herdr_error("agent_blocked")})
     check(result.returncode == 6, "prompt to a blocked agent → exit 6")
+
+    # A role still idle right after submission: success only once working is observed;
+    # no start within the bound → exit 7.
+    def launch_planner(scenario):
+        return run("launch", "planner", "task-planner", str(worktree), str(brief), scenario=scenario)
+    late_start = {"prompt states": ["idle", "idle", "idle", "working", "working", "done"]}
+    outcomes = {}
+    for label, command in (("launch", launch_planner), ("prompt", lambda s: run("prompt", "task-planner", "more work", scenario=s))):
+        result, calls = command(late_start)
+        prompt = called(calls, "agent", "prompt")
+        outcomes[label] = (result.returncode == 0 and len(prompt) == 1 and prompt[0][4:] == started
+                           and not called(calls, "agent", "wait") and "working" in result.stderr)
+    check(all(outcomes.values()), "a role still idle right after submission: launch and prompt succeed only after working is observed")
+    never = {"prompt states": ["idle", "idle", "idle"]}
+    unmatched = {"prompt states": ["idle", "unknown", "unknown"]}
+    returned_idle = {"agent prompt": ok({"type": "agent_prompted", "agent": {"agent_status": "idle"}})}
+    no_start = []
+    for scenario in (never, unmatched, returned_idle, {"agent prompt": herdr_error("timeout")}):
+        for result, calls in (launch_planner(scenario), run("prompt", "task-planner", "more work", scenario=scenario)):
+            no_start.append(result.returncode == 7 and not result.stdout and "squad status task-planner" in result.stderr
+                            and not called(calls, "tab", "close"))
+    check(all(no_start) and len(no_start) == 8,
+          "no turn start within the bound (stalled, unmatched, idle or timeout) → launch and prompt exit 7, tab kept")
+    turn_started = []
+    for status in ("blocked", "done"):
+        scenario = {"agent prompt": ok({"type": "agent_prompted", "agent": {"agent_status": status}})}
+        result, calls = launch_planner(scenario)
+        prompted, _ = run("prompt", "task-planner", "more work", scenario=scenario)
+        turn_started.append(result.returncode == 0 and json.loads(result.stdout)["name"] == "task-planner"
+                            and prompted.returncode == 0 and status in result.stderr)
+    check(all(turn_started), "a turn already blocked or done after submission counts as started for launch and prompt")
 
     # Prompt, wait and read.
     answer = state / "answer.txt"
