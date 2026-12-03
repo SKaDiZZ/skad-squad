@@ -166,11 +166,13 @@ check(all(fragment in temp_bullet for fragment in (
           "never with a plain redirect to a fixed name", "never write to it again by name",
           "Prefer `mktemp -u`", "`set -C` before `>`", "`f=$(mktemp -u) && (set -C; cmd >\"$f\")`",
           "still opens an existing fifo or device", "not `tee`",
+          "not in a subfolder such as a session's scratchpad",
           "(`/tmp/claude`, `~/.claude/debug`, `~/.npm/_logs`)"))
       and "While a sandboxed role runs" not in temp_bullet,
       "roles.md: files in temp are always created exclusively under an unpredictable name and filled in one step "
-      "(mktemp -u with set -C, its limits), never by a plain redirect to a fixed name or the Write/Edit tools, "
-      "never written again by name, and likewise in the other writable paths")
+      "(mktemp -u with set -C, its limits), directly in TMPDIR rather than a swappable subfolder, never by a "
+      "plain redirect to a fixed name or the Write/Edit tools, never written again by name, and likewise in the "
+      "other writable paths")
 codex = (root / "skills/skad-squad/references/codex.md").read_text()
 for name, text in (("claude-code.md", claude_code), ("codex.md", codex)):
     flat = " ".join(text.split())
