@@ -137,10 +137,17 @@ for role in roles:
     native_effort = re.search(r"^effort: (\S+)$", (root / f"agents/{role}.md").read_text(), re.M)
     argv = (root / f"herdr/templates/ss-{role}.md").read_text().split("command: ", 1)[1].splitlines()[0].split(" ")
     herdr_effort = argv[argv.index("--effort") + 1] if argv.count("--effort") == 1 else None
-    efforts[role] = (native_effort[1] if native_effort else None, herdr_effort)
-check(all(native and native == herdr for native, herdr in efforts.values()),
-      "every Herdr template carries one --effort equal to its native frontmatter effort: "
-      + ", ".join(f"{role} {native}/{herdr}" for role, (native, herdr) in efforts.items()))
+    codex_effort = re.search(r'^model_reasoning_effort = "([^"]+)"$',
+                             (root / f"codex/agents/{role.replace('-', '_')}.toml").read_text(), re.M)
+    efforts[role] = (
+        native_effort[1] if native_effort else None,
+        herdr_effort,
+        codex_effort[1] if codex_effort else None,
+    )
+check(all(native and native == herdr == codex_e and native in ("low", "medium", "high")
+          for native, herdr, codex_e in efforts.values()),
+      "every Herdr template and Codex TOML carries an effort equal to its native frontmatter effort, at most high: "
+      + ", ".join(f"{role} {native}/{herdr}/{codex_e}" for role, (native, herdr, codex_e) in efforts.items()))
 precedence = [re.search(r"^\s*line\s*=\s*'([^']+)'$", path.read_text(), re.M)
               for path in (repo / "INSTALL.md", repo / "scripts/check-setup.sh")]
 check(all(precedence) and precedence[0][1] == precedence[1][1], "same precedence line in guide and checker")
@@ -235,17 +242,46 @@ check(all("git worktree add" in text or "delivery.md#worktree" in text for text 
 check("squad launch" in herdr and not any(raw in herdr for raw in ("herdr tab create", "herdr agent start", "herdr tab close")),
       "Herdr protocol launches and closes roles through the squad helper, with no raw herdr snippets")
 roles_raw = (root / "skills/skad-squad/references/roles.md").read_text()
+summary_rows = {}
+for line in roles_raw.splitlines():
+    match = re.match(r"^\|\s*([^|]+?)\s*\|\s*([^|]+?)\s*\|\s*([^|]+?)\s*\|\s*([^|]+?)\s*\|$", line)
+    if match and match[1] in roles:
+        summary_rows[match[1]] = (match[2], match[3], match[4])
+table_mismatches = []
+for role in roles:
+    agent_text = (root / f"agents/{role}.md").read_text()
+    native_model = re.search(r"^model: (\S+)$", agent_text, re.M)
+    native_effort = re.search(r"^effort: (\S+)$", agent_text, re.M)
+    argv = (root / f"herdr/templates/ss-{role}.md").read_text().split("command: ", 1)[1].splitlines()[0].split(" ")
+    herdr_model = argv[argv.index("--model") + 1] if argv.count("--model") == 1 else None
+    herdr_effort = argv[argv.index("--effort") + 1] if argv.count("--effort") == 1 else None
+    toml_text = (root / f"codex/agents/{role.replace('-', '_')}.toml").read_text()
+    codex_model = re.search(r'^model = "([^"]+)"$', toml_text, re.M)
+    codex_effort = re.search(r'^model_reasoning_effort = "([^"]+)"$', toml_text, re.M)
+    row = summary_rows.get(role)
+    if not (row and native_model and native_effort and herdr_model and herdr_effort and codex_model and codex_effort):
+        table_mismatches.append(role)
+        continue
+    if (row[0] != f"{native_model[1]}, {native_effort[1]}"
+            or row[1] != f"{codex_model[1]}, {codex_effort[1]}"
+            or (row[2] != f"Claude {herdr_model}, {herdr_effort}"
+                and not row[2].startswith(f"Claude {herdr_model}, {herdr_effort}, "))):
+        table_mismatches.append(role)
+check(len(summary_rows) == len(roles) and not table_mismatches,
+      "roles.md summary table matches native, Codex and Herdr role files"
+      + (": " + ", ".join(table_mismatches) if table_mismatches else ""))
 check("## Model and effort by task" in roles_raw and all(fragment in roles_text for fragment in (
           "| Docs/text-only change, even in a sensitive area | N2 at most: implementer sonnet/high (or "
-          "implementer-simple sonnet/medium at N1); reviewer opus/medium |",
+          "implementer-simple opus/medium at N1); reviewer opus/medium |",
           "| N2 behaviour change | implementer opus/medium; reviewer opus/high |",
           "| N3, not sensitive | planner opus/medium if design approved, else high; implementer opus/high; "
           "reviewer opus/high |",
-          "| N3, sensitive code | planner opus/high; implementer-sensitive opus/xhigh; reviewer opus/xhigh |",
+          "| N3, sensitive code | planner opus/high; implementer-sensitive opus/high; reviewer opus/high |",
           "Sensitive areas still escalate code changes; only pure docs/text drops a level.",
           "`squad launch --model", "`reasoning_effort`"))
-      and "keeps the implementer's session" not in roles_text and "round counter persists" in roles_text,
-      "roles.md: model and effort by task table, per-runtime dispatch, fresh implementer per repair round")
+      and "keeps the implementer's session" not in roles_text and "round counter persists" in roles_text
+      and "xhigh" not in roles_text and "xhigh" not in claude_code and "xhigh" not in codex,
+      "roles.md: model and effort by task table, per-runtime dispatch, fresh implementer per repair round, max effort high")
 check("references/roles.md#model-and-effort-by-task" in skill_text and "delta" in skill_text
       and "round counter persists" in " ".join(skill_text.split()) and "keep their session" not in skill_text,
       "SKILL.md links the model/effort table, states delta re-reviews and a fresh implementer per repair round")

@@ -1,7 +1,7 @@
 ---
 name: implementer-simple
 description: Implement mechanical changes with clear scope and low project impact. A role in the skad-squad methodology.
-model: sonnet
+model: opus
 effort: medium
 disallowedTools: Agent, Skill
 ---

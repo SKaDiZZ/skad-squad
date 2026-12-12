@@ -46,8 +46,7 @@ supports the requested model. The roles are the files installed under
    a short summary in its final response; read the file, not the response, for the report.
 3. For planner/reviewer, make a fresh Agent call with the role's `subagent_type`.
    Do not fork or use an earlier session. Every role's call passes an explicit `model` and
-   `effort` from [Model and effort by task](roles.md#model-and-effort-by-task)
-   (`effort: "xhigh"` for the reviewer after implementer-sensitive).
+   `effort` from [Model and effort by task](roles.md#model-and-effort-by-task).
 4. For each repair round (at most two), make a new Agent call for a fresh implementer with a
    compact brief: original brief path, previous report path, findings to fix and current SHA.
    Use SendMessage only to answer a Question. After a repair, a fresh delta reviewer gets the

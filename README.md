@@ -9,9 +9,9 @@ Your Claude Code session is the coordinator. It triages each request into a leve
 | Role | Model | Job |
 |---|---|---|
 | planner | Claude Opus | Read-only (sandboxed Bash in Herdr): current behaviour, criteria, plan |
-| implementer-simple | Claude Sonnet, medium effort | Mechanical, low-risk changes |
+| implementer-simple | Claude Opus, medium effort | Mechanical, low-risk changes |
 | implementer | Claude Opus, high effort | Normal features and bug fixes |
-| implementer-sensitive | Claude Opus, xhigh effort | Auth, data, migrations, security, deployment |
+| implementer-sensitive | Claude Opus, high effort | Auth, data, migrations, security, deployment |
 | reviewer | Claude Opus | Read-only (sandboxed Bash in Herdr), fresh-context review of the final diff |
 
 Only one implementer writes code; reviews always run in fresh context; nothing merges,

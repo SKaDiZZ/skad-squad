@@ -78,7 +78,7 @@ installed usage before relying on it.
    On success `launch` prints one JSON line with `name`, `role`,
    `kind`, `workspace`, `tab`, `pane`, `worktree`, `brief`, `report`, `coordinator`, `model`,
    `effort` and `sandbox_settings` (empty for unsandboxed roles): record them.
-   Pick `--model MODEL` and `--effort LEVEL` (`low`…`max`) from
+   Pick `--model MODEL` and `--effort LEVEL` (`low`…`high`) from
    [Model and effort by task](roles.md#model-and-effort-by-task). They override a claude
    template's `--model` and `--effort`, or are appended when it has none; codex templates refuse
    both (exit 2), and without them `model` and `effort` are the template's values. `MODEL` is one

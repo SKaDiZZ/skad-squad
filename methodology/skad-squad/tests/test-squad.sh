@@ -464,15 +464,15 @@ with tempfile.TemporaryDirectory(prefix="squad-test-") as temporary, \
 
     # --effort overrides the template's effort for claude, appends it when absent, refuses codex.
     _, reviewer_args, _ = template_parts("reviewer")
-    result, calls = run("launch", "reviewer", "task-reviewer", "--effort", "xhigh", str(worktree), str(brief))
+    result, calls = run("launch", "reviewer", "task-reviewer", "--effort", "medium", str(worktree), str(brief))
     start = called(calls, "agent", "start")
     expected = list(reviewer_args)
     if "--effort" in expected:
-        expected[expected.index("--effort") + 1] = "xhigh"
+        expected[expected.index("--effort") + 1] = "medium"
     rest, values = settings_split(start[0][start[0].index("--") + 1:] if start else [])
     check(result.returncode == 0 and "--effort" in reviewer_args and start
-          and rest == expected and len(values) == 1 and json.loads(result.stdout)["effort"] == "xhigh",
-          "launch --effort xhigh replaces the template's --effort in the argv and records it in the JSON")
+          and rest == expected and len(values) == 1 and json.loads(result.stdout)["effort"] == "medium",
+          "launch --effort medium replaces the template's --effort in the argv and records it in the JSON")
     no_effort = base / "no effort templates"
     no_effort.mkdir()
     planner_template_text = (templates_dir / f"{template_prefix}planner.md").read_text()
@@ -482,12 +482,12 @@ with tempfile.TemporaryDirectory(prefix="squad-test-") as temporary, \
     stripped_args = command[1:-1]
     (no_effort / f"{template_prefix}planner.md").write_text(planner_template_text.replace(
         planner_template_text.split("command: ", 1)[1].splitlines()[0], " ".join(command), 1))
-    result, calls = run("launch", "planner", "task-planner", str(worktree), str(brief), "--effort", "max",
+    result, calls = run("launch", "planner", "task-planner", str(worktree), str(brief), "--effort", "high",
                         extra_env={"SQUAD_TEMPLATES_DIR": str(no_effort)})
     start = called(calls, "agent", "start")
     rest, values = settings_split(start[0][start[0].index("--") + 1:] if start else [])
-    appended = (result.returncode == 0 and rest == stripped_args + ["--effort", "max"] and len(values) == 1
-                and json.loads(result.stdout)["effort"] == "max")
+    appended = (result.returncode == 0 and rest == stripped_args + ["--effort", "high"] and len(values) == 1
+                and json.loads(result.stdout)["effort"] == "high")
     result, calls = run("launch", "planner", "task-planner", str(worktree), str(brief),
                         extra_env={"SQUAD_TEMPLATES_DIR": str(no_effort)})
     start = called(calls, "agent", "start")
@@ -496,15 +496,16 @@ with tempfile.TemporaryDirectory(prefix="squad-test-") as temporary, \
           and json.loads(result.stdout)["effort"] == "",
           "launch --effort appends it when the template has none; without --effort the argv is unchanged and effort is empty")
     invalid_efforts = [run("launch", "reviewer", "task-reviewer", *option, str(worktree), str(brief))
-                       for option in (("--effort", "extreme"), ("--effort", "HIGH"), ("--effort", ""), ("--effort",))]
+                       for option in (("--effort", "xhigh"), ("--effort", "max"), ("--effort", "extreme"),
+                                      ("--effort", "HIGH"), ("--effort", ""), ("--effort",))]
     check(all(r.returncode == 2 and "squad: error:" in r.stderr and not called(c, "tab", "create")
               for r, c in invalid_efforts),
-          "launch --effort with an invalid or missing level → exit 2, no tab create")
+          "launch --effort with an invalid, capped or missing level → exit 2, no tab create")
     codex_templates = base / "codex templates"
     codex_templates.mkdir()
     (codex_templates / f"{template_prefix}reviewer.md").write_text(
         "---\nname: ss-reviewer\ncommand: codex --sandbox read-only --\n---\n\nReview.\n")
-    result, calls = run("launch", "reviewer", "task-reviewer", "--effort", "xhigh", str(worktree), str(brief),
+    result, calls = run("launch", "reviewer", "task-reviewer", "--effort", "medium", str(worktree), str(brief),
                         extra_env={"SQUAD_TEMPLATES_DIR": str(codex_templates)})
     refused_codex = result.returncode == 2 and "codex" in result.stderr and not called(calls, "tab", "create")
     result, calls = run("launch", "reviewer", "task-reviewer", str(worktree), str(brief),

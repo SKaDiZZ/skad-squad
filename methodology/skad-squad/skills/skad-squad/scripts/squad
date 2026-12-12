@@ -6,7 +6,7 @@ set -euo pipefail
 templates_dir=${SQUAD_TEMPLATES_DIR:-$HOME/.config/skad-squad/templates}
 template_prefix=ss-
 roles="planner implementer-simple implementer implementer-sensitive reviewer"
-efforts="low medium high xhigh max"
+efforts="low medium high"
 # A model is one plain word: Herdr types the argv into a shell unquoted. The characters are listed,
 # not ranged, so no locale widens the set.
 model_chars=abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-
@@ -30,8 +30,8 @@ Commands:
       the worktree; the report defaults to <role>-report.md next to <role>-brief.md
       (<stem>-report.md for other names); a --report PATH is resolved, .. included,
       and must also be outside the worktree. --model MODEL (one word of letters,
-      digits, '.', '_' or '-', not starting with '-') and --effort LEVEL (low, medium,
-      high, xhigh or max) replace a claude template's --model and --effort, or are
+      digits, '.', '_' or '-', not starting with '-') and --effort LEVEL (low, medium or
+      high) replace a claude template's --model and --effort, or are
       appended when absent; codex templates refuse both.
       Planner and reviewer (claude templates) run Bash in
       Claude Code's OS sandbox: launch writes ~/.config/skad-squad/sandbox/<name>.json

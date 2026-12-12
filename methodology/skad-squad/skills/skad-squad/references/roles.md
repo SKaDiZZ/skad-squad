@@ -10,9 +10,9 @@ Do not change global configuration to force it.
 | Role | Native Claude | Native Codex (effort) | Herdr (CLI, model) |
 |---|---|---|---|
 | planner | opus, high | gpt-6.1-sol, high | Claude opus, high, dontAsk, sandboxed |
-| implementer-simple | sonnet, medium | gpt-6-luna, medium | Claude sonnet, medium |
+| implementer-simple | opus, medium | gpt-6-luna, medium | Claude opus, medium |
 | implementer | opus, high | gpt-6.1-sol, high | Claude opus, high |
-| implementer-sensitive | opus, xhigh | gpt-6.1-sol, xhigh | Claude opus, xhigh |
+| implementer-sensitive | opus, high | gpt-6.1-sol, high | Claude opus, high |
 | reviewer | opus, high | gpt-6.1-sol, high | Claude opus, high, dontAsk, sandboxed |
 
 Planner and reviewer use Opus in all Claude dispatches.
@@ -29,10 +29,10 @@ effort from this table:
 
 | Situation | Role, model/effort |
 |---|---|
-| Docs/text-only change, even in a sensitive area | N2 at most: implementer sonnet/high (or implementer-simple sonnet/medium at N1); reviewer opus/medium |
+| Docs/text-only change, even in a sensitive area | N2 at most: implementer sonnet/high (or implementer-simple opus/medium at N1); reviewer opus/medium |
 | N2 behaviour change | implementer opus/medium; reviewer opus/high |
 | N3, not sensitive | planner opus/medium if design approved, else high; implementer opus/high; reviewer opus/high |
-| N3, sensitive code | planner opus/high; implementer-sensitive opus/xhigh; reviewer opus/xhigh |
+| N3, sensitive code | planner opus/high; implementer-sensitive opus/high; reviewer opus/high |
 
 Sensitive areas still escalate code changes; only pure docs/text drops a level.
 A delta re-review ([SKILL.md](../SKILL.md#execution-limits)) runs at medium, or high after

@@ -27,8 +27,7 @@ Naming the role does not load it.
 
 5. Use `spawn_agent` with `fork_turns="none"`, `model` from roles.md and `reasoning_effort`
    from [Model and effort by task](roles.md#model-and-effort-by-task) (the TOML's
-   `model_reasoning_effort` is the default); pass `xhigh` for the reviewer after
-   implementer-sensitive. This methodology authorises those overrides. Do not assume support for
+   `model_reasoning_effort` is the default). This methodology authorises those overrides. Do not assume support for
    `agent_type`. Sub-agents inherit the parent turn's sandbox and approval settings, which an agent
    file cannot replace, so read-only is a contract, not isolation.
 6. Record the ID and effective model confirmation if available. The catalogue

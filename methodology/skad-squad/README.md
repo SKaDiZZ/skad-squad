@@ -23,7 +23,7 @@ flowchart TD
     C -->|"N3 · sensitive, open design<br/>or several tasks"| P["<b>planner</b><br/>Claude Opus · read-only"]
     P --> A{"You approve<br/>the plan"}
     A --> I
-    C -->|"N1 · N2"| I["<b>Implementer</b> · Codex<br/>simple: gpt-6-luna, high<br/>standard: gpt-6.1-sol, high<br/>sensitive: gpt-6.1-sol, xhigh"]
+    C -->|"N1 · N2"| I["<b>Implementer</b> · Claude<br/>simple: opus, medium<br/>standard: opus, high<br/>sensitive: opus, high"]
 
     I -->|"N2 · N3"| R["<b>reviewer</b><br/>Claude Opus · fresh context, read-only"]
     R -.->|"findings · fresh implementer per round,<br/>max 2 repair rounds"| I
@@ -37,14 +37,12 @@ flowchart TD
     classDef you fill:#fef3c7,stroke:#b45309,color:#1f2937
     classDef coord fill:#e0e7ff,stroke:#4338ca,color:#1f2937
     classDef claude fill:#fde2d4,stroke:#c2410c,color:#1f2937
-    classDef codex fill:#d1fae5,stroke:#047857,color:#1f2937
     class U,A,E,PR you
     class C,V coord
-    class P,R claude
-    class I codex
+    class P,I,R claude
 ```
 
-Amber: you · indigo: coordinator · orange: Claude roles · green: Codex roles.
+Amber: you · indigo: coordinator · orange: Claude roles.
 Triage picks the implementer: simple for N1, standard for N2–N3, sensitive for N3
 work in sensitive areas (auth, data, migrations, security, deployment).
 Only one implementer writes; roles never publish, merge or change the tracker.
