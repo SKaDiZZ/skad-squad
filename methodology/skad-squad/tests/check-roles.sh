@@ -370,13 +370,15 @@ elif shutil.which("make"):
         check(rc == 0 and out == "SKIP c: no tool\npass: 2 checks\n" * 2,
               "make test prints only FAIL/SKIP lines and each suite's summary line when suites pass" + ("" if rc == 0 else f": {out!r}"))
         rc, out = make_test("fail", "next")
-        check(rc != 0 and "FAIL y" in out and "Traceback: boom" in out and "PASS" not in out and "NEXT RAN" not in out,
-              "make test on a failing suite exits non-zero, shows its FAIL lines and stderr, hides PASS, stops there")
+        check(rc != 0 and "FAIL y" in out and "Traceback: boom" in out and "PASS" not in out and "NEXT RAN" in out,
+              "make test on a failing suite exits non-zero, shows its FAIL lines and stderr, hides PASS, still runs the rest")
         rc, out = make_test("silent", "next")
-        check(rc != 0 and "NEXT RAN" not in out, "make test keeps a silent suite's failure (non-zero) and stops")
+        check(rc != 0 and "silent.sh failed (exit 3)" in out and "NEXT RAN" in out,
+              "make test keeps a silent suite's failure (non-zero), names it and still runs the rest")
         rc, out = make_test("pass", "fail", "next", verbose=True)
-        check(rc != 0 and "PASS a" in out and "PASS x" in out and "Traceback: boom" in out and "NEXT RAN" not in out,
-              "make test VERBOSE=1 prints everything, PASS lines included, and still stops at a failure")
+        check(rc != 0 and "PASS a" in out and "PASS x" in out and "Traceback: boom" in out
+              and out.index("PASS a") < out.index("PASS x") < out.index("NEXT RAN"),
+              "make test VERBOSE=1 prints everything in suite order, PASS lines included, and still fails")
     finally:
         shutil.rmtree(suites)
 else:
