@@ -170,13 +170,16 @@ if check(skill.is_file(), "SKILL.md present"):
 claude_code = (root / "skills/skad-squad/references/claude-code.md").read_text()
 check("HERDR_ENV" in claude_code and "~/.claude/agents" in claude_code, "claude-code.md: fallback conditions")
 roles_text = " ".join((root / "skills/skad-squad/references/roles.md").read_text().split())
-check(all(fragment in roles_text for fragment in (
+sandbox_text = " ".join((root / "skills/skad-squad/references/sandbox.md").read_text().split())
+check(all(fragment in sandbox_text for fragment in (
           "`--setting-sources user`", "exactly one `--settings`", "fails closed", "no network",
-          "`~/.local/share/skad-squad/interactive`", "Native Claude planner and reviewer are not sandboxed"))
+          "`~/.local/share/skad-squad/interactive`"))
+      and "Native Claude planner and reviewer are not sandboxed" in roles_text
+      and "sandbox.md#read-only-sandbox" in roles_text
       and "sandbox" in " ".join(claude_code.split()) and "not sandboxed" in " ".join(claude_code.split()),
-      "roles.md states the Herdr read-only sandbox, its fail-closed start and limits; claude-code.md the native limit")
+      "sandbox.md states the Herdr read-only sandbox, its fail-closed start and limits; roles.md links it and, like claude-code.md, states the native limit")
 temp_bullet = re.search(r"^- The per-user temp folder.*?(?=\n- |\n\n|\Z)",
-                        (root / "skills/skad-squad/references/roles.md").read_text(), re.M | re.S)
+                        (root / "skills/skad-squad/references/sandbox.md").read_text(), re.M | re.S)
 temp_bullet = " ".join(temp_bullet[0].split()) if temp_bullet else ""
 check(all(fragment in temp_bullet for fragment in (
           "follows such a link, even a dangling one", "can also swap a file you created there for such a link",
@@ -187,10 +190,17 @@ check(all(fragment in temp_bullet for fragment in (
           "not in a subfolder such as a session's scratchpad",
           "(`/tmp/claude`, `~/.claude/debug`, `~/.npm/_logs`)"))
       and "While a sandboxed role runs" not in temp_bullet,
-      "roles.md: files in temp are always created exclusively under an unpredictable name and filled in one step "
+      "sandbox.md: files in temp are always created exclusively under an unpredictable name and filled in one step "
       "(mktemp -u with set -C, its limits), directly in TMPDIR rather than a swappable subfolder, never by a "
       "plain redirect to a fixed name or the Write/Edit tools, never written again by name, and likewise in the "
       "other writable paths")
+temp_rule = " ".join(roles_text.split("## Temp files", 1)[-1].split())
+check(all(fragment in temp_rule for fragment in (
+          "untrusted at all times", "Keep briefs, records and reports out of it", "never run scripts from it",
+          "creating a new file exclusively, directly in `TMPDIR`, and filling it in that same step",
+          "`f=$(mktemp -u) && (set -C; cmd >\"$f\")`", "Never use the Write or Edit tools, a fixed name or a subfolder",
+          "never write to the file again by name", "`/tmp/claude`, `~/.claude/debug` and `~/.npm/_logs`")),
+      "roles.md: every coordinator reads the short temp-file rule")
 codex = (root / "skills/skad-squad/references/codex.md").read_text()
 for name, text in (("claude-code.md", claude_code), ("codex.md", codex)):
     flat = " ".join(text.split())
@@ -279,18 +289,18 @@ check("## Model and effort by task" in roles_raw and all(fragment in roles_text 
           "| N3, sensitive code | planner opus/high; implementer-sensitive opus/high; reviewer opus/high |",
           "Sensitive areas still escalate code changes; only pure docs/text drops a level.",
           "`squad launch --model", "`reasoning_effort`"))
-      and "keeps the implementer's session" not in roles_text and "round counter persists" in roles_text
+      and "keeps the implementer's session" not in roles_text
       and "xhigh" not in roles_text and "xhigh" not in claude_code and "xhigh" not in codex,
-      "roles.md: model and effort by task table, per-runtime dispatch, fresh implementer per repair round, max effort high")
+      "roles.md: model and effort by task table, per-runtime dispatch, max effort high")
 check("references/roles.md#model-and-effort-by-task" in skill_text and "delta" in skill_text
       and "round counter persists" in " ".join(skill_text.split()) and "keep their session" not in skill_text,
       "SKILL.md links the model/effort table, states delta re-reviews and a fresh implementer per repair round")
 check("--model" in herdr and "`model`" in herdr, "herdr.md documents squad launch --model and the JSON model")
 later_request = "A later request in the same PR gets a fresh implementer of the role its own triage picks, with its own round count."
 skill_flat = " ".join(skill_text.split())
-check(later_request in skill_flat and later_request in roles_text
+check(later_request in skill_flat
       and "For a repair round or a later request" not in skill_flat + roles_text,
-      "SKILL.md and roles.md: a repair round keeps the role; a later request gets its own triage, role and round count")
+      "SKILL.md: a repair round keeps the role; a later request gets its own triage, role and round count")
 check("Code there is N3; a pure docs/text change there is N2 at most" in skill_flat,
       "SKILL.md triage: pure docs/text in a sensitive area is N2 at most, code there is N3 (matches roles.md table)")
 stale = ("Keep the implementer alive until delivery", "Send feedback with SendMessage to the same ID",
@@ -302,9 +312,23 @@ dispatch_docs["README.md"] = " ".join((root / "README.md").read_text().split())
 check(not [(name, old) for name, text in dispatch_docs.items() for old in stale if old in text],
       "no dispatch doc keeps the implementer's session for repairs: "
       + ", ".join(f"{name}: {old}" for name, text in dispatch_docs.items() for old in stale if old in text))
-check(all("delta" in dispatch_docs[name] and "fresh implementer" in dispatch_docs[name]
-          for name in ("herdr.md", "claude-code.md", "codex.md", "superpowers.md")),
-      "herdr.md, claude-code.md, codex.md and superpowers.md mirror delta re-reviews and a fresh implementer per round")
+# SKILL.md is the only place that states the repair and delta-review rules; the rest link to it.
+limits = " ".join(skill_text.split("## Execution limits", 1)[-1].split("\n## ", 1)[0].split())
+check(all(fragment in limits for fragment in (
+          "close it and launch a fresh one (same role and worktree)", "original brief path, previous report path, findings to fix, current SHA",
+          "at most two repair rounds per request; never reset it", "a fresh delta reviewer gets the previous findings and "
+          "`git diff <reviewed SHA> <new SHA>` at medium effort (high after implementer-sensitive)",
+          "if it asks for a full review with a reason, run one")),
+      "SKILL.md execution limits state the repair round, its brief and limit, and the delta review")
+dispatch_docs["roles.md"] = roles_text
+rule_copies = [name for name, text in dispatch_docs.items() if name != "README.md"
+               and ("SKILL.md#execution-limits" not in text or "git diff <reviewed SHA>" in text or "at most two" in text)]
+check(not rule_copies, "references link SKILL.md's execution limits instead of repeating them"
+      + (": " + ", ".join(rule_copies) if rule_copies else ""))
+# What the coordinator reads for a Herdr task; keep it small, every session pays for it.
+herdr_reading = sum(len(path.read_bytes()) for path in [skill] + [
+    references / name for name in ("herdr.md", "roles.md", "delivery.md", "superpowers.md")])
+check(herdr_reading <= 30000, f"the coordinator's Herdr reading is at most 30000 bytes: {herdr_reading}")
 paths = [skill, root / "skills/skad-squad/references/delivery.md"] + [
     root / folder / name for role in roles for folder, name in (
         ("agents", role + ".md"),

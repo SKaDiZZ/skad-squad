@@ -16,7 +16,7 @@ Before the first dispatch, tell the user:
 "Herdr unavailable (<reason>): dispatching <role> as a native Claude Code sub-agent."
 For planner and reviewer, add: "It is not sandboxed: its Bash is read-only by contract only."
 Native sub-agents share the coordinator's process and sandbox settings, and agent frontmatter
-cannot carry a sandbox, so the [read-only sandbox](roles.md#read-only-sandbox) applies only to
+cannot carry a sandbox, so the [read-only sandbox](sandbox.md#read-only-sandbox) applies only to
 Herdr dispatch.
 Triage, gates, rounds and delivery stay the same as with Herdr.
 
@@ -47,11 +47,8 @@ supports the requested model. The roles are the files installed under
 3. For planner/reviewer, make a fresh Agent call with the role's `subagent_type`.
    Do not fork or use an earlier session. Every role's call passes an explicit `model` and
    `effort` from [Model and effort by task](roles.md#model-and-effort-by-task).
-4. For each repair round (at most two), make a new Agent call for a fresh implementer with a
-   compact brief: original brief path, previous report path, findings to fix and current SHA.
-   Use SendMessage only to answer a Question. After a repair, a fresh delta reviewer gets the
-   previous findings and `git diff <reviewed SHA> <new SHA>` at `effort: "medium"` (`"high"`
-   after implementer-sensitive); if it asks for a full review with a reason, run one.
+4. Repair rounds and delta reviews follow the [execution limits](../SKILL.md#execution-limits), each with
+   a new Agent call. Use SendMessage only to answer a Question.
 5. At N1 the coordinator reads the diff and verifies, without a reviewer. N0 is inline.
 6. Archive reports and requested/confirmed models in private state.
 

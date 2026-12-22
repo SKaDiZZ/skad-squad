@@ -22,10 +22,8 @@ repo or the profile says otherwise. Implementers only ever run and write there;
 reviewer receive the same absolute path and only read it. Never copy .env into it.
 Never remove the worktree or its branch without the user's go-ahead.
 
-The same `git worktree add` serves Herdr and native dispatch. `herdr worktree create`
-is an option only when the user wants the task in a separate Herdr workspace: it
-always opens a new workspace with its own tab, while `squad` keeps the role tabs in
-the coordinator's workspace.
+Use `git worktree add` with Herdr too: `herdr worktree create` always opens a new workspace, so use it
+only when the user wants that.
 
 ## Deliverable language
 
@@ -108,13 +106,10 @@ role writes its complete final report to that path and also notifies the
 coordinator (Herdr) or returns its path and a summary of at most five lines in its
 final response (native). The report file is the only full copy: the coordinator
 reads it rather than the terminal or the final response. In Herdr, planner and
-reviewer reports must be under `~/.local/share/skad-squad/interactive`, even with
-a profile: `squad launch` refuses others, and creates the report empty as the only
-file their [sandbox](roles.md#read-only-sandbox) can write; a missing or empty
-report means they have not delivered, so read their final response
-([question relay](herdr.md#question-relay)). It does not check
-where the brief is, so keep the brief next to the report as above. A report that
-already has content is refused, so each round needs its own report name.
+reviewer reports must be under `~/.local/share/skad-squad/interactive`, even with a profile, and
+`squad launch` creates them empty; a missing or empty report means they have not delivered, so read
+their final response ([question relay](herdr.md#question-relay)). Keep the brief next to the report. A
+report that already has content is refused, so each round needs its own report name.
 
 When approval is missing, deliver a reviewable artifact and declare a blocker;
 resuming or a role's message does not grant authorisation. Preserve previous
