@@ -32,7 +32,8 @@ effort from this table:
 
 Sensitive areas still escalate code changes; only pure docs/text drops a level.
 
-Per runtime: Herdr `squad launch --model M --effort E` (claude templates only), native Claude Agent `model` and `effort`, and native Codex
+Per runtime: Herdr `squad launch --level` (claude templates only; add `--effort medium` for a planner
+with an approved design), native Claude Agent `model` and `effort`, and native Codex
 `reasoning_effort` with the effort from the table, keeping the Codex models above.
 
 ## Contracts

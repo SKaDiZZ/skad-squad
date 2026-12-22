@@ -22,45 +22,45 @@ is the reference for options, checks and exit codes.
    checkout); planner and reviewer read the same path. Roles open in the coordinator's workspace; do
    not create workspaces unless the user asks for one.
 3. Name each role `<slug>-<role>`, matching `[a-z][a-z0-9_-]{0,31}`; shorten the slug if needed. Check
-   the record and `squad status` first. Retire an earlier agent only if it belongs to your dispatch;
-   if it is still busy or several match, resolve identity before acting.
+   the record and `squad status` first. Retire an earlier agent only if yours; if several
+   match, resolve identity first.
 
 ## Launching
 
-1. Write the brief to `~/.local/share/skad-squad/interactive/<repo>/<work>/<role>-brief.md`
-   ([conventions](delivery.md#state-and-human-gates)): role, absolute worktree, base, scope, criteria,
-   plan, validation, limits and delivery.
-2. Launch the role with the model and effort from
-   [Model and effort by task](roles.md#model-and-effort-by-task):
+1. Create the brief `~/.local/share/skad-squad/interactive/<repo>/<work>/<role>-brief.md`
+   ([conventions](delivery.md#state-and-human-gates)), and fill in every marked section:
+   `squad brief --base "$base" "$role" "$worktree" "$brief_file"`.
+2. Launch the role. `--level` picks the model and effort from
+   [the table](roles.md#model-and-effort-by-task); `--model` and `--effort` override it:
 
    ```sh
-   squad launch [--model MODEL] [--effort LEVEL] "$role" "$name" "$worktree" "$brief_file"
+   squad launch --level N2 "$role" "$name" "$worktree" "$brief_file"
    ```
 
-   It opens a background tab, starts the role from its template and sends the role body plus the
-   brief, worktree and report paths. The report is `<role>-report.md` next to the brief. It returns
-   once the role's turn starts, so `squad wait` right after it settles only when that turn ends.
+   Add `--docs` for a docs/text-only change and `--delta` for a delta review (plus `--sensitive` after
+   implementer-sensitive).
+
+   It opens a background tab and sends the role body and paths. The report is `<role>-report.md` next to
+   the brief. It returns once the role's turn starts, so a wait right after it settles only when that
+   turn ends.
    Record the JSON line it prints (tab, pane, report, `model`, `effort`…).
    Implementers also get your pane as `Coordinator ID` and report with `herdr agent prompt`. Planner
    and reviewer run in a [read-only sandbox](sandbox.md#read-only-sandbox) that cannot reach Herdr:
    they get no ID and send nothing, and `launch` creates their report empty as the only file they can write.
 3. Exit codes that need action:
-   - 2: usage, or a report that is outside `~/.local/share/skad-squad/interactive` or already has
-     content; give each round its own report name.
+   - 2: usage, a brief with unfilled sections, or a planner or reviewer report outside
+     `~/.local/share/skad-squad/interactive` or with content; give each round its own name.
    - 3 for planner or reviewer: no safe sandbox ([causes](sandbox.md#read-only-sandbox)). Report it to the
      user; never launch them unsandboxed or edit the template to get past it. Installing the tools
      needs consent ([INSTALL.md](../../../../../INSTALL.md), step 1).
    - 4: the name is taken. Reuse your own agent for the same assignment and turn with
-     `squad prompt`; do not duplicate it. For a repair round, `squad close` the previous implementer first.
+     `squad prompt`. For a repair round, `squad close` the previous implementer first.
    - 6: blocked at startup (e.g. a trust or login dialog) before the assignment was sent. Inspect it
      with `squad read "$name"` and ask the user before answering any dialog; once it is resolved, run
      `squad close "$name"` and launch again.
    - 7: no turn start was observed. Check `squad status "$name"`: `working` means it arrived, so wait.
      Otherwise inspect it with `squad read "$name"` and resend with `squad prompt` only if you confirm
      the task did not arrive.
-   - 1 after a failed agent start: `launch` closed the tab it had opened, or says that it could not.
-
-The user can open the role's tab at any time; run `herdr agent focus "$name"` only if they ask to see it.
 
 ## Question relay
 
@@ -77,8 +77,9 @@ A role idle after a Question is not delivery: do not record it as delivered or r
 ## Follow-up, verification and cleanup
 
 1. Send follow-up text with `squad prompt "$name" "$text"` (or `--file PATH`; `--wait` waits for the
-   turn). Wait with `squad wait "$name"`, without sleep, and give the shell tool a timeout above 540 s
-   (the default wait). `idle` or `done` exit 0. `blocked` exits 6: an approval or question dialog;
+   turn). Wait with `squad collect "$name"` (it also prints the report's path and start) or
+   `squad wait "$name"`, without sleep, and give the shell tool a timeout above 540 s (the default
+   wait). `idle` or `done` exit 0; `collect` exits 8 if this launch left no report. `blocked` exits 6: an approval or question dialog;
    inspect it and ask the user before answering. Exit 124 is a checkpoint: run only
    `squad status "$name"` and wait again if it is still `working`; if it is `idle` or `done`,
    continue as after exit 0; run `squad read "$name"` only when the status is `unknown` or `blocked`.

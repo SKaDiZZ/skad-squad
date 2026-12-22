@@ -12,16 +12,23 @@ efforts="low medium high"
 model_chars=abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-
 default_timeout=540000
 start_timeout=30000
+# A brief written by squad brief marks each part still to fill with this; launch refuses it.
+brief_marker='<!-- squad: fill in -->'
 
 usage() {
     cat <<'EOF'
 Usage: squad <command> [options] [arguments]
 
 Dispatch Skad Squad roles as background Herdr tabs of the coordinator's workspace.
-Run it from the coordinator's own Herdr pane (HERDR_ENV=1).
+Run it from the coordinator's own Herdr pane (HERDR_ENV=1); only brief also works outside Herdr.
 
 Commands:
-  launch [--report PATH] [--model MODEL] [--effort LEVEL] <role> <name> <worktree> <brief-file>
+  brief --base REF <role> <worktree> <brief-file>
+      Write a new brief with the role, worktree, branch, base, current SHA and report path
+      filled in, and a marked section for each part the coordinator must write. Never
+      overwrites a file; launch refuses a brief that still has a marker.
+  launch [--level N1|N2|N3 [--docs] [--delta [--sensitive]]] [--report PATH] [--model MODEL]
+         [--effort LEVEL] <role> <name> <worktree> <brief-file>
       Open a background tab in <worktree> (implementers: a linked git worktree, never
       the main checkout), start the role's agent from its template and send the
       template body plus an assignment naming the brief file, the worktree, the
@@ -33,6 +40,10 @@ Commands:
       digits, '.', '_' or '-', not starting with '-') and --effort LEVEL (low, medium or
       high) replace a claude template's --model and --effort, or are
       appended when absent; codex templates refuse both.
+      --level picks both from the table in references/roles.md (claude templates only) and
+      refuses a role the level does not use; --docs is for a docs/text-only change (N1 or N2),
+      --delta for a reviewer after a repair, with --sensitive when it followed
+      implementer-sensitive. An explicit --model or --effort still wins.
       Planner and reviewer (claude templates) run Bash in
       Claude Code's OS sandbox: launch writes ~/.config/skad-squad/sandbox/<name>.json
       (0600) and appends one --settings with it (writes only to the report file and
@@ -54,6 +65,11 @@ Commands:
       with --wait, print the settled status.
   wait [--timeout MS] <name>
       Wait for the role's turn to settle (default 540000 ms) and print its status.
+  collect [--timeout MS] [--lines N] <name>
+      Wait like wait; once the turn settles (idle or done), print the report path from
+      launch and the report's first N lines (default 60), and say on stderr how many
+      are left. Blocked and timeout print the status and exit as wait. Exits 8 when the report is
+      missing, empty or older than the launch: read the role's final response with read.
   read [--lines N] [--source visible|recent|recent-unwrapped|detection] <name>
       Print the role's recent output (defaults: 40 lines, recent-unwrapped).
   status [<name>]
@@ -76,7 +92,7 @@ Exit codes:
   planner/reviewer); 4 name taken or close refused; 5 agent not
   found; 6 needs attention (blocked); 7 prompt stalled (launch or prompt saw no turn start:
   no state change within 5 s, or no working, blocked or done within 30 s); 124 wait
-  timeout or still working.
+  timeout or still working; 8 collect found no report from this launch.
 EOF
 }
 
@@ -202,6 +218,71 @@ resolve_path() {
     done
     [ ${#rest[@]} -gt 0 ] || return 1
     printf '%s/%s\n' "${resolved%/}" "$(IFS=/; printf '%s' "${rest[*]}")"
+}
+
+# Print the default report path for the resolved brief $1: <role>-brief.md -> <role>-report.md, other
+# names -> <stem>-report.md, next to it.
+default_report() {
+    local base
+    case $1 in
+        *-brief.md) printf '%s\n' "${1%-brief.md}-report.md" ;;
+        *) base=$(basename "$1"); printf '%s\n' "$(dirname "$1")/${base%.*}-report.md" ;;
+    esac
+}
+
+valid_role() {
+    case $1 in
+        planner | implementer-simple | implementer | implementer-sensitive | reviewer) ;;
+        *) die 2 "unknown role '$1'; expected one of: $roles" ;;
+    esac
+}
+
+# Set level_model and level_effort for role $1 at level $2 (docs $3, delta $4, sensitive $5: 1 or 0), as the
+# table in references/roles.md#model-and-effort-by-task; exit 2 for a role the level does not use.
+level_values() {
+    local role=$1 level=$2 docs=$3 delta=$4 sensitive=$5
+    level_model=opus
+    level_effort=high
+    if [ "$delta" -eq 1 ]; then
+        [ "$role" = reviewer ] || die 2 "--delta applies only to the reviewer"
+        [ "$level" != N1 ] || die 2 "N1 has no reviewer"
+        [ "$sensitive" -eq 1 ] || level_effort=medium
+        [ "$sensitive" -eq 0 ] || [ "$level" = N3 ] || die 2 "--sensitive needs --level N3: sensitive code is N3"
+        [ "$docs" -eq 0 ] || [ "$level" = N2 ] || die 2 "--docs needs --level N1 or N2: a docs/text-only change is N2 at most"
+        return 0
+    fi
+    [ "$sensitive" -eq 0 ] || die 2 "--sensitive needs --delta; sensitive code uses implementer-sensitive"
+    if [ "$docs" -eq 1 ] && [ "$level" = N3 ]; then
+        die 2 "--docs needs --level N1 or N2: a docs/text-only change is N2 at most"
+    fi
+    case $level:$role in
+        N1:implementer-simple) level_effort=medium ;;
+        N2:implementer)
+            if [ "$docs" -eq 1 ]; then level_model=sonnet; else level_effort=medium; fi ;;
+        N2:reviewer) [ "$docs" -eq 0 ] || level_effort=medium ;;
+        N3:planner | N3:implementer | N3:implementer-sensitive | N3:reviewer) ;;
+        *) die 2 "$level does not use $role (SKILL.md, triage)" ;;
+    esac
+}
+
+# launch's record for agent $1, which collect reads; outside every folder a sandboxed role can write.
+record_path() {
+    printf '%s\n' "$HOME/.local/share/skad-squad/dispatch/$1.json"
+}
+
+# Write record $2 for agent $1 atomically (0600), never through a link at its path. The role is already
+# running, so a failure only costs collect: say so and go on.
+write_record() {
+    local path temporary
+    path=$(record_path "$1")
+    if [ ! -d "$path" ] && mkdir -p "$(dirname "$path")" &&
+        temporary=$(mktemp "$(dirname "$path")/.dispatch.XXXXXX"); then
+        if printf '%s\n' "$2" >"$temporary" && mv -f "$temporary" "$path"; then
+            return 0
+        fi
+        rm -f "$temporary"
+    fi
+    note "warning: cannot write the dispatch record $path; squad collect will not work for $1, use squad wait and its report path"
 }
 
 # Print the settled status and exit 0 (idle, done), 6 (blocked) or 124 (anything else).
@@ -429,10 +510,19 @@ override_flag() {
 }
 
 cmd_launch() {
-    local positional=() report= effort= model=
+    local positional=() report= effort= model= level= docs=0 delta=0 sensitive=0
     while [ $# -gt 0 ]; do
         case $1 in
             --report) [ $# -ge 2 ] && [ -n "$2" ] || die 2 "--report needs a path"; report=$2; shift 2 ;;
+            --level) [ $# -ge 2 ] || die 2 "--level needs N1, N2 or N3"; level=$2; shift 2
+                case $level in
+                    N1 | N2 | N3) ;;
+                    *) die 2 "unknown level '$level'; expected N1, N2 or N3 (N0 is edited inline)" ;;
+                esac
+                ;;
+            --docs) docs=1; shift ;;
+            --delta) delta=1; shift ;;
+            --sensitive) sensitive=1; shift ;;
             --model) [ $# -ge 2 ] || die 2 "--model needs a model name"; model=$2; shift 2
                 case $model in
                     '' | -* | *[!$model_chars]*)
@@ -450,13 +540,18 @@ cmd_launch() {
             *) positional+=("$1"); shift ;;
         esac
     done
-    [ ${#positional[@]} -eq 4 ] || die 2 "usage: squad launch [--report PATH] [--model MODEL] [--effort LEVEL] <role> <name> <worktree> <brief-file>"
+    [ ${#positional[@]} -eq 4 ] || die 2 "usage: squad launch [--level N1|N2|N3 [--docs] [--delta [--sensitive]]] [--report PATH] [--model MODEL] [--effort LEVEL] <role> <name> <worktree> <brief-file>"
     local role=${positional[0]} name=${positional[1]} worktree=${positional[2]} brief=${positional[3]}
-    case $role in
-        planner | implementer-simple | implementer | implementer-sensitive | reviewer) ;;
-        *) die 2 "unknown role '$role'; expected one of: $roles" ;;
-    esac
+    valid_role "$role"
     valid_name "$name"
+    local level_model= level_effort=
+    if [ -n "$level" ]; then
+        level_values "$role" "$level" "$docs" "$delta" "$sensitive"
+        model=${model:-$level_model}
+        effort=${effort:-$level_effort}
+    elif [ "$docs$delta$sensitive" != 000 ]; then
+        die 2 "--docs, --delta and --sensitive need --level"
+    fi
     command -v git >/dev/null 2>&1 || die 3 "git is not on PATH"
     [ -d "$worktree" ] || die 2 "worktree is not a directory: $worktree"
     worktree=$(cd "$worktree" && pwd -P)
@@ -474,20 +569,19 @@ cmd_launch() {
             ;;
     esac
     [ -f "$brief" ] && [ -s "$brief" ] || die 2 "brief is not an existing, non-empty file: $brief"
+    if grep -qF -- "$brief_marker" "$brief"; then
+        die 2 "the brief still has sections to fill in (lines with '$brief_marker'): $brief"
+    fi
     local given_report=$report resolved
     brief="$(cd "$(dirname "$brief")" && pwd -P)/$(basename "$brief")"
     case $brief in
         "$top"/*) die 2 "the brief must live in private state outside the worktree: $brief" ;;
     esac
-    # The report goes next to the brief: <role>-brief.md -> <role>-report.md, other names -> <stem>-report.md.
     if [ -n "$report" ]; then
         resolved=$(resolve_path "$report") || die 2 "the report path must name a file that can be created: $report"
         report=$resolved
     else
-        case $brief in
-            *-brief.md) report="${brief%-brief.md}-report.md" ;;
-            *) report=$(basename "$brief"); report="$(dirname "$brief")/${report%.*}-report.md" ;;
-        esac
+        report=$(default_report "$brief")
         given_report="$(dirname "${positional[3]}")/$(basename "$report")"
     fi
     case $report in
@@ -542,6 +636,8 @@ cmd_launch() {
         template_model=$flag_value
         override_flag --effort "$effort"
         template_effort=$flag_value
+    elif [ -n "$level" ]; then
+        die 2 "--level applies only to claude templates; $template starts $kind, so set its model and effort in the template"
     elif [ -n "$model" ]; then
         die 2 "--model applies only to claude templates; $template starts $kind, so set its model in the template"
     elif [ -n "$effort" ]; then
@@ -604,15 +700,20 @@ cmd_launch() {
     if [ -z "$settings" ]; then
         text=$(printf '%s\nCoordinator ID: %s' "$text" "$HERDR_PANE_ID")
     fi
+    # Recorded before the prompt: a role whose turn start was missed (exit 7) can still be collected.
+    local record
+    record=$(jq -cn --arg name "$name" --arg role "$role" --arg kind "$kind" --arg workspace "$HERDR_WORKSPACE_ID" \
+            --arg tab "$tab" --arg pane "$pane" --arg worktree "$worktree" --arg brief "$brief" \
+            --arg report "$report" --arg coordinator "$HERDR_PANE_ID" --arg model "$model" --arg effort "$effort" \
+            --arg settings "$settings" \
+            '{name: $name, role: $role, kind: $kind, workspace: $workspace, tab: $tab, pane: $pane,
+              worktree: $worktree, brief: $brief, report: $report, coordinator: $coordinator, model: $model, effort: $effort,
+              sandbox_settings: $settings}') ||
+        die 1 "cannot build the dispatch record"
+    write_record "$name" "$record"
     submit_started "$name" "$text" "the assignment"
     note "sent the assignment to $name"
-    jq -cn --arg name "$name" --arg role "$role" --arg kind "$kind" --arg workspace "$HERDR_WORKSPACE_ID" \
-        --arg tab "$tab" --arg pane "$pane" --arg worktree "$worktree" --arg brief "$brief" \
-        --arg report "$report" --arg coordinator "$HERDR_PANE_ID" --arg model "$model" --arg effort "$effort" \
-        --arg settings "$settings" \
-        '{name: $name, role: $role, kind: $kind, workspace: $workspace, tab: $tab, pane: $pane,
-          worktree: $worktree, brief: $brief, report: $report, coordinator: $coordinator, model: $model, effort: $effort,
-          sandbox_settings: $settings}'
+    printf '%s\n' "$record"
 }
 
 cmd_prompt() {
@@ -681,6 +782,93 @@ cmd_wait() {
         fail "agent wait"
     fi
     finish_status "${positional[0]}"
+}
+
+cmd_collect() {
+    local positional=() timeout=$default_timeout lines=60
+    while [ $# -gt 0 ]; do
+        case $1 in
+            --timeout) [ $# -ge 2 ] || die 2 "--timeout needs a value"; timeout=$2; shift 2 ;;
+            --lines) [ $# -ge 2 ] || die 2 "--lines needs a value"; lines=$2; shift 2 ;;
+            --) shift; positional+=("$@"); break ;;
+            -*) die 2 "unknown option for collect: $1" ;;
+            *) positional+=("$1"); shift ;;
+        esac
+    done
+    [ ${#positional[@]} -eq 1 ] || die 2 "usage: squad collect [--timeout MS] [--lines N] <name>"
+    positive_integer --timeout "$timeout"
+    positive_integer --lines "$lines"
+    local name=${positional[0]} record report pane live_pane status code=0 total
+    valid_name "$name"
+    record=$(record_path "$name")
+    [ -f "$record" ] && [ ! -L "$record" ] ||
+        die 5 "no dispatch record for $name (squad launch writes it); use squad wait and read its report by path"
+    report=$(jq -er '.report' "$record" 2>/dev/null) && pane=$(jq -er '.pane' "$record" 2>/dev/null) ||
+        die 1 "unreadable dispatch record: $record"
+    status=$(cmd_wait --timeout "$timeout" "$name") || code=$?
+    if [ "$code" -ne 0 ]; then
+        [ -z "$status" ] || printf '%s\n' "$status"
+        exit "$code"
+    fi
+    call agent get "$name"
+    [ "$rc" -eq 0 ] || fail "agent get"
+    live_pane=$(json '.result.agent.pane_id') || die 1 "agent get returned no pane_id: $out"
+    [ "$live_pane" = "$pane" ] ||
+        die 4 "$name runs in pane $live_pane, but the last launch recorded $pane: it is not that dispatch; read its report by path"
+    if [ ! -s "$report" ] || [ "$record" -nt "$report" ]; then
+        note "$name is $status but its report is missing, empty or older than its launch: $report; read its final response with squad read $name (it may hold a Question)"
+        exit 8
+    fi
+    note "$name is $status"
+    printf '%s\n\n' "$report"
+    head -n "$lines" "$report"
+    total=$(awk 'END {print NR}' "$report")
+    if [ "$total" -gt "$lines" ]; then
+        note "$((total - lines)) more lines in $report; read them before acting on the report"
+    fi
+}
+
+# Runs without Herdr: native dispatch uses the same briefs.
+cmd_brief() {
+    local positional=() base=
+    while [ $# -gt 0 ]; do
+        case $1 in
+            --base) [ $# -ge 2 ] && [ -n "$2" ] || die 2 "--base needs a ref"; base=$2; shift 2 ;;
+            --) shift; positional+=("$@"); break ;;
+            -*) die 2 "unknown option for brief: $1" ;;
+            *) positional+=("$1"); shift ;;
+        esac
+    done
+    [ ${#positional[@]} -eq 3 ] && [ -n "$base" ] || die 2 "usage: squad brief --base REF <role> <worktree> <brief-file>"
+    local role=${positional[0]} worktree=${positional[1]} brief top branch head base_sha
+    valid_role "$role"
+    case $base in
+        -*) die 2 "invalid base: $base" ;;
+    esac
+    command -v git >/dev/null 2>&1 || die 3 "git is not on PATH"
+    top=$(git -C "$worktree" rev-parse --show-toplevel 2>/dev/null) && [ -n "$top" ] ||
+        die 2 "worktree is not inside a git work tree: $worktree"
+    top=$(cd "$top" && pwd -P)
+    worktree=$(cd "$worktree" && pwd -P)
+    head=$(git -C "$worktree" rev-parse --verify -q 'HEAD^{commit}') || die 2 "$worktree has no commit"
+    base_sha=$(git -C "$worktree" rev-parse --verify -q "$base^{commit}") || die 2 "unknown base: $base"
+    branch=$(git -C "$worktree" symbolic-ref -q --short HEAD) || branch="(detached)"
+    brief=$(resolve_path "${positional[2]}") || die 2 "the brief path must name a file that can be created: ${positional[2]}"
+    case $brief in
+        "$top"/*) die 2 "the brief must live in private state outside the worktree: $brief" ;;
+    esac
+    mkdir -p "$(dirname "$brief")" || die 3 "cannot create the brief's folder $(dirname "$brief")"
+    # noclobber: a new file only, never through a link.
+    if ! (umask 077 && set -C && {
+        printf '# Brief: %s\n\n- Worktree: %s\n- Branch: %s\n- Base: %s (%s)\n- HEAD at briefing: %s\n- Report: %s\n' \
+            "$role" "$worktree" "$branch" "$base" "$base_sha" "$head" "$(default_report "$brief")"
+        printf '\n## %s\n\n%s\n' "Task and language" "$brief_marker" "Scope and exclusions" "$brief_marker" \
+            "Criteria" "$brief_marker" "Plan or findings" "$brief_marker" "Checks to run" "$brief_marker"
+    } >"$brief") 2>/dev/null; then
+        die 2 "cannot create the brief (an existing file is never overwritten): $brief"
+    fi
+    note "fill in each line with '$brief_marker', then launch"
+    printf '%s\n' "$brief"
 }
 
 cmd_read() {
@@ -770,16 +958,19 @@ close_labelled_tab() {
         [ "$attempt" -lt 5 ] || die 1 "closed tab $tab but herdr tab list still shows it"
         sleep 0.2
     done
-    remove_sandbox_settings "$name"
+    remove_agent_files "$name"
     printf 'closed %s %s\n' "$name" "$tab"
 }
 
-# After a successful close, drop the agent's sandbox settings: a regular file only, never a link.
-remove_sandbox_settings() {
-    local path="$HOME/.config/skad-squad/sandbox/$1.json"
-    if [ -f "$path" ] && [ ! -L "$path" ]; then
-        rm -f "$path" || note "could not remove the sandbox settings $path"
-    fi
+# After a successful close, drop the agent's sandbox settings and dispatch record: regular files only,
+# never a link.
+remove_agent_files() {
+    local path
+    for path in "$HOME/.config/skad-squad/sandbox/$1.json" "$(record_path "$1")"; do
+        if [ -f "$path" ] && [ ! -L "$path" ]; then
+            rm -f "$path" || note "could not remove $path"
+        fi
+    done
 }
 
 cmd_close() {
@@ -825,7 +1016,7 @@ cmd_close() {
         [ "$attempt" -lt 5 ] || die 1 "closed tab $tab but $name is still listed by herdr agent list"
         sleep 0.2
     done
-    remove_sandbox_settings "$name"
+    remove_agent_files "$name"
     printf 'closed %s %s\n' "$name" "$tab"
 }
 
@@ -838,7 +1029,8 @@ main() {
     shift
     case $command in
         help | -h | --help) usage; exit 0 ;;
-        launch | prompt | wait | read | status | close) ;;
+        brief) cmd_brief "$@"; return ;;
+        launch | prompt | wait | collect | read | status | close) ;;
         *) usage >&2; die 2 "unknown command: $command" ;;
     esac
     preflight
