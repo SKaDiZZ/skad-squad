@@ -674,7 +674,7 @@ with tempfile.TemporaryDirectory(prefix="squad-test-") as temporary, \
         result, calls = run("launch", "planner", "task-planner", str(worktree), str(spaced_brief),
                             extra_env={"HOME": str(spaced_home)})
         check(result.returncode == 3 and not called(calls, "tab", "create")
-              and os.path.realpath(spaced_home) in result.stderr
+              and str(spaced_home) in result.stderr
               and not list((spaced_home / ".config/skad-squad/sandbox").glob("*.json")),
               "a HOME whose sandbox settings path Herdr would type unquoted → exit 3 before any tab")
     finally:
