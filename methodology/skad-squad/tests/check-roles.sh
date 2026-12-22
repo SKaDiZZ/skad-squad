@@ -288,14 +288,15 @@ check("## Model and effort by task" in roles_raw and all(fragment in roles_text 
           "reviewer opus/high |",
           "| N3, sensitive code | planner opus/high; implementer-sensitive opus/high; reviewer opus/high |",
           "Sensitive areas still escalate code changes; only pure docs/text drops a level.",
-          "`squad launch --model", "`reasoning_effort`"))
+          "`squad launch --level`", "`reasoning_effort`"))
       and "keeps the implementer's session" not in roles_text
       and "xhigh" not in roles_text and "xhigh" not in claude_code and "xhigh" not in codex,
       "roles.md: model and effort by task table, per-runtime dispatch, max effort high")
 check("references/roles.md#model-and-effort-by-task" in skill_text and "delta" in skill_text
       and "round counter persists" in " ".join(skill_text.split()) and "keep their session" not in skill_text,
       "SKILL.md links the model/effort table, states delta re-reviews and a fresh implementer per repair round")
-check("--model" in herdr and "`model`" in herdr, "herdr.md documents squad launch --model and the JSON model")
+check(all(word in herdr for word in ("--level", "--model", "`model`", "squad brief", "squad collect")),
+      "herdr.md documents squad launch --level and --model, the JSON model, squad brief and squad collect")
 later_request = "A later request in the same PR gets a fresh implementer of the role its own triage picks, with its own round count."
 skill_flat = " ".join(skill_text.split())
 check(later_request in skill_flat

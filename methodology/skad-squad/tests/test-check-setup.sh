@@ -85,13 +85,14 @@ esac''')
     def version_lines(lines):
         return [line for line in lines if line[2:].startswith("Herdr ") and "server" not in line]
 
-    versions = {version: run(FAKE_HERDR_VERSION=version) for version in ("herdr 0.8.2", "herdr 0.9.0", "garbage")}
-    check(version_lines(versions["herdr 0.8.2"][1]) == ["✓ Herdr 0.8.2 (protocol tested with 0.8.x)"],
-          "herdr 0.8.2 shows ✓")
-    newer, newer_lines = versions["herdr 0.9.0"]
-    check(len(version_lines(newer_lines)) == 1 and version_lines(newer_lines)[0].startswith("⚠ Herdr 0.9.0 is outside the tested 0.8.x range")
+    versions = {version: run(FAKE_HERDR_VERSION=version) for version in ("herdr 0.8.2", "herdr 0.9.5", "herdr 0.10.0", "garbage")}
+    check(version_lines(versions["herdr 0.8.2"][1]) == ["✓ Herdr 0.8.2 (protocol tested with 0.8.x and 0.9.x)"]
+          and version_lines(versions["herdr 0.9.5"][1]) == ["✓ Herdr 0.9.5 (protocol tested with 0.8.x and 0.9.x)"],
+          "herdr 0.8.2 and 0.9.5 show ✓")
+    newer, newer_lines = versions["herdr 0.10.0"]
+    check(len(version_lines(newer_lines)) == 1 and version_lines(newer_lines)[0].startswith("⚠ Herdr 0.10.0 is outside the tested 0.8.x and 0.9.x range")
           and failed_lines(newer_lines) == failed_lines(with_lines) and newer.returncode == with_codex.returncode,
-          "herdr 0.9.0 shows ⚠ without ✗ and the exit code is unaffected")
+          "herdr 0.10.0 shows ⚠ without ✗ and the exit code is unaffected")
     garbage_lines = version_lines(versions["garbage"][1])
     check(len(garbage_lines) == 1 and garbage_lines[0].startswith("⚠ Herdr version unknown"),
           "unparsable herdr version shows ⚠ unknown")
