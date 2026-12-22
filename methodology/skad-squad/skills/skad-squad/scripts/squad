@@ -251,7 +251,7 @@ sandbox_preflight() {
             --settings | --settings=* | --add-dir | --add-dir=* | --dangerously-skip-permissions | \
                 --allow-dangerously-skip-permissions | --permission-mode=bypassPermissions | bypassPermissions | \
                 --mcp-config | --mcp-config=* | --plugin-dir | --plugin-dir=* | --setting-sources=*)
-                die 3 "$template has $arg, which would replace, widen, bypass or escape the sandbox squad adds for the $role; remove it (references/roles.md)" ;;
+                die 3 "$template has $arg, which would replace, widen, bypass or escape the sandbox squad adds for the $role; remove it (references/sandbox.md)" ;;
         esac
         if [ "$previous" = --setting-sources ] && [ "$arg" = user ]; then
             user_only=1
@@ -262,7 +262,7 @@ sandbox_preflight() {
         previous=$arg
     done
     [ "$sources" -eq 1 ] && [ "$user_only" -eq 1 ] ||
-        die 3 "$template must have exactly one '--setting-sources user': other setting sources load the repository's hooks and settings, which run outside the sandbox (references/roles.md)"
+        die 3 "$template must have exactly one '--setting-sources user': other setting sources load the repository's hooks and settings, which run outside the sandbox (references/sandbox.md)"
     system=$(uname -s 2>/dev/null || true)
     case $system in
         Linux)
@@ -360,7 +360,7 @@ check_report() {
         esac
         current="${current%/}/$part"
         [ ! -L "$current" ] ||
-            die 2 "the report path runs through the symlink $current; a sandboxed role's report must be reached through real folders only (references/roles.md#read-only-sandbox)"
+            die 2 "the report path runs through the symlink $current; a sandboxed role's report must be reached through real folders only (references/sandbox.md#read-only-sandbox)"
     done
     if [ -L "$report" ] || { [ -e "$report" ] && [ ! -f "$report" ]; }; then
         die 2 "the report path $report exists and is not a regular file; remove it after checking where it came from"

@@ -71,7 +71,7 @@ Then, in any project, ask “use the Skad Squad methodology” or invoke
 Requires Bash and Python 3.9+, available on macOS/Linux. For Herdr, the `herdr`
 terminal workspace manager 0.8.x; Claude Code/Codex must support the models and flags
 listed in [roles.md](skills/skad-squad/references/roles.md). Herdr planner and reviewer
-run Bash in Claude Code's [read-only sandbox](skills/skad-squad/references/roles.md#read-only-sandbox),
+run Bash in Claude Code's [read-only sandbox](skills/skad-squad/references/sandbox.md#read-only-sandbox),
 which needs bubblewrap and socat on Linux ([INSTALL.md, step 1](../../INSTALL.md)).
 From a stable checkout, run:
 
