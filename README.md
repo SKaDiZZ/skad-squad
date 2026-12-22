@@ -55,7 +55,7 @@ Full details: [methodology README](methodology/skad-squad/),
 This is a fork of [robertodf99/fde-toolkit](https://github.com/robertodf99/fde-toolkit)
 (where the methodology is called Agent Workflow):
 
-- **Herdr TUI instead of Herdr Core/Desktop.** Dispatch uses the `herdr` 0.8 CLI
+- **Herdr TUI instead of Herdr Core/Desktop.** Dispatch uses the `herdr` 0.8/0.9 CLI
   (`tab create`, `agent start`, `agent prompt`, `agent wait`, `agent read`) instead of
   `hc` and `herdr-app`.
 - **Claude-only roles.** Implementers run Claude Code instead of Codex; Codex-native

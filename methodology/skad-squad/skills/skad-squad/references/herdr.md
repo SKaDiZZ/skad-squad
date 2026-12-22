@@ -1,8 +1,8 @@
 # Herdr
 
 Dispatch and precedence: [SKILL.md](../SKILL.md#default-assignment).
-Protocol for the Herdr terminal workspace manager 0.8.x (`herdr` CLI, socket API); other versions
-print a warning and continue. Models, flags and permissions: [roles.md](roles.md); optional private
+Protocol for the Herdr terminal workspace manager 0.8.x and 0.9.x (`herdr` CLI); other versions
+only print a warning. Models, flags and permissions: [roles.md](roles.md); optional private
 overrides in `~/.config/skad-squad/HERDR.md`. Never run bare `herdr` (it attaches the TUI) and never
 omit arguments of a mutating command to probe it; `herdr <group>` prints usage.
 
