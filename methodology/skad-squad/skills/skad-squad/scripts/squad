@@ -14,6 +14,10 @@ default_timeout=540000
 start_timeout=30000
 # A brief written by squad brief marks each part still to fill with this; launch refuses it.
 brief_marker='<!-- squad: fill in -->'
+# The testing rule of ../references/delivery.md, for roles, which do not read that file.
+brief_checks='Unless the project says otherwise, run only the tests that cover the changed files, and no check
+already recorded as passed at the same SHA. The coordinator runs the full set: report it as left to
+the coordinator. Do not wait for CI.'
 
 usage() {
     cat <<'EOF'
@@ -36,16 +40,19 @@ Commands:
       Write a new brief with the role, worktree, branch, base, current SHA and report path
       filled in, and a marked section for each part the coordinator must write. Never
       overwrites a file; launch refuses a brief that still has a marker.
-  verify [--lines N] <worktree> <output-file> -- <command> [args...]
+  verify [--lines N] [--timeout MS] <worktree> <output-file> -- <command> [args...]
       Run one command in <worktree> (its top folder, committed and clean; ignored files are
       fine), without a shell and with an empty stdin, and keep the evidence in a new private
       file outside it: worktree, HEAD, command, complete stdout and stderr, exit code, duration
-      and, last, the verdict (PASSED, FAILED or NOT VALID). A file without a verdict is an
+      and, last, the verdict (PASSED, FAILED, TIMED OUT or NOT VALID). A file without a verdict is an
       interrupted run. NOT VALID means HEAD or the tree changed meanwhile, so the result says
       nothing about that commit, or that the evidence file is not complete. Prints the file's
       path and the verdict and, when the command failed, its last N lines (default 40). Waits
       for background processes that keep the command's stdout or stderr open. Edits that git was
-      told to ignore (assume-unchanged, skip-worktree) are not detected.
+      told to ignore (assume-unchanged, skip-worktree) are not detected. With --timeout, a run
+      that lasts longer is TIMED OUT: the command and everything it started are ended, first with
+      SIGTERM and 2 s later with SIGKILL. Only a process that moved to a group of its own and
+      whose parent had already ended can escape. Without --timeout there is no limit.
   launch [--level N1|N2|N3 [--docs] [--delta [--sensitive]]] [--report PATH] [--model MODEL]
          [--effort LEVEL] <role> <name> <worktree> <brief-file>
       Open a background tab in <worktree> (implementers: a linked git worktree, never
@@ -119,7 +126,7 @@ Exit codes:
   ended; 6 needs attention (blocked, or error in herdr-app); 7 prompt stalled (launch or
   prompt saw no turn start: no state change within 5 s, or no working, blocked or done within
   30 s); 124 wait timeout or still working; 8 collect found no report from this launch;
-  9 verify: the command failed or could not start (its own code is in the verdict), HEAD or
+  9 verify: the command failed, reached --timeout or could not start (its own code is in the verdict), HEAD or
   the tree changed, or the evidence is not complete; 130 verify interrupted with Ctrl-C.
 EOF
 }
@@ -1566,7 +1573,8 @@ cmd_brief() {
         printf '# Brief: %s\n\n- Worktree: %s\n- Branch: %s\n- Base: %s (%s)\n- HEAD at briefing: %s\n- Report: %s\n' \
             "$role" "$worktree" "$branch" "$base" "$base_sha" "$head" "$(default_report "$brief")"
         printf '\n## %s\n\n%s\n' "Task and language" "$brief_marker" "Scope and exclusions" "$brief_marker" \
-            "Criteria" "$brief_marker" "Plan or findings" "$brief_marker" "Checks to run" "$brief_marker"
+            "Criteria" "$brief_marker" "Plan or findings" "$brief_marker" "Checks to run" "$brief_checks"
+        printf '\n%s\n' "$brief_marker"
     } >"$brief") 2>/dev/null; then
         die 2 "cannot create the brief (an existing file is never overwritten): $brief"
     fi
@@ -1579,13 +1587,124 @@ tree_changes() {
     git -C "$1" status --porcelain --untracked-files=normal --ignore-submodules=none
 }
 
+# Print the process groups of job $1: its own, those of every descendant of their members, and the earlier ones
+# given as further arguments (a group is still known after its parent has gone).
+job_groups() {
+    { ps -A -o pid= -o ppid= -o pgid= 2>/dev/null || true; } | awk -v groups=" $* " '
+        { parent[$1] = $2; group[$1] = $3 }
+        END {
+            do {
+                grew = 0
+                for (pid in group)
+                    if (!(pid in ours) && (index(groups, " " group[pid] " ") || parent[pid] in ours)) {
+                        ours[pid] = grew = 1
+                        if (!index(groups, " " group[pid] " ")) groups = groups group[pid] " "
+                    }
+            } while (grew)
+            print groups
+        }'
+}
+
+# Send signal $1 to each of the process groups that follow; fails when none is left.
+signal_groups() {
+    local signal=$1 group found=1
+    shift
+    for group in "$@"; do
+        ! kill "-$signal" -- "-$group" 2>/dev/null || found=0
+    done
+    return "$found"
+}
+
+# The time limit of verify, as a background job: after $1 seconds, end job $2 and all it started, then the reader
+# of its output ($3) if something out of reach still holds the pipe. Its exit code is 0 only if it did so.
+end_after() {
+    local seconds=$1 job=$2 reader=$3 groups tries
+    sleep "$seconds" || exit 1
+    # From here on verify cannot cancel it any more: the run has timed out.
+    trap '' TERM
+    # With squad itself killed and the output closed, the job is over and its number may be another process's.
+    kill -0 "$$" 2>/dev/null || kill -0 "$reader" 2>/dev/null || exit 1
+    groups=$(job_groups "$job")
+    signal_groups TERM $groups || true
+    signal_groups CONT $groups || true
+    for ((tries = 0; tries < 20; tries++)); do
+        signal_groups 0 $groups || break
+        sleep 0.1
+    done
+    # Again until nothing is left: a process may have started another one meanwhile.
+    for ((tries = 0; tries < 20; tries++)); do
+        groups=$(job_groups $groups)
+        signal_groups KILL $groups || break
+        sleep 0.1
+    done
+    for ((tries = 0; tries < 20; tries++)); do
+        kill -0 "$reader" 2>/dev/null || exit 0
+        sleep 0.1
+    done
+    kill -KILL "$reader" 2>/dev/null || true
+    exit 0
+}
+
+# End the background job of end_after ($1), unless it has already started to act; then wait for it and succeed.
+cancel_timer() {
+    local acted=0
+    kill -TERM -- "-$1" 2>/dev/null || true
+    wait "$1" 2>/dev/null || acted=$?
+    # A signal in the middle of a fork ends the job but not its new sleep.
+    kill -KILL -- "-$1" 2>/dev/null || true
+    return "$acted"
+}
+
+# Run "$@" for cmd_verify, whose variables it uses, with a time limit. Job control gives the command a process
+# group of its own, which Ctrl-C does not reach, so signals are passed on. Sets statuses, as the pipeline without a
+# limit does, and timed_out.
+run_limited() {
+    local pipe=$output.pipe job= reader= timer=
+    # Opened both ways first, so that neither end waits for the other; the name is not needed after that.
+    mkfifo -m 600 "$pipe" 2>/dev/null || die 3 "cannot create a pipe next to $output"
+    exec 4<>"$pipe" 5<"$pipe" 6>"$pipe" 4>&-
+    rm -f "$pipe"
+    trap 'limited_interrupted INT 130' INT
+    trap 'limited_interrupted TERM 143' TERM
+    trap 'limited_interrupted HUP 129' HUP
+    cat <&5 >&3 6>&- &
+    reader=$!
+    set -m
+    (cd "$worktree" && exec -- "$@") </dev/null >&6 2>&1 3>&- 5<&- 6>&- &
+    job=$!
+    end_after "$((timeout / 1000)).$(printf '%03d' "$((timeout % 1000))")" "$job" "$reader" \
+        </dev/null >/dev/null 2>&1 3>&- 5<&- 6>&- &
+    timer=$!
+    set +m
+    exec 5<&- 6>&-
+    statuses=(0 0)
+    # The shell reports a job that a signal ended; the verdict says it already.
+    wait "$job" 2>/dev/null || statuses[0]=$?
+    wait "$reader" 2>/dev/null || statuses[1]=$?
+    ! cancel_timer "$timer" || timed_out=1
+    trap - TERM HUP
+}
+
+# Pass signal $1 on to the running command, let it finish, and exit with $2; there is no verdict.
+limited_interrupted() {
+    # Empty before the job starts, and unset once run_limited has returned.
+    if [ -n "${job:-}" ]; then
+        kill "-$1" -- "-$job" 2>/dev/null || true
+        wait "$job" "$reader" 2>/dev/null || true
+    fi
+    [ -z "${timer:-}" ] || cancel_timer "$timer" || true
+    note "interrupted; no verdict in $output"
+    exit "$2"
+}
+
 # Runs outside Herdr and herdr-app: the coordinator runs a project's checks outside the roles' sandbox.
 cmd_verify() {
-    local usage="usage: squad verify [--lines N] <worktree> <output-file> -- <command> [args...]"
-    local positional=() lines=40 separator=0
+    local usage="usage: squad verify [--lines N] [--timeout MS] <worktree> <output-file> -- <command> [args...]"
+    local positional=() lines=40 timeout= separator=0
     while [ $# -gt 0 ]; do
         case $1 in
             --lines) [ $# -ge 2 ] || die 2 "--lines needs a value"; lines=$2; shift 2 ;;
+            --timeout) [ $# -ge 2 ] || die 2 "--timeout needs a value"; timeout=$2; positive_integer --timeout "$timeout"; shift 2 ;;
             --) separator=1; shift; break ;;
             -*) die 2 "unknown option for verify: $1" ;;
             *) positional+=("$1"); shift ;;
@@ -1630,11 +1749,12 @@ cmd_verify() {
     [ "$opened" -eq 1 ] || die 2 "cannot create the output file (an existing file is never overwritten): $output"
 
     # The id keeps a verdict printed by the command itself from passing for this run's.
-    local id started statuses code duration start_bytes output_end new_head verdict invalid=
+    local id started statuses timed_out=0 code duration start_bytes output_end new_head verdict invalid=
     id="$(date +%s)-$$-$RANDOM"
     {
         printf '# squad verify %s\n\n- Worktree: %s\n- HEAD: %s\n- Command:' "$id" "$worktree" "$head"
         printf ' %q' "$@"
+        [ -z "$timeout" ] || printf '\n- Time limit: %s ms' "$timeout"
         printf '\n\nWithout a final line starting with "verdict %s:", this run was interrupted and proves nothing.\n' "$id"
         printf '\n## Output (stdout and stderr)\n\n'
     } >&3
@@ -1642,12 +1762,16 @@ cmd_verify() {
     # A command may handle Ctrl-C and exit normally; the run is interrupted all the same.
     trap 'note "interrupted; no verdict in $output"; exit 130' INT
     started=$SECONDS
-    # The command gets a pipe and cat alone writes the file: on Linux, reopening /dev/stdout would open
+    # Either way the command gets a pipe and cat alone writes the file: on Linux, reopening /dev/stdout would open
     # the file itself again and truncate or overwrite it.
-    set +e
-    (cd "$worktree" && exec -- "$@") </dev/null 2>&1 3>&- | cat >&3
-    statuses=("${PIPESTATUS[@]}")
-    set -e
+    if [ -n "$timeout" ]; then
+        run_limited "$@"
+    else
+        set +e
+        (cd "$worktree" && exec -- "$@") </dev/null 2>&1 3>&- | cat >&3
+        statuses=("${PIPESTATUS[@]}")
+        set -e
+    fi
     code=${statuses[0]}
     duration=$((SECONDS - started))
     output_end=$(wc -c 2>/dev/null <"$output") || output_end=0
@@ -1663,7 +1787,9 @@ cmd_verify() {
     elif [ "${statuses[1]}" -ne 0 ]; then
         invalid="the output could not be written in full"
     fi
-    if [ -n "$invalid" ]; then
+    if [ "$timed_out" -eq 1 ]; then
+        verdict="TIMED OUT at $head: stopped at the limit of $timeout ms${invalid:+; NOT VALID: $invalid}"
+    elif [ -n "$invalid" ]; then
         verdict="NOT VALID for $head: $invalid"
     elif [ "$code" -eq 0 ]; then
         verdict="PASSED at $head"
@@ -1683,11 +1809,11 @@ cmd_verify() {
     trap - INT
 
     printf '%s\n%s\n' "$output" "$verdict"
-    if [ "$code" -ne 0 ] && [ "$output_end" -gt "$start_bytes" ]; then
+    if { [ "$code" -ne 0 ] || [ "$timed_out" -eq 1 ]; } && [ "$output_end" -gt "$start_bytes" ]; then
         head -c "$output_end" "$output" | tail -c "+$((start_bytes + 1))" | tail -n "$lines"
     fi
     [ -z "$invalid" ] || note "the evidence is not valid for $head: $invalid"
-    [ -z "$invalid" ] && [ "$code" -eq 0 ] || exit 9
+    [ -z "$invalid" ] && [ "$timed_out" -eq 0 ] && [ "$code" -eq 0 ] || exit 9
 }
 
 cmd_read() {

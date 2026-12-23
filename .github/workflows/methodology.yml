@@ -1,7 +1,9 @@
 name: Methodology
 
+# Each commit of a pull request is tested once, on Linux; main also on macOS.
 on:
   push:
+    branches: [main]
     paths:
       - 'methodology/**'
       - '.github/workflows/methodology.yml'
@@ -27,12 +29,17 @@ on:
 permissions:
   contents: read
 
+# A newer commit of a pull request cancels its older run; a run on main has a group of its own.
+concurrency:
+  group: methodology-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   methodology:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: ${{ fromJSON(github.event_name == 'push' && '["ubuntu-latest", "macos-latest"]' || '["ubuntu-latest"]') }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4

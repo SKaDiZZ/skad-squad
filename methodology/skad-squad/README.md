@@ -146,7 +146,8 @@ SKAD_SQUAD_LIVE_SANDBOX=1 bash methodology/skad-squad/tests/test-sandbox-live.sh
 
 Installer tests use only a temporary HOME. The `squad` helper test runs the
 [Herdr dispatch helper](skills/skad-squad/scripts/squad) against a fake `herdr` that
-records every call, from bash and zsh; it never talks to a real Herdr. The setup
+records every call, from bash and zsh; it never talks to a real Herdr. Its parts run at the
+same time; `test-squad.sh verify` runs one alone, and an unknown name lists them. The setup
 checker test runs `scripts/check-setup.sh` with stub tools in a fake HOME (Codex is
 optional: ⚠, never ✗). The role check
 verifies parity, Herdr models and flags, and generic privacy in this package

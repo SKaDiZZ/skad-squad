@@ -235,6 +235,14 @@ delivery_text = " ".join((root / "skills/skad-squad/references/delivery.md").rea
 check("a missing or empty report means they have not delivered, so read their final response "
       "([question relay](herdr.md#question-relay))" in delivery_text,
       "delivery.md: a missing or empty planner or reviewer report sends the coordinator to the final response")
+check(all(fragment in delivery_text for fragment in (
+          "The project's own instructions win", "roles run only the tests that cover the changed files",
+          "The full set runs once per commit that goes to review", "reports it as left to the coordinator",
+          "A text-only change or repair needs no full local run", "already recorded as passed at the same SHA",
+          "`--timeout <ms>", "about three times the usual duration", "do not repeat it",
+          "Nobody waits for CI before pushing, delivering or merging (merging still needs the user's word)",
+          "report any failure already visible")),
+      "delivery.md: which tests run when, the time limit, and no waiting for CI")
 check(all(fragment in coordinator_relay for fragment in
           ("brief/repo rules", "runtime's structured prompt", "role's options")),
       "coordinator answers locally or relays the role's options through a structured prompt")
