@@ -1707,6 +1707,113 @@ exec "{real_git}" "$@"''')
           and all(len(case.called("send")) == 1 and "--force" not in case.called("send")[0] and not case.called("kill") for case in d.values()),
           f"hc launch maps a refused hc send and never forces or repeats it: {codes(d)}")
 
+    # prompt: one hc send; the turn it starts must be a new one.
+    prompt_call, wait_call = ("prompt", "task-role", "more work"), ("wait", "task-role")
+    slow_turn = begin(never=(prompt_call, dict(states=["idle"])), stale=(prompt_call, dict(states=["done:3"], send=sent(3))),
+                      stale_wait=(("prompt", "--wait") + prompt_call[1:], dict(states=["done:3"], send=sent(3))))
+    # wait trusts only what hc get shows. hc wait also returns early, e.g. at once while a message to the coordinator
+    # is pending: with real sleeps, that must neither spin, nor end the wait, nor lose the deadline.
+    message = {"stdout": json.dumps({"ended": False, "reason": "message", "from": "t5", "status": "working", "terminal": "t9", "turn": 0})}
+    check_in = {"stdout": json.dumps({"ended": False, "reason": "timeout", "status": "working", "terminal": "t9", "turn": 0}), "sleep": "timeout"}
+    short_wait = ("wait", "--timeout", "2500", "task-role")
+    slow_wait = begin(pending=(short_wait, dict(states=["working"], wait=message, real_sleep=True)),
+                      failing=(short_wait, dict(states=["working"], wait=hc_error("unavailable", 5), real_sleep=True)),
+                      check_in=(short_wait, dict(states=["working"], wait=check_in, real_sleep=True)),
+                      silent=(short_wait, dict(states=["starting"], wait=check_in, real_sleep=True)),
+                      then_done=(wait_call, dict(states=["working", "working", "working", "working", "done:1"], wait=message, real_sleep=True)))
+    d = hc_cases(
+        options=(("prompt", "task-role", "--", "--force"), dict(states=["idle", "working"])),
+        file=(("prompt", "--file", brief_of, "task-role"), dict(states=["idle", "working"])),
+        after_done=(prompt_call, dict(states=["done:3", "done:3", "done:4"], send=sent(3))),
+        queued=(prompt_call, dict(states=["working:1"], send=sent(1, "working"))),
+        blocked=(prompt_call, dict(states=["blocked:1"], send=hc_error("blocked", 9))),
+        ended=(prompt_call, dict(states=["finished"])), missing=(prompt_call, dict(states=["missing"])),
+        other=(prompt_call, dict(send=hc_error("unavailable", 5))))
+    check(codes(d) == dict(options=0, file=0, after_done=0, queued=0, blocked=6, ended=5, missing=5, other=1)
+          and d["options"].called("send") == [["send", "--json", "--", "t9", "--force"]]
+          and d["file"].called("send") == [["send", "--json", "--", "t9", "Brief: criteria and plan."]]
+          and not d["ended"].called("send") and not any(case.out for case in d.values()) and "may have arrived" in d["other"].err,
+          f"hc prompt sends once, also text that looks like an option, and maps blocked, ended and missing roles: {codes(d)}")
+    d = hc_cases(slow_turn)
+    check(set(codes(d).values()) == {7} and not any(case.out for case in d.values()) and all(len(case.called("send")) == 1 for case in d.values()),
+          f"hc prompt, with or without --wait: no new turn in 30 s → exit 7, and an old done is never reported: {codes(d)}")
+
+    expected_waits = {"idle": 0, "done:1": 0, "blocked:1": 6, "error:1": 6}
+    d = hc_cases(**{state: (wait_call, dict(states=[state])) for state in expected_waits})
+    check(codes(d) == expected_waits and all(case.out == label.split(":")[0] + "\n" and not case.called("wait") for label, case in d.items())
+          and "squad read" in d["error:1"].err, f"hc wait idle, done → 0; blocked, error → 6, with the status printed: {codes(d)}")
+    d = hc_cases(turn=(wait_call, dict(states=["working", "working", "done:1"])),
+                 ended=(wait_call, dict(states=["working", "working", "finished"])),
+                 gone=(wait_call, dict(states=["working", "working", "missing"])),
+                 rounded=(("wait", "--timeout", "1500", "task-role"), dict(states=["working", "working", "done:1"])))
+    check(codes(d) == dict(turn=0, ended=5, gone=5, rounded=0) and d["turn"].called("wait") == [["wait", "t9", "--timeout", "540", "--json"]]
+          and d["rounded"].called("wait") == [["wait", "t9", "--timeout", "2", "--json"]] and not d["turn"].sleeps,
+          f"hc wait passes the timeout in seconds, rounded up, and reports a role that ends meanwhile as exit 5: {codes(d)}")
+    d = hc_cases(slow_wait)
+    counts = {label: (len(case.called("wait")), round(case.elapsed, 1)) for label, case in d.items()}
+    check(codes(d) == dict(pending=124, failing=124, check_in=124, silent=124, then_done=0)
+          and [d[case].out for case in ("pending", "failing", "check_in", "silent", "then_done")] == ["working\n"] * 3 + ["unknown\n", "done\n"]
+          and all(2.5 <= d[case].elapsed < 8 and 1 <= len(d[case].called("wait")) <= 5 for case in ("pending", "failing", "check_in", "silent")),
+          f"hc wait with a pending message, a failing hc wait or a silent role keeps its deadline without spinning (calls, s): {counts}")
+
+    prompt_wait = ("prompt", "--wait") + prompt_call[1:]
+    d = hc_cases(done=(prompt_wait, dict(states=["done:3", "working:3", "done:4"], send=sent(3))),
+                 quick=(prompt_wait, dict(states=["done:3", "done:4"], send=sent(3))),
+                 blocked=(prompt_wait, dict(states=["idle", "blocked:1"])), error=(prompt_wait, dict(states=["idle", "working", "error:1"])),
+                 stale=(("prompt", "--wait", "--timeout", "1000", "task-role", "more"), dict(states=["done:3"], send=sent(3), real_sleep=True)),
+                 working=(("prompt", "--wait", "--timeout", "1000", "task-role", "more"), dict(states=["idle", "working"], wait=check_in, real_sleep=True)))
+    check(codes(d) == dict(done=0, quick=0, blocked=6, error=6, stale=124, working=124)
+          and [case.out for case in d.values()] == ["done\n", "done\n", "blocked\n", "error\n", "working\n", "working\n"]
+          and all(1 <= d[case].elapsed < 6 and len(d[case].called("send")) == 1 for case in ("stale", "working")),
+          f"hc prompt --wait prints how the new turn ended, or working at the deadline, never an old done: {codes(d)}")
+
+    # collect.
+    def reported(case):
+        case.report.write_text("the report\n")
+        os.utime(case.report, (time.time() + 5, time.time() + 5))
+    collect_call = ("collect", "task-role")
+    d = hc_cases(done=(collect_call, dict(states=["working", "done:1"], setup=reported)), none=(collect_call, dict(states=["done:1"])),
+                 blocked=(collect_call, dict(states=["blocked:1"], setup=reported)), error=(collect_call, dict(states=["error:1"], setup=reported)),
+                 ended=(collect_call, dict(states=["finished"], setup=reported)), unrecorded=(collect_call, dict(record=None)))
+    check(codes(d) == dict(done=0, none=8, blocked=6, error=6, ended=5, unrecorded=5) and d["done"].out == f"{d['done'].report}\n\nthe report\n"
+          and d["blocked"].out == "blocked\n" and d["error"].out == "error\n" and not d["unrecorded"].called("get"),
+          f"hc collect prints the recorded report once the turn settles, else keeps wait's output and codes: {codes(d)}")
+
+    # close: kill, then rm, then confirm; its files go only once the terminal is gone.
+    def with_files(case):
+        case.settings.parent.mkdir(parents=True)
+        case.settings.write_text("{}")
+        beside_herdr(case)
+        reported(case)
+    close_call = ("close", "task-role")
+    d = hc_cases(live=(close_call, {}), ended=(close_call, dict(states=["finished"])), blocked=(close_call, dict(states=["blocked"])),
+                 retry=(close_call, dict(rm=[hc_error("status_mismatch", 10), hc_error("live", 1), {"stdout": "{}"}])),
+                 raced=(close_call, dict(kill=hc_error("finished", 11))))
+    d.update(hc_cases(**{f"{label} files": (close_call, dict(setup=with_files, **options)) for label, options in {
+        "closed": {}, "kill fails": dict(kill=hc_error("unavailable", 5)), "rm fails": dict(rm=hc_error("unavailable", 5)),
+        "never ends": dict(rm=hc_error("live", 1)), "still there": dict(undead=True)}.items()}))
+    gone_ok = [label for label, case in d.items() if case.code == 0 and case.out == "closed task-role t9\n" and not case.record.exists()]
+    kept = [label for label, case in d.items() if case.code == 1 and case.record.exists() and case.settings.exists() and not case.out]
+    check(gone_ok == ["live", "ended", "blocked", "retry", "raced", "closed files"]
+          and kept == ["kill fails files", "rm fails files", "never ends files", "still there files"]
+          and d["live"].called("kill") + d["live"].called("rm") == ended and len(d["retry"].called("rm")) == 3
+          and not d["closed files"].settings.exists() and d["closed files"].report.exists()
+          and not d["kill fails files"].called("rm") and len(d["never ends files"].called("rm")) < 60,
+          f"hc close ends and removes the terminal, retries hc rm, and drops the role's files only when it is gone: {codes(d)}")
+    check(all(path.read_text() == "herdr's\n" for paths in herdr_files.values() for path in paths) and len(herdr_files) == 10,
+          "hc close leaves the files of a Herdr role with the same name alone")
+    d = hc_cases(own=(close_call, dict(address="t1", record="t1")), missing=(close_call, dict(states=["missing"])))
+    check(codes(d) == dict(own=4, missing=5) and not any(case.acted() for case in d.values()),
+          f"hc close refuses the coordinator's own terminal, and exits 5 without a terminal of that name: {codes(d)}")
+    d = foreign_cases(prompt_call, wait_call, close_call, collect_call)
+    del d["collect unrecorded"]
+    check(all_refused(d) and len(d) == 23, f"hc prompt, wait, close and collect refuse a terminal squad did not launch from here: {codes(d)}")
+    everything = [call for folder in base.glob("hc calls *") for call in map(json.loads, (folder / "calls.jsonl").read_text().splitlines()
+                  if (folder / "calls.jsonl").exists() else ())]
+    check(len(everything) > 500 and not any(call[:1] in (["server"], ["update"], ["keep"], ["keys"]) for call in everything)
+          and not any(flag in call[:call.index("--")] if "--" in call else flag in call for call in everything for flag in ("--force", "--keep")),
+          "no hc case ever used --force, --keep, hc keys or a server command")
+
 if failures:
     sys.exit(1)
 print("test-squad: all checks pass")

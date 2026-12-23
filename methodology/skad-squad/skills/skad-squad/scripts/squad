@@ -19,9 +19,17 @@ usage() {
     cat <<'EOF'
 Usage: squad <command> [options] [arguments]
 
-Dispatch Skad Squad roles as background Herdr tabs of the coordinator's workspace.
-Run it from the coordinator's own Herdr pane (HERDR_ENV=1); only brief and verify also
-work outside Herdr.
+Dispatch Skad Squad roles as background Herdr tabs of the coordinator's workspace, or as
+herdr-app (hc) terminals started from the coordinator's.
+Run it from the coordinator's own Herdr pane (HERDR_ENV=1) or herdr-app terminal
+(HC_TERMINAL_ID); only brief and verify also work outside them. When both are present,
+set SQUAD_BACKEND=herdr or SQUAD_BACKEND=hc to the one that shows this session.
+
+In herdr-app the commands, output and exit codes are the same, except: only claude
+templates work; tab and pane are both the terminal's ID (t9) and the workspace is hc;
+names like t7 are refused; every command refuses (exit 4) a role that this terminal's
+launches did not start; a role can also be in status error; and a role whose program ended
+(exit 5) keeps its output for read until close.
 
 Commands:
   brief --base REF <role> <worktree> <brief-file>
@@ -92,19 +100,22 @@ Commands:
       coordinator's workspace, labelled <name>, not the coordinator's own tab. When
       no live agent has that name (e.g. after agent_not_ready), close the unique tab
       of the workspace labelled <name> instead; refuse when there are several. After
-      closing, remove the agent's sandbox settings file, if any.
+      closing, remove the agent's sandbox settings file, if any. In herdr-app, end the
+      role's program and remove its terminal, also when the program has already ended.
   help
       Print this help.
 
 Options may appear anywhere; -- ends options.
 
 Exit codes:
-  0 ok; 1 unexpected herdr error; 2 usage or validation; 3 environment (outside Herdr,
-  missing tool or template, server down, no OS sandbox or an unsafe template or path for
-  planner/reviewer); 4 name taken or close refused; 5 agent not
-  found; 6 needs attention (blocked); 7 prompt stalled (launch or prompt saw no turn start:
-  no state change within 5 s, or no working, blocked or done within 30 s); 124 wait
-  timeout or still working; 8 collect found no report from this launch; 9 verify: the command
+  0 ok; 1 unexpected herdr or hc error; 2 usage or validation; 3 environment (outside Herdr
+  and herdr-app, or in both without SQUAD_BACKEND, missing tool or template, server down, no
+  OS sandbox or an unsafe template or path for planner/reviewer); 4 name taken, close refused
+  or, in herdr-app, a role that is not this terminal's; 5 agent not found, or its program
+  ended; 6 needs attention (blocked, or error in herdr-app); 7 prompt stalled (launch or
+  prompt saw no turn start: no state change within 5 s, or no working, blocked or done within
+  30 s); 124 wait timeout or still working; 8 collect found no report from this launch;
+  9 verify: the command
   failed or could not start (its own code is in the verdict), HEAD or the tree changed, or
   the evidence is not complete; 130 verify interrupted with Ctrl-C.
 EOF
@@ -364,12 +375,17 @@ write_record() {
     return 1
 }
 
-# Print $1's settled status $2 and exit 0 (idle, done), 6 (blocked) or 124 (anything else).
+# Print $1's settled status $2 and exit 0 (idle, done), 6 (blocked, or hc's error) or 124 (anything else).
 finish_status() {
     local status=$2
     printf '%s\n' "$status"
     case $status in
         idle | done) exit 0 ;;
+        error)
+            [ "$backend" = hc ] || exit 124
+            note "$1 stopped with an error; inspect it with squad read, then send it again with squad prompt or close it"
+            exit 6
+            ;;
         blocked) note "$1 is blocked at a dialog; inspect it with squad read and ask the user"; exit 6 ;;
         *) exit 124 ;;
     esac
@@ -796,9 +812,10 @@ hc_send() {
 }
 
 # After hc_send, wait for the turn it starts: working or blocked, or a turn that has already ended, when hc's
-# counter is above hc_sent_turn (a done from an earlier turn does not count). Exit 7 after $start_timeout ms.
+# counter is above hc_sent_turn (a done from an earlier turn does not count). Exit 7 after $start_timeout ms;
+# return 1 when the caller's deadline $3, in $SECONDS, comes first.
 hc_await_start() {
-    local name=$1 what=$2 polls=0
+    local name=$1 what=$2 deadline=${3:-} polls=0
     while :; do
         hc_look "$hc_address"
         hc_need_live "$name"
@@ -806,6 +823,7 @@ hc_await_start() {
             working | blocked) return ;;
         esac
         [ "$hc_turn" -le "$hc_sent_turn" ] || return 0
+        [ -z "$deadline" ] || [ "$SECONDS" -lt "$deadline" ] || return 1
         [ "$polls" -lt $((start_timeout / 250)) ] ||
             die 7 "$what did not start a turn within $start_timeout ms; check squad status $name, and if it is not working inspect it with squad read and resend only if it did not arrive"
         polls=$((polls + 1))
@@ -819,6 +837,76 @@ hc_submit() {
     hc_send "$@"
     hc_await_start "$1" "$3"
     note "$1 started its turn ($hc_status)"
+}
+
+# Set hc_seconds to $1 ms in whole seconds, rounded up, and hc_deadline to its end in $SECONDS. SECONDS counts
+# clock ticks, so the first of them may be short: one more keeps the deadline from coming early.
+hc_set_deadline() {
+    hc_seconds=$((($1 + 999) / 1000))
+    hc_deadline=$((SECONDS + hc_seconds + 1))
+}
+
+# Wait until hc_deadline for the turn of role $1 to settle: idle, done, blocked or error. Sets the caller's
+# status: the settled one, else what hc shows at the deadline (working, or unknown without a status).
+# Only hc get decides. hc wait just passes the time: it also returns, at once and again and again, while a
+# message to the coordinator is pending, so after a return without a settled turn sleep before the next one.
+hc_wait_settled() {
+    local name=$1 remaining returned=0
+    while :; do
+        hc_look "$hc_address"
+        hc_need_live "$name"
+        status=$hc_status
+        case $status in
+            idle | done | blocked | error) return 0 ;;
+        esac
+        remaining=$((hc_deadline - SECONDS))
+        [ "$remaining" -gt 0 ] || return 0
+        if [ "$returned" -eq 1 ]; then
+            returned=0
+            sleep 1
+            continue
+        fi
+        [ "$remaining" -le "$hc_seconds" ] || remaining=$hc_seconds
+        hc_call wait "$hc_address" --timeout "$remaining" --json
+        returned=1
+    done
+}
+
+# Wait up to $2 ms for $1's turn to settle. Sets the caller's status.
+hc_settle() {
+    hc_set_deadline "$2"
+    hc_look_own "$1"
+    hc_wait_settled "$1"
+}
+
+# Submit $2 to $1 and wait up to $3 ms for the turn it starts to settle. Sets the caller's status, working
+# when time runs out, also before the turn was seen to start: the status hc shows then is an older turn's.
+hc_submit_settle() {
+    local what="the prompt"
+    hc_set_deadline "$3"
+    hc_look_own "$1"
+    hc_send "$1" "$2" "$what"
+    if ! hc_await_start "$1" "$what" "$hc_deadline"; then
+        status=working
+        return 0
+    fi
+    hc_wait_settled "$1"
+}
+
+# Set the caller's live_pane to the terminal where role $1 runs.
+hc_live_pane() {
+    hc_look_own "$1"
+    hc_need_live "$1"
+    live_pane=$hc_address
+}
+
+# End role $1's program and remove its terminal, also when the program has already ended, after checking that
+# it is this dispatch's. Sets cmd_close's tab to its address.
+hc_close() {
+    hc_look_own "$1"
+    tab=$hc_address
+    [ "$tab" != "$HC_TERMINAL_ID" ] || die 4 "refusing to close $1: terminal $tab is the coordinator's own"
+    hc_remove "$tab" || die 1 "could not close $1 (terminal $tab): $hc_problem"
 }
 
 # Print the last $1 lines of $out, from hc read, without the blank lines that end a screen.
@@ -1269,12 +1357,12 @@ cmd_prompt() {
         positive_integer --timeout "$timeout"
     fi
     if [ "$wait" -eq 0 ]; then
-        herdr_submit "$name" "$text" "the prompt"
+        "${backend}_submit" "$name" "$text" "the prompt"
         note "prompted $name"
         return
     fi
     local status
-    herdr_submit_settle "$name" "$text" "${timeout:-$default_timeout}"
+    "${backend}_submit_settle" "$name" "$text" "${timeout:-$default_timeout}"
     finish_status "$name" "$status"
 }
 
@@ -1292,7 +1380,7 @@ cmd_wait() {
     positive_integer --timeout "$timeout"
     valid_name "${positional[0]}"
     local status
-    herdr_settle "${positional[0]}" "$timeout"
+    "${backend}_settle" "${positional[0]}" "$timeout"
     finish_status "${positional[0]}" "$status"
 }
 
@@ -1322,7 +1410,7 @@ cmd_collect() {
         [ -z "$status" ] || printf '%s\n' "$status"
         exit "$code"
     fi
-    herdr_live_pane "$name"
+    "${backend}_live_pane" "$name"
     [ "$live_pane" = "$pane" ] ||
         die 4 "$name runs in pane $live_pane, but the last launch recorded $pane: it is not that dispatch; read its report by path"
     if [ ! -s "$report" ] || [ "$record" -nt "$report" ]; then
@@ -1338,7 +1426,7 @@ cmd_collect() {
     fi
 }
 
-# Runs without Herdr: native dispatch uses the same briefs.
+# Runs outside Herdr and herdr-app: native dispatch uses the same briefs.
 cmd_brief() {
     local positional=() base=
     while [ $# -gt 0 ]; do
@@ -1386,7 +1474,7 @@ tree_changes() {
     git -C "$1" status --porcelain --untracked-files=normal --ignore-submodules=none
 }
 
-# Runs without Herdr: the coordinator runs a project's checks outside the roles' sandbox.
+# Runs outside Herdr and herdr-app: the coordinator runs a project's checks outside the roles' sandbox.
 cmd_verify() {
     local usage="usage: squad verify [--lines N] <worktree> <output-file> -- <command> [args...]"
     local positional=() lines=40 separator=0
@@ -1561,7 +1649,7 @@ cmd_close() {
     local name=${positional[0]}
     valid_name "$name"
     local tab
-    herdr_close "$name"
+    "${backend}_close" "$name"
     remove_agent_files "$name"
     printf 'closed %s %s\n' "$name" "$tab"
 }
@@ -1582,9 +1670,6 @@ main() {
     esac
     choose_backend
     "${backend}_preflight"
-    case $backend:$command in
-        hc:prompt | hc:wait | hc:collect | hc:close) die 3 "squad $command does not work in herdr-app yet" ;;
-    esac
     "cmd_$command" "$@"
 }
 
