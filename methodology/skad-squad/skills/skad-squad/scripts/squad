@@ -52,7 +52,8 @@ Commands:
       told to ignore (assume-unchanged, skip-worktree) are not detected. With --timeout, a run
       that lasts longer is TIMED OUT: the command and everything it started are ended, first with
       SIGTERM and 2 s later with SIGKILL. Only a process that moved to a group of its own and
-      whose parent had already ended can escape. Without --timeout there is no limit.
+      whose parent had already ended can escape. With --timeout the command cannot read the
+      terminal (a password prompt), so it would end as TIMED OUT. Without it there is no limit.
   launch [--level N1|N2|N3 [--docs] [--delta [--sensitive]]] [--report PATH] [--model MODEL]
          [--effort LEVEL] <role> <name> <worktree> <brief-file>
       Open a background tab in <worktree> (implementers: a linked git worktree, never
@@ -1617,6 +1618,7 @@ signal_groups() {
 
 # The time limit of verify, as a background job: after $1 seconds, end job $2 and all it started, then the reader
 # of its output ($3) if something out of reach still holds the pipe. Its exit code is 0 only if it did so.
+# A line on stdin, a file, says that the job's group is gone: its number may be another's, so only the reader is left.
 end_after() {
     local seconds=$1 job=$2 reader=$3 groups tries
     sleep "$seconds" || exit 1
@@ -1624,6 +1626,7 @@ end_after() {
     trap '' TERM
     # With squad itself killed and the output closed, the job is over and its number may be another process's.
     kill -0 "$$" 2>/dev/null || kill -0 "$reader" 2>/dev/null || exit 1
+    ! read -r || job=
     groups=$(job_groups "$job")
     signal_groups TERM $groups || true
     signal_groups CONT $groups || true
@@ -1664,22 +1667,32 @@ run_limited() {
     mkfifo -m 600 "$pipe" 2>/dev/null || die 3 "cannot create a pipe next to $output"
     exec 4<>"$pipe" 5<"$pipe" 6>"$pipe" 4>&-
     rm -f "$pipe"
+    # Tells the timer that the job's group is gone; a file, so that the timer never waits for it.
+    { (umask 077 && set -C && : >"$pipe") && exec 7>"$pipe" 8<"$pipe"; } 2>/dev/null ||
+        die 3 "cannot create a file next to $output"
+    rm -f "$pipe"
     trap 'limited_interrupted INT 130' INT
     trap 'limited_interrupted TERM 143' TERM
     trap 'limited_interrupted HUP 129' HUP
-    cat <&5 >&3 6>&- &
+    cat <&5 >&3 6>&- 7>&- 8<&- &
     reader=$!
     set -m
-    (cd "$worktree" && exec -- "$@") </dev/null >&6 2>&1 3>&- 5<&- 6>&- &
+    (cd "$worktree" && exec -- "$@") </dev/null >&6 2>&1 3>&- 5<&- 6>&- 7>&- 8<&- &
     job=$!
     end_after "$((timeout / 1000)).$(printf '%03d' "$((timeout % 1000))")" "$job" "$reader" \
-        </dev/null >/dev/null 2>&1 3>&- 5<&- 6>&- &
+        <&8 >/dev/null 2>&1 3>&- 5<&- 6>&- 7>&- 8<&- &
     timer=$!
     set +m
-    exec 5<&- 6>&-
+    exec 5<&- 6>&- 8<&-
     statuses=(0 0)
     # The shell reports a job that a signal ended; the verdict says it already.
     wait "$job" 2>/dev/null || statuses[0]=$?
+    # While the group has a member, the system does not give its number away.
+    while kill -0 "$reader" 2>/dev/null; do
+        kill -0 -- "-$job" 2>/dev/null || { echo >&7; break; }
+        sleep 0.1
+    done
+    exec 7>&-
     wait "$reader" 2>/dev/null || statuses[1]=$?
     ! cancel_timer "$timer" || timed_out=1
     trap - TERM HUP

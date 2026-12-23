@@ -1688,6 +1688,27 @@ def verify():
     checked_git("reset", "-q", "--hard", checked_head)
     check(result.returncode == 9 and all(words in text.splitlines()[-1] for words in ("TIMED OUT", "NOT VALID", "the work tree changed")),
           "verify names both the time limit and a changed tree")
+    # The command has ended and its group is empty, but a process out of reach holds the output. This ps reports what
+    # would follow if the system gave the group's number away: a stranger with a child in the group of `other`.
+    pids, fake_ps = base / "limit-reused.pids", base / "reused ps/ps"
+    other = subprocess.Popen(["sleep", "300"], start_new_session=True)
+    fake_ps.parent.mkdir()
+    fake_ps.write_text(f"#!/bin/sh\nread -r job <'{pids}'\necho \"999999998 1 $job\"\necho '999999997 999999998 {other.pid}'\n")
+    fake_ps.chmod(0o755)
+    result, _, text = verify("limit-reused.txt", "sh", "-c", f"echo $$ >\"$0\"; {own_session} &", str(pids), options=("--timeout", "1500"),
+                             extra_env={"PATH": os.pathsep.join([str(fake_ps.parent), env["PATH"]])})
+    spared = other.poll() is None
+    other.kill()
+    other.wait()
+    holder = pids.read_text().split()[1:]
+    for pid in holder:
+        os.kill(int(pid), signal.SIGKILL)
+    check(result.returncode == 9 and "TIMED OUT" in text.splitlines()[-1] and len(holder) == 1 and spared,
+          "verify --timeout signals no process group once the command's own is empty; it only stops reading the output "
+          f"(exit, holders, other group spared): {(result.returncode, len(holder), spared)}")
+    result, _ = run("help")
+    check("the command cannot read the terminal (a password prompt)" in " ".join(result.stdout.split()),
+          "help says that a command with a time limit cannot read the terminal")
     # A limit of its own, so that another run of this suite is not mistaken for a timer left behind.
     unused = 300000 + os.getpid() % 90000
     within = {code: verify(f"within-{code}.txt", "sh", "-c", f"echo row; echo error >&2; exit {code}", options=("--timeout", str(unused)))

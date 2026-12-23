@@ -237,8 +237,10 @@ check("a missing or empty report means they have not delivered, so read their fi
       "delivery.md: a missing or empty planner or reviewer report sends the coordinator to the final response")
 check(all(fragment in delivery_text for fragment in (
           "The project's own instructions win", "roles run only the tests that cover the changed files",
-          "The full set runs once per commit that goes to review", "reports it as left to the coordinator",
-          "A text-only change or repair needs no full local run", "already recorded as passed at the same SHA",
+          "The full set runs once on each commit that goes to review or, without a reviewer (N0, N1), to delivery",
+          "reports it as left to the coordinator",
+          "A text-only change or repair needs no full local run: say that CI runs it or, without CI, that it was not run",
+          "already recorded as passed at the same SHA",
           "`--timeout <ms>", "about three times the usual duration", "do not repeat it",
           "Nobody waits for CI before pushing, delivering or merging (merging still needs the user's word)",
           "report any failure already visible")),

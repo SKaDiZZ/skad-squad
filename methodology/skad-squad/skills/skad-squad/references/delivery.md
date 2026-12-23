@@ -12,16 +12,16 @@ from the resolved base, unless the user or the assignment names an existing one:
 
 ```sh
 git -C <repo> worktree add -b <type>/<short-description> <path> <base>
-git -C <repo> worktree add <path> <branch>   # resume an existing branch
+git -C <repo> worktree add <path> <branch>   # existing branch
 ```
 
 The default `<path>` is `<repo-parent>/<repo>-wt/<work>`, never `/tmp`, unless the
 repo or the profile says otherwise. Implementers only ever run and write there;
 `squad launch` refuses to start one in the main checkout. The planner and the
-reviewer receive the same absolute path and only read it. Never copy .env into it.
+reviewer receive the same absolute path and only read it.
 Never remove the worktree or its branch without the user's go-ahead.
 
-Use `git worktree add` with Herdr too: `herdr worktree create` opens a new workspace, so use it only when the user wants that.
+Use `git worktree add` with Herdr too: `herdr worktree create` opens a new workspace; use it only if the user wants that.
 
 ## Deliverable language
 
@@ -32,21 +32,22 @@ docs → English. The brief states it; if not, roles apply this.
 ## Minimum evidence
 
 - SHA(s), HEAD, base and changed files.
-- Criteria and invariants with observed behaviour and concrete evidence.
-- Checks run with results and checks omitted with reasons. Types, lint and
-  build are not equivalent to E2E; configure browser tests as the project requires.
+- Criteria and invariants with observed behaviour and evidence.
+- Checks run with results, and omitted with reasons. Types, lint and
+  build are not E2E; configure browser tests as the project requires.
 - Each finding received: fixed, rebutted with evidence or pending and escalated.
-- Risks, blockers, pending decisions and number of rounds used.
+- Risks, blockers, pending decisions and rounds used.
 
 ## Tests and checks
 
 The project's own instructions win over these rules.
 
 - While working, roles run only the tests that cover the changed files.
-- The full set runs once per commit that goes to review: before the reviewer, the coordinator runs each project
-  check with [`squad verify`](herdr.md) `--timeout <ms> <worktree> <new-file-outside-it> -- <command>` and names the
-  files in the reviewer's brief. The implementer does not run it and reports it as left to the coordinator.
-- A text-only change or repair needs no full local run: CI has it.
+- The full set runs once on each commit that goes to review or, without a reviewer (N0, N1), to delivery:
+  before that, the coordinator runs each project check with [`squad verify`](herdr.md)
+  `--timeout <ms> <worktree> <new-file-outside-it> -- <command>` and names the files in the reviewer's brief.
+  The implementer does not run it and reports it as left to the coordinator.
+- A text-only change or repair needs no full local run: say that CI runs it or, without CI, that it was not run.
 - Nobody repeats a check already recorded as passed at the same SHA.
 - Set the limit to about three times the usual duration. Report a run that hits it; do not repeat it.
 - Nobody waits for CI before pushing, delivering or merging (merging still needs the user's word): say that it
@@ -64,7 +65,7 @@ without authorisation.
 ## Delivery PR
 
 Every assignment that implements changes ends with an open PR, at every level
-including N0: it is the durable record, so work never stays only in the worktree or terminal. This
+including N0: it is the durable record; work never stays only in the worktree or terminal. This
 rule authorises the coordinator to push the work branch and open the PR. A direct
 commit with push replaces it only when the user asks, to the branch they name.
 A planning-only assignment does not open a PR.
@@ -80,7 +81,7 @@ The base is the least productive branch that applies:
 2. The development branch (`dev`, `develop`…), if they work directly against it.
 3. `main` (or the production branch) otherwise.
 
-User, repo or profile instructions prevail. If several candidates are reasonable, ask first. With local
+User, repo or profile instructions prevail. If several bases are reasonable, ask first. With local
 checks or findings open, the PR is a draft and lists them; pending CI does not make it one. In the
 delivery, the coordinator gives the PR URL (or the SHA of the direct commit).
 
