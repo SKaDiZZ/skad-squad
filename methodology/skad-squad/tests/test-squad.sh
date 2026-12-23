@@ -6,6 +6,7 @@ python3 -B - "$root" <<'PY'
 import json
 import os
 from pathlib import Path
+import resource
 import shutil
 import signal
 import stat
@@ -1223,6 +1224,44 @@ exec "{real_git}" "$@"''')
           f"verify refuses bad trees, changes, output paths and usage without running the command: {refused_runs}")
     result, _, _ = verify("git-env.txt", "true", extra_env={"GIT_DIR": str(repo / ".git"), "GIT_WORK_TREE": str(repo)})
     check(result.returncode == 0 and checked_head in result.stdout, "verify checks the given worktree whatever GIT_DIR says")
+
+    # An empty or missing worktree argument must not fall back to the caller's own repository.
+    fallback = [subprocess.run([str(script), "verify", argument, free, "--", *touch], env=env, cwd=checked, text=True,
+                               capture_output=True).returncode for argument in ("", str(checked / "tracked"))]
+    check(fallback == [2, 2] and not ran.exists() and not os.path.lexists(free),
+          f"verify refuses an empty or non-directory worktree, even from inside a clean repository: {fallback}")
+
+    # What git says on stderr is not a change (GIT_TRACE makes it talk on every call), but the user still sees it.
+    result, _, text = verify("git-warning.txt", "true", extra_env={"GIT_TRACE": "1"})
+    check(result.returncode == 0 and "PASSED" in text.splitlines()[-1] and "git status after" not in text
+          and "status --porcelain" in result.stderr, "verify: a git warning is not a changed tree, and it reaches stderr")
+
+    # The command never holds the evidence file itself: on Linux, reopening /dev/stdout would truncate or overwrite it.
+    reopen = "echo one; echo two > /dev/stderr; echo three >> /dev/stdout; echo four; (sleep 1; echo five) &"
+    result, _, text = verify("reopened.txt", "sh", "-c", reopen)
+    kinds, _, kinds_text = verify("kinds.txt", sys.executable, "-c",
+                                  "import os, stat; print([stat.S_ISREG(os.fstat(fd).st_mode) for fd in (1, 2)])")
+    check(result.returncode == kinds.returncode == 0 and "\none\ntwo\nthree\nfour\nfive\n" in text
+          and "PASSED" in text.splitlines()[-1] and "\n[False, False]\n" in kinds_text,
+          "verify keeps all output, in order, when the command reopens /dev/stdout or leaves a background writer")
+
+    # A file that cannot take all the output (here a size limit, like a full disk) is no evidence of a pass.
+    # Ignoring SIGXFSZ turns the limit into a write error; Python already ignores it, restore_signals would undo that.
+    capped = evidence / "capped.txt"
+    result = subprocess.run([str(script), "verify", str(checked), str(capped), "--", sys.executable, "-c", "print('x' * 9000)"],
+                            env=env, text=True, capture_output=True, restore_signals=False,
+                            preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_FSIZE, (4096, 4096)))
+    check(result.returncode == 9 and "NOT VALID" in result.stdout and "PASSED" not in result.stdout + capped.read_text()
+          and "not valid" in result.stderr, f"verify never passes when the evidence could not be written: {result.returncode}")
+
+    # The same folder in another letter case is still the worktree (macOS default file systems).
+    other_case = base / "VERIFY REPO"
+    if other_case.is_dir():
+        inside = [run("verify", str(checked), str(other_case / name), "--", *touch)[0].returncode for name in ("folder/ignored", "new/ignored")]
+        check(inside == [2, 2] and not ran.exists() and not (checked / "folder/ignored").exists() and not (checked / "new").exists(),
+              f"verify refuses an output file inside the worktree under another letter case: {inside}")
+    else:
+        print("SKIP verify output under another letter case: case-sensitive file system")
 
     # Interrupted: killed, or Ctrl-C with a command that handles it and exits 0; neither leaves a verdict.
     # make test starts the suites with &, so they inherit an ignored SIGINT: restore it, as in a terminal.

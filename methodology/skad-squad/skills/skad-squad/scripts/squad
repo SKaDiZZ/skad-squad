@@ -34,8 +34,10 @@ Commands:
       file outside it: worktree, HEAD, command, complete stdout and stderr, exit code, duration
       and, last, the verdict (PASSED, FAILED or NOT VALID). A file without a verdict is an
       interrupted run. NOT VALID means HEAD or the tree changed meanwhile, so the result says
-      nothing about that commit. Prints the file's path and the verdict and, when the command
-      failed, its last N lines (default 40).
+      nothing about that commit, or that the evidence file is not complete. Prints the file's
+      path and the verdict and, when the command failed, its last N lines (default 40). Waits
+      for background processes that keep the command's stdout or stderr open. Edits that git was
+      told to ignore (assume-unchanged, skip-worktree) are not detected.
   launch [--level N1|N2|N3 [--docs] [--delta [--sensitive]]] [--report PATH] [--model MODEL]
          [--effort LEVEL] <role> <name> <worktree> <brief-file>
       Open a background tab in <worktree> (implementers: a linked git worktree, never
@@ -102,7 +104,8 @@ Exit codes:
   found; 6 needs attention (blocked); 7 prompt stalled (launch or prompt saw no turn start:
   no state change within 5 s, or no working, blocked or done within 30 s); 124 wait
   timeout or still working; 8 collect found no report from this launch; 9 verify: the command
-  failed or could not start (its own code is in the verdict), or HEAD or the tree changed.
+  failed or could not start (its own code is in the verdict), HEAD or the tree changed, or
+  the evidence is not complete; 130 verify interrupted with Ctrl-C.
 EOF
 }
 
@@ -904,6 +907,8 @@ cmd_verify() {
     # GIT_DIR and the like would point git, and the command, at another repository.
     unset $(git rev-parse --local-env-vars)
     local worktree=${positional[0]} output=${positional[1]} top head changes
+    # git -C "" and cd "" stay in the caller's folder, which may be another clean repository.
+    [ -d "$worktree" ] || die 2 "the worktree is not a folder: ${worktree:-(empty)}"
     top=$(git -C "$worktree" rev-parse --show-toplevel 2>/dev/null) && [ -n "$top" ] ||
         die 2 "not a git work tree: $worktree"
     top=$(cd "$top" && pwd -P)
@@ -913,9 +918,12 @@ cmd_verify() {
     changes=$(tree_changes "$worktree") || die 2 "git status failed in $worktree"
     [ -z "$changes" ] || die 2 "$worktree has uncommitted or untracked changes; commit them first, the evidence is for one SHA"
     output=$(resolve_path "$output") || die 2 "the output path must name a file that can be created: ${positional[1]}"
-    case $output in
-        "$top"/*) die 2 "the output file must live outside the worktree: $output" ;;
-    esac
+    # By identity, not by name: macOS file systems usually ignore letter case.
+    local folder=$output
+    while [ "$folder" != / ]; do
+        folder=$(dirname "$folder")
+        [ ! "$folder" -ef "$top" ] || die 2 "the output file must live outside the worktree: $output"
+    done
     # noclobber alone would still open an existing fifo or device.
     if [ -e "$output" ] || [ -L "$output" ]; then
         die 2 "the output file already exists; each run needs a new one: $output"
@@ -932,7 +940,7 @@ cmd_verify() {
     [ "$opened" -eq 1 ] || die 2 "cannot create the output file (an existing file is never overwritten): $output"
 
     # The id keeps a verdict printed by the command itself from passing for this run's.
-    local id started code=0 duration start_bytes output_end new_head verdict invalid=
+    local id started statuses code duration start_bytes output_end new_head verdict invalid=
     id="$(date +%s)-$$-$RANDOM"
     {
         printf '# squad verify %s\n\n- Worktree: %s\n- HEAD: %s\n- Command:' "$id" "$worktree" "$head"
@@ -944,18 +952,26 @@ cmd_verify() {
     # A command may handle Ctrl-C and exit normally; the run is interrupted all the same.
     trap 'note "interrupted; no verdict in $output"; exit 130' INT
     started=$SECONDS
-    (cd "$worktree" && exec -- "$@") </dev/null >&3 2>&1 3>&- || code=$?
+    # The command gets a pipe and cat alone writes the file: on Linux, reopening /dev/stdout would open
+    # the file itself again and truncate or overwrite it.
+    set +e
+    (cd "$worktree" && exec -- "$@") </dev/null 2>&1 3>&- | cat >&3
+    statuses=("${PIPESTATUS[@]}")
+    set -e
+    code=${statuses[0]}
     duration=$((SECONDS - started))
     output_end=$(wc -c 2>/dev/null <"$output") || output_end=0
 
     new_head=$(git -C "$worktree" rev-parse --verify -q 'HEAD^{commit}') || new_head=unknown
-    changes=$(tree_changes "$worktree" 2>&1) || changes="git status failed: $changes"
+    changes=$(tree_changes "$worktree") || changes="git status failed"
     if [ "$new_head" != "$head" ]; then
         invalid="HEAD moved to $new_head"
     elif [ -n "$changes" ]; then
         invalid="the work tree changed"
     elif ! head -n 1 "$output" 2>/dev/null | grep -qxF "# squad verify $id"; then
         invalid="the command replaced this evidence file"
+    elif [ "${statuses[1]}" -ne 0 ]; then
+        invalid="the output could not be written in full"
     fi
     if [ -n "$invalid" ]; then
         verdict="NOT VALID for $head: $invalid"
@@ -969,7 +985,10 @@ cmd_verify() {
         printf '\n\n## Result\n\n- Exit code: %s\n- Duration: %s s\n' "$code" "$duration"
         [ -z "$changes" ] || printf -- '- git status after the command:\n\n%s\n' "$changes"
         printf '\nverdict %s: %s\n' "$id" "$verdict"
-    } >&3
+    } | cat >&3 || {
+        invalid="the verdict could not be written"
+        verdict="NOT VALID for $head: $invalid (exit code $code, $duration s)"
+    }
     exec 3>&-
     trap - INT
 

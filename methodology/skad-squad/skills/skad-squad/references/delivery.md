@@ -45,9 +45,9 @@ and, if absent, apply this rule.
 Run the checks that cover the change on each round. For a visual or copy change,
 leave full suites and heavy type checks to CI and report them as omitted.
 
-After the implementer's final SHA and before the reviewer, the coordinator runs the project's
-checks with `squad verify <worktree> <new-file> -- <command>` ([path](herdr.md)) and names that
-file in the reviewer's brief.
+After the implementer's final SHA and before the reviewer, the coordinator runs each project
+check with [`squad verify`](herdr.md) `<worktree> <new-file-outside-it> -- <command>` and
+names the files in the reviewer's brief.
 
 Verify visual changes with a screenshot, never with tests alone, before claiming
 them done. When placement or design is not explicit, show a screenshot or mockup
