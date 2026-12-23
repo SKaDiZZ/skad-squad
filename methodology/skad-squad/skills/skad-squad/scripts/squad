@@ -637,13 +637,13 @@ hc_valid_name() {
 }
 
 # Set hc_address, hc_state (live or finished), hc_status (unknown until the program reports one) and hc_turn
-# from terminal $1, a name or an ID; its whole record stays in $out.
+# from terminal $1, a name or an ID; its whole record stays in $out. hc writes a status as an object or a string.
 hc_look() {
     local facts
     hc_call get "$1" --json
     [ "$rc" -eq 0 ] || hc_fail "hc get $1"
     facts=$(json 'select((.address | type) == "string" and (.turn | type) == "number")
-        | "\(.address) \(.state) \((.status | objects | .state) // "unknown") \(.turn)"') ||
+        | "\(.address) \(.state) \((.status | if type == "object" then .state else . end) // "unknown") \(.turn)"') ||
         die 1 "unexpected hc response: $out"
     read -r hc_address hc_state hc_status hc_turn <<<"$facts"
 }
@@ -739,7 +739,7 @@ hc_abandon() {
         remove_agent_files "$1"
         die 1 "$2; closed the terminal it had started ($address)"
     fi
-    die 1 "$2; could not close the terminal it had started ($address): $hc_problem; check it and close it"
+    die 1 "$2; could not close the terminal it had started ($address): $hc_problem; close it with hc kill $address, then hc rm $address"
 }
 
 # hc_start NAME KIND WORKTREE [ARGS...]: start hc_program with ARGS in a new terminal in WORKTREE. Sets
@@ -748,7 +748,7 @@ hc_abandon() {
 # notes into the coordinator; squad wait reports. Never --keep: hc would restart a lost role with a resume
 # command of the program's own, which may not have the sandbox settings.
 hc_start() {
-    local name=$1 worktree=$3 expected pattern='^t[0-9]+$'
+    local name=$1 worktree=$3 expected kind pattern='^t[0-9]+$'
     shift 3
     hc_call run --bg --json --name "$name" --cwd "$worktree" --no-notify --outlive-parent \
         --label "squad-coordinator=$HC_TERMINAL_ID" -- "$hc_program" "$@"
@@ -763,7 +763,11 @@ hc_start() {
     # No argument has a newline: they come from one template line, checked options and the settings path.
     expected=$(printf '%s\n' "$hc_program" "$@" | jq -R . | jq -cs .)
     hc_call get "$hc_address" --json
-    if [ "$rc" -ne 0 ] || ! json 'has("template") and .template == null and .argv == $argv' --argjson argv "$expected" >/dev/null; then
+    if [ "$rc" -ne 0 ]; then
+        kind=$(hc_error_kind)
+        hc_abandon "$name" "cannot tell what runs in terminal $hc_address: hc get failed (${kind:-exit $rc}): $(error_message)"
+    fi
+    if ! json 'has("template") and .template == null and .argv == $argv' --argjson argv "$expected" >/dev/null; then
         hc_abandon "$name" "terminal $hc_address is not the program squad asked for (template or arguments differ, so its sandbox is not certain)"
     fi
 }
@@ -793,16 +797,16 @@ hc_ready() {
 
 # Send $2 to the role $1 that hc_look_own just checked; $3 names it for messages. Sets hc_sent_turn to the
 # turn when the text went in. hc refuses a blocked terminal, so this never answers a dialog. A role that has
-# just started can be idle and still refused because its screen has not settled; hc then says that nothing
-# was typed, the only answer after which sending again is safe: every second for up to 60 s, or until the
-# caller's deadline $4, in $SECONDS.
+# just started can be idle and still refused because its screen has not settled; hc is then unavailable
+# and says that nothing was typed, the only answer after which sending again is safe: every second for up to
+# 60 s, or until the caller's deadline $4, in $SECONDS.
 hc_send() {
     local name=$1 text=$2 what=$3 deadline=$((SECONDS + 60)) attempt=0 kind
     [ -z "${4:-}" ] || [ "$4" -ge "$deadline" ] || deadline=$4
     hc_need_live "$name"
     while :; do
         hc_call send --json -- "$hc_address" "$text"
-        [ "$rc" -ne 0 ] && printf '%s' "$err" | jq -e '.error.hint | startswith("nothing was typed")' >/dev/null 2>&1 || break
+        [ "$rc" -ne 0 ] && printf '%s' "$err" | jq -e '.error | .kind == "unavailable" and (.hint | startswith("nothing was typed"))' >/dev/null 2>&1 || break
         attempt=$((attempt + 1))
         [ "$attempt" -lt 60 ] && [ "$SECONDS" -lt "$deadline" ] ||
             die 7 "$what was not sent, nothing was typed: $(error_message); inspect $name with squad read before sending it again"
@@ -823,7 +827,8 @@ hc_send() {
 
 # After hc_send, wait for the turn it starts: working or blocked, or a turn that has already ended, when hc's
 # counter is above hc_sent_turn (a done from an earlier turn does not count). Exit 7 after $start_timeout ms;
-# return 1 when the caller's deadline $3, in $SECONDS, comes first.
+# return 1 when the caller's deadline $3, in $SECONDS, comes first. An error without a new turn may be this one's
+# or an older one's, and hc cannot tell: its status_ms moves only when the status word changes. So exit 7 says so.
 hc_await_start() {
     local name=$1 what=$2 deadline=${3:-} polls=0
     while :; do
@@ -834,8 +839,11 @@ hc_await_start() {
         esac
         [ "$hc_turn" -le "$hc_sent_turn" ] || return 0
         [ -z "$deadline" ] || [ "$SECONDS" -lt "$deadline" ] || return 1
-        [ "$polls" -lt $((start_timeout / 250)) ] ||
+        if [ "$polls" -ge $((start_timeout / 250)) ]; then
+            [ "$hc_status" != error ] ||
+                die 7 "$name reports error, with no new turn in $start_timeout ms: $what may have failed at once, or the error may be older; read why with squad read $name, and resend only if $what did not arrive"
             die 7 "$what did not start a turn within $start_timeout ms; check squad status $name, and if it is not working inspect it with squad read and resend only if it did not arrive"
+        fi
         polls=$((polls + 1))
         sleep 0.25
     done

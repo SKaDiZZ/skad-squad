@@ -1531,14 +1531,14 @@ exec "{real_git}" "$@"''')
         {"address": "t11", "agent": "claude", "cwd": "/w", "name": "object", "state": "live", "status": {"state": "idle"}, "turn": 0}]})}
     one = ("status", "task-role")
     d = hc_cases(all=(status_call, dict(ls=listing_hc)), one=(one, dict(states=["done:1"])), silent=(one, dict(states=["starting"])),
-                 ended=(one, dict(states=["finished"])), missing=(one, dict(states=["missing"])),
+                 word=(one, dict(states=["done:1"], fields={"status": "done"})), ended=(one, dict(states=["finished"])), missing=(one, dict(states=["missing"])),
                  broken=(status_call, dict(ls={"stdout": "{}"})), failed=(status_call, dict(ls=hc_error("unavailable", 5))))
-    check(codes(d) == dict(all=0, one=0, silent=0, ended=5, missing=5, broken=1, failed=1)
+    check(codes(d) == dict(all=0, one=0, silent=0, word=0, ended=5, missing=5, broken=1, failed=1)
           and d["all"].out == "task-role\tblocked\tt9\tt9\nfresh\tunknown\tt10\tt10\nobject\tidle\tt11\tt11\n"
           and d["all"].called("ls") == [["ls", "--label", "squad-coordinator=t1", "--json"]]
-          and d["one"].out == "task-role\tdone\tt9\tt9\n" and d["silent"].out == "task-role\tunknown\tt9\tt9\n"
+          and d["one"].out == d["word"].out == "task-role\tdone\tt9\tt9\n" and d["silent"].out == "task-role\tunknown\tt9\tt9\n"
           and "has ended" in d["ended"].err and not d["ended"].out,
-          f"hc status: this terminal's roles, or one; no status yet is unknown; an ended or missing one → exit 5: {codes(d)}")
+          f"hc status: this terminal's roles, or one; the status as an object or a string; no status yet is unknown; an ended or missing one → exit 5: {codes(d)}")
     text_out = {"stdout": "\n".join(f"row {n}" for n in range(1, 31)) + "\n\n  \n"}
     read_call = ("read", "--lines", "3", "task-role")
     d = hc_cases(recent=(read_call, dict(read=text_out)), default=(("read", "task-role"), {}),
@@ -1583,7 +1583,8 @@ exec "{real_git}" "$@"''')
         return {"stdout": json.dumps({"started": True, "status": status, "turn": turn})}
     to_send = ["starting", "idle", "idle"]
     slow_start = begin(silent=launch_role("planner", states=["starting"]))
-    slow_turn = begin(never=launch_role(states=to_send + ["idle"]), stale=launch_role(states=to_send + ["done:3"], send=sent(3)))
+    slow_turn = begin(never=launch_role(states=to_send + ["idle"]), stale=launch_role(states=to_send + ["done:3"], send=sent(3)),
+                      error=launch_role(states=to_send + ["error:3"], send=sent(3)))
     herdr_files = {}
     def beside_herdr(case):
         # The same name live in Herdr: its record and settings must survive.
@@ -1667,12 +1668,19 @@ exec "{real_git}" "$@"''')
                  untold=launch_role("planner", fields={"argv": None}))
     check(all(closed_unsent(case) and "not the program" in case.err for case in d.values()),
           f"hc launch: another template or argv than requested → terminal closed, exit 1, nothing sent: {codes(d)}")
+    own_terminal = {"stdout": json.dumps({"address": "t1", "state": "live"})}
+    d = hc_cases(unseen=launch_role("planner", get=[own_terminal, hc_error("unavailable", 5), hc_error("not_found", 3)]))
+    check(d["unseen"].code == 1 and not d["unseen"].called("send") and d["unseen"].called("kill") + d["unseen"].called("rm") == ended
+          and "hc get failed (unavailable)" in d["unseen"].err and "closed the terminal" in d["unseen"].err and "not the program" not in d["unseen"].err,
+          f"hc launch: a failed look at what started has its own message; terminal closed, exit 1, nothing sent: {codes(d)}")
+    by_hand = "hc kill t9, then hc rm t9"
     d = hc_cases(kill=launch_role("planner", fields={"template": "claude"}, kill=hc_error("unavailable", 5)),
+                 rm=launch_role("planner", fields={"template": "claude"}, rm=hc_error("unavailable", 5)),
                  record=launch_role("planner", setup=lambda case: case.record.mkdir(parents=True)))
-    check(d["kill"].code == 1 and "could not close" in d["kill"].err and "t9" in d["kill"].err and not d["kill"].called("send")
+    check(all(d[case].code == 1 and "could not close" in d[case].err and by_hand in d[case].err and not d[case].called("send") for case in ("kill", "rm"))
           and d["record"].code == 1 and "dispatch record" in d["record"].err and not d["record"].called("send")
           and d["record"].called("kill") + d["record"].called("rm") == ended,
-          "hc launch says when it could not close the terminal; without a record it closes it, since squad would not recognize it later")
+          "hc launch says when it could not close the terminal, and how to; without a record it closes it, since squad would not recognize it later")
 
     # Starting: the assignment waits for the first status, and never answers a dialog.
     d = hc_cases(blocked=launch_role("planner", states=["starting", "starting", "blocked"]), error=launch_role("planner", states=["starting", "error"]))
@@ -1691,13 +1699,16 @@ exec "{real_git}" "$@"''')
 
     # The turn start: working, blocked, or a turn counter above the one hc send saw; an old done does not count.
     d = hc_cases(slow_turn, late=launch_role(states=to_send + ["idle", "idle", "working"]), quick=launch_role(states=to_send + ["done:1"]),
-                 blocked=launch_role(states=to_send + ["blocked:1"]), error=launch_role(states=to_send + ["error:1"]),
+                 blocked=launch_role(states=to_send + ["blocked:1"]), failed=launch_role(states=to_send + ["error:1"]),
+                 recovers=launch_role(states=to_send + ["error:3", "error:3", "working:3"], send=sent(3, "error")),
                  ended=launch_role(states=to_send + ["finished"]))
-    check(codes(d) == dict(late=0, quick=0, blocked=0, error=0, never=7, stale=7, ended=5)
+    check(codes(d) == dict(late=0, quick=0, blocked=0, failed=0, recovers=0, never=7, stale=7, error=7, ended=5)
           and all(len(case.called("send")) == 1 and not case.called("kill") and case.record.exists() for case in d.values())
-          and all(29 <= sum(map(float, d[case].sleeps)) <= 31 and "squad status task-role" in d[case].err for case in ("never", "stale"))
-          and "(error)" in d["error"].err,
-          f"hc launch returns once the turn starts; an old done or idle for 30 s → exit 7, terminal and record kept: {codes(d)}")
+          and all(29 <= sum(map(float, d[case].sleeps)) <= 31 and "squad read" in d[case].err for case in ("never", "stale", "error"))
+          and all("did not start" in d[case].err and "squad status task-role" in d[case].err for case in ("never", "stale"))
+          and "reports error" in d["error"].err and "did not start" not in d["error"].err
+          and "(error)" in d["failed"].err and "(working)" in d["recovers"].err,
+          f"hc launch returns once the turn starts; an old done or idle for 30 s, or an error without a new turn, → exit 7, terminal and record kept: {codes(d)}")
     d = hc_cases(blocked=launch_role(send=hc_error("blocked", 9)), mismatch=launch_role(send=hc_error("status_mismatch", 10)),
                  finished=launch_role(send=hc_error("finished", 11)), gone=launch_role(send=hc_error("not_found", 3)),
                  other=launch_role(send=hc_error("unavailable", 5)), no_json=launch_role(send={"code": 9, "stderr": "plain"}),
@@ -1711,16 +1722,17 @@ exec "{real_git}" "$@"''')
     # Only that answer is safe to repeat; the same kind without those words may have typed something.
     unsettled = {"stderr": json.dumps({"error": {"kind": "unavailable", "message": "t9 is still starting: its output has not settled",
                                                  "hint": "nothing was typed; check hc read t9, then retry"}}), "code": 5}
-    d = hc_cases(settles=launch_role("planner", send=[unsettled, unsettled, sent(0)]), never=launch_role("planner", send=unsettled),
+    dialog_untyped = {"stderr": unsettled["stderr"].replace("unavailable", "blocked"), "code": 9}
+    d = hc_cases(settles=launch_role("planner", send=[unsettled, unsettled, sent(0)]), untyped=launch_role("planner", send=dialog_untyped), never=launch_role("planner", send=unsettled),
                  dialog=launch_role("planner", send=[unsettled, hc_error("blocked", 9)]),
                  unsure=launch_role("planner", send=[unsettled, hc_error("unavailable", 5)]),
                  deadline=(("prompt", "--wait", "--timeout", "1000", "task-role", "more"), dict(send=unsettled, real_sleep=True)))
-    check(codes(d) == dict(settles=0, never=7, dialog=6, unsure=1, deadline=7)
-          and [len(d[case].called("send")) for case in ("settles", "dialog", "unsure")] == [3, 2, 2]
+    check(codes(d) == dict(settles=0, untyped=6, never=7, dialog=6, unsure=1, deadline=7)
+          and [len(d[case].called("send")) for case in ("settles", "untyped", "dialog", "unsure")] == [3, 1, 2, 2]
           and len({json.dumps(call) for call in d["settles"].called("send")}) == 1 and 10 <= len(d["never"].called("send")) <= 60
           and all("nothing was typed" in d[case].err and "may have arrived" not in d[case].err and not d[case].out for case in ("never", "deadline"))
           and "may have arrived" in d["unsure"].err and d["deadline"].elapsed < 5,
-          f"hc launch and prompt repeat a send only while hc says that nothing was typed, for a limited time: {codes(d)}")
+          f"hc launch and prompt repeat a send only while hc is unavailable and says that nothing was typed, for a limited time: {codes(d)}")
 
     # prompt: one hc send; the turn it starts must be a new one.
     prompt_call, wait_call = ("prompt", "task-role", "more work"), ("wait", "task-role")
