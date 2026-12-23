@@ -76,9 +76,9 @@ dialog (`agent_not_ready`); ask the user before accepting it.
 
 ## Temp files
 
-Sandboxed roles can write the per-user temp folder (`TMPDIR`) and swap files there for links, so treat
-it as untrusted at all times ([why](sandbox.md#read-only-sandbox)). Keep briefs, records and reports out
-of it and never run scripts from it. Write there only by creating a new file exclusively, directly in
-`TMPDIR`, and filling it in that same step: `f=$(mktemp -u) && (set -C; cmd >"$f")`. Never use the Write
-or Edit tools, a fixed name or a subfolder there, and never write to the file again by name. The same
-applies to `/tmp/claude`, `~/.claude/debug` and `~/.npm/_logs`.
+Sandboxed roles can write the temp folder (`TMPDIR`) and swap files there for links, so treat it as
+untrusted at all times ([why](sandbox.md#read-only-sandbox)). Keep briefs, records and reports out of it
+and never run scripts from it. Write there only by creating a new file exclusively, directly in `TMPDIR`,
+and filling it in that same step: `f=$(mktemp -u "${TMPDIR:-/tmp}/ss.XXXXXX") && (set -C; cmd >"$f")`.
+Never use the Write or Edit tools, a fixed name or a subfolder, and never write to the file again by
+name. Same for `/tmp/claude`, `~/.claude/debug` and `~/.npm/_logs`.

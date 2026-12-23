@@ -63,14 +63,15 @@ Limits:
   there only by creating a new file exclusively (not with the Write or Edit tools) and filling it
   in that same step, never with a plain redirect to a fixed name, and never write to it again by
   name (`>>`, a second `>`, `tee -a`). Prefer `mktemp -u` for a name nobody can predict and
-  `set -C` before `>` for the write: `f=$(mktemp -u) && (set -C; cmd >"$f")`. `set -C` refuses an
+  `set -C` before `>` for the write:
+  `f=$(mktemp -u "${TMPDIR:-/tmp}/ss.XXXXXX") && (set -C; cmd >"$f")`. `set -C` refuses an
   existing regular file or dangling link but still opens an existing fifo or device, which the
   unpredictable name rules out; it covers only the shell's own redirections, not `tee`; and
-  filling a file that plain `mktemp` created reopens it by name. Create it directly in `TMPDIR`,
-  as `mktemp -u` without a template does, not in a subfolder such as a session's scratchpad: a
-  role can swap that folder for a link to any other folder, and even an exclusive create follows
-  it. The same applies to the other paths the sandbox always leaves writable (`/tmp/claude`,
-  `~/.claude/debug`, `~/.npm/_logs`).
+  filling a file that plain `mktemp` created reopens it by name. Keep the template: without one,
+  macOS's `mktemp` ignores `TMPDIR` (see the macOS limit below). Create the file directly in
+  `TMPDIR`, not in a subfolder such as a session's scratchpad: a role can swap that folder for
+  a link to any other folder, and even an exclusive create follows it. The same applies to the other
+  paths the sandbox always leaves writable (`/tmp/claude`, `~/.claude/debug`, `~/.npm/_logs`).
 - Your `~/.claude/settings.json` still loads: its sandbox entries (`excludedCommands`, `allowWrite`,
   `allowedDomains`, `allowAllUnixSockets`, `allowUnixSockets`, `allowLocalBinding`,
   `enableWeakerNestedSandbox`, `httpProxyPort`, `socksProxyPort`, `allowMachLookup` and
@@ -80,15 +81,25 @@ Limits:
   outrank `--settings`.
 - A project's tests that need `~/.cache`, another writable folder or the network fail inside
   the sandbox; the reviewer reports them as checks not run.
+- On macOS some system tools ignore `TMPDIR` and use folders that the sandbox keeps read-only, so in a
+  planner or reviewer they always fail: `mktemp` without a template ("mkstemp failed"), and heredocs and
+  here-strings in `/bin/sh` and `/bin/bash` 3.2 ("cannot create temp file for here document"). zsh's
+  heredocs work, so on macOS the settings file also sets `CLAUDE_CODE_SHELL` to `/bin/zsh`: these two
+  roles run their Bash commands in zsh whatever your shell is, without what your bash startup files
+  define, and a `CLAUDE_CODE_SHELL` of your own does not apply to them. Scripts and makefiles that use
+  `sh` or `bash` keep the limit, this repository's `make test` included: the reviewer reports such a
+  check as not run, and the coordinator runs it with
+  `squad verify <worktree> <new-file-outside-it> -- make test`. Making those folders writable would open
+  them to every other program's temp files, so the sandbox does not.
 - Native dispatch and Codex templates are not sandboxed (see above); `squad launch` says so for
   a codex planner or reviewer template, and in herdr-app refuses every codex template.
 
 ### Settings files
 
 Each launch writes a settings file of its own, so two launches of one name cannot give a role the other's
-sandbox. Only one of them gets the name; the other exits 4 and removes only its own tab and file. The launch
-record (`~/.local/share/skad-squad/dispatch`) names the role's file, and `squad close` removes that file
-and the record. It removes nothing outside the settings folder, of another role or through a link. Roles
+sandbox. Only one of them gets the name; the other exits 4, or 1 when Herdr cannot say who has the name, and
+removes only its own tab and file. The launch record (`~/.local/share/skad-squad/dispatch`) names the role's
+file, and `squad close` removes that file and the record. It removes nothing outside the settings folder, of another role or through a link. Roles
 launched before the names were unique have `<name>.json`, and every command still works for them.
 
 `squad close` finds the file only through the record, so one is left over when the record is missing or of another
