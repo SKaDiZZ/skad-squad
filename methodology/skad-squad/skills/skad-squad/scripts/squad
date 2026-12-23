@@ -115,9 +115,8 @@ Exit codes:
   ended; 6 needs attention (blocked, or error in herdr-app); 7 prompt stalled (launch or
   prompt saw no turn start: no state change within 5 s, or no working, blocked or done within
   30 s); 124 wait timeout or still working; 8 collect found no report from this launch;
-  9 verify: the command
-  failed or could not start (its own code is in the verdict), HEAD or the tree changed, or
-  the evidence is not complete; 130 verify interrupted with Ctrl-C.
+  9 verify: the command failed or could not start (its own code is in the verdict), HEAD or
+  the tree changed, or the evidence is not complete; 130 verify interrupted with Ctrl-C.
 EOF
 }
 
@@ -755,7 +754,7 @@ hc_start() {
         --label "squad-coordinator=$HC_TERMINAL_ID" -- "$hc_program" "$@"
     if [ "$rc" -ne 0 ]; then
         [ "$(hc_error_kind)" != name_taken ] || die 4 "a terminal named '$name' already exists; choose another name"
-        hc_fail "hc run"
+        die 1 "hc run failed ($(hc_error_kind)): $(error_message); the role may be running all the same: check hc ls --all before launching again"
     fi
     hc_address=$(json '.address') && [[ $hc_address =~ $pattern ]] ||
         die 1 "hc run returned no terminal address: $out; the role may be running: check hc ls --all before launching again"

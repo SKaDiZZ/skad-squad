@@ -1687,7 +1687,7 @@ exec "{real_git}" "$@"''')
     d = hc_cases(name_taken=launch_role("planner", run=hc_error("name_taken", 1)), spawn=launch_role("planner", run=hc_error("spawn_failed", 1)),
                  garbage=launch_role("planner", run={"stdout": "{}"}))
     check(codes(d) == dict(name_taken=4, spawn=1, garbage=1) and not any(set(case.acted()) - {"run"} for case in d.values())
-          and "hc ls --all" in d["garbage"].err, f"hc run failures: a name taken meanwhile → exit 4, others → exit 1, nothing else touched: {codes(d)}")
+          and all("hc ls --all" in d[case].err for case in ("spawn", "garbage")), f"hc run failures: a name taken meanwhile → exit 4, others → exit 1, nothing else touched: {codes(d)}")
 
     # The turn start: working, blocked, or a turn counter above the one hc send saw; an old done does not count.
     d = hc_cases(slow_turn, late=launch_role(states=to_send + ["idle", "idle", "working"]), quick=launch_role(states=to_send + ["done:1"]),
