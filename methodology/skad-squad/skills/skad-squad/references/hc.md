@@ -27,8 +27,9 @@ pass there.
 - **Files.** Sandbox settings are `~/.config/skad-squad/sandbox/<name>.<random>.hc.json`, one per launch, and
   launch records `~/.local/share/skad-squad/dispatch/<name>.<session>.hc.json` (`<name>.hc.json` when
   `HC_SESSION` is not set). So a role with the same name in Herdr, or in another hc session, keeps its own.
-  Without a record of the session, `squad` also reads an older role's `<name>.hc.json`. Two cores that
-  differ only in `HC_SOCKET` are not told apart.
+  Each capital in the session gets a `+` before it (`Core` is `+Core`), as macOS ignores case in file names.
+  Without a record of the session, `squad` also reads an older role's `<name>.hc.json`, one without the field
+  `session`. Two cores that differ only in `HC_SOCKET` are not told apart.
 - **Ended programs.** hc keeps the terminal and its output. `wait`, `collect`, `prompt` and `status <name>`
   exit 5, `read` still works, and the name stays taken (exit 4) until `squad close`.
 - **`error` status.** The role's turn failed. `wait`, `collect` and `prompt --wait` print `error` and exit 6:

@@ -364,12 +364,22 @@ file_end() {
     esac
 }
 
+# The hc core's session; empty without one and under Herdr.
+core_session() {
+    [ "$backend" != hc ] || printf '%s\n' "${HC_SESSION:-}"
+}
+
 # The file name of agent $1's record. The same name may also be live in two hc cores, so theirs has the core's
 # session. hc allows only letters, digits, '-', '_' and '.' in one, so the replacement never joins two of them.
+# macOS ignores case in file names: a '+' before each capital keeps Core and core apart there.
 agent_file() {
-    local session=
-    [ "$backend" != hc ] || session=${HC_SESSION:-}
-    printf '%s.%s%s\n' "$1" "${session:+${session//[!$model_chars]/_}.}" "$(file_end)"
+    local session letter
+    session=$(core_session)
+    session=${session//[!$model_chars]/_}
+    for letter in A B C D E F G H I J K L M N O P Q R S T U V W X Y Z; do
+        session=${session//$letter/+$letter}
+    done
+    printf '%s.%s%s\n' "$1" "${session:+$session.}" "$(file_end)"
 }
 
 # launch's record for agent $1, which collect reads; outside every folder a sandboxed role can write.
@@ -377,17 +387,15 @@ record_path() {
     printf '%s\n' "$HOME/.local/share/skad-squad/dispatch/$(agent_file "$1")"
 }
 
-# The record to read for agent $1: its own or, without one, an hc role's from before records had the session in
-# their name. One that names a settings file unique to its launch is newer: another core's, without a session.
+# The record to read for agent $1: its own or, without one, an hc role's from before records had the session, in
+# their name and as a field. One with that field, even empty, is newer: another core's, whose role may be running.
 find_record() {
-    local path old settings
+    local path old
     path=$(record_path "$1")
     old="$(dirname "$path")/$1.$(file_end)"
-    if [ "$path" != "$old" ] && [ ! -e "$path" ] && [ ! -L "$path" ] && [ -f "$old" ]; then
-        settings=$(jq -r '.sandbox_settings // empty' "$old" 2>/dev/null) || settings=
-        case $settings in
-            '' | */"$1.$(file_end)") path=$old ;;
-        esac
+    if [ "$path" != "$old" ] && [ ! -e "$path" ] && [ ! -L "$path" ] && [ -f "$old" ] &&
+        jq -e 'has("session") | not' "$old" >/dev/null 2>&1; then
+        path=$old
     fi
     printf '%s\n' "$path"
 }
@@ -461,19 +469,31 @@ herdr_start() {
         sleep 0.25
     done
     [ "$rc" -ne 0 ] || return 0
-    local code message exit_code=1 holder
+    local code message exit_code=1 holder reason
     code=$(error_code)
     message="agent start failed (${code:-exit $rc}): $(error_message)"
     if [ "$code" = agent_not_ready ]; then
         # The dialog may be of a launch that lost: with the name live in another pane, a record written for this
-        # one would replace the winner's.
+        # one would replace the winner's. Only not_found says that nobody has it; when herdr cannot tell, give up.
         call agent get "$name"
-        holder=$(json '.result.agent.pane_id') || holder=$pane
+        if [ "$rc" -eq 0 ]; then
+            holder=$(json '.result.agent.pane_id') || holder=
+            reason="agent get returned no pane_id: $out"
+        else
+            reason=$(error_code) holder=
+            case $reason in
+                *not_found*) holder=$pane ;;
+            esac
+            reason="agent get failed (${reason:-exit $rc}): $(error_message)"
+        fi
         if [ "$holder" = "$pane" ]; then
             not_ready=1
             return 0
+        elif [ -n "$holder" ]; then
+            code=agent_name_taken
+        else
+            message="$name stopped at a startup dialog, and squad cannot tell whether another launch has the name: $reason"
         fi
-        code=agent_name_taken
     fi
     case $code in
         agent_name_taken) exit_code=4 message="an agent named '$name' already exists; choose another name" ;;
@@ -1392,10 +1412,10 @@ cmd_launch() {
     record=$(jq -cn --arg name "$name" --arg role "$role" --arg kind "$kind" --arg workspace "$workspace_id" \
             --arg tab "$tab" --arg pane "$pane" --arg worktree "$worktree" --arg brief "$brief" \
             --arg report "$report" --arg coordinator "$coordinator_id" --arg model "$model" --arg effort "$effort" \
-            --arg settings "$settings" \
+            --arg settings "$settings" --arg session "$(core_session)" \
             '{name: $name, role: $role, kind: $kind, workspace: $workspace, tab: $tab, pane: $pane,
               worktree: $worktree, brief: $brief, report: $report, coordinator: $coordinator, model: $model, effort: $effort,
-              sandbox_settings: $settings}') ||
+              sandbox_settings: $settings, session: $session}') ||
         die 1 "cannot build the dispatch record"
     if ! write_record "$name" "$record"; then
         # The role is already running. Under Herdr this only costs collect; hc has no other proof that the
@@ -1706,7 +1726,9 @@ cmd_status() {
     esac
 }
 
-# Remove the record at $1 if it still says $2: a new launch of the name may have replaced it meanwhile.
+# Remove the record at $1 if it still says $2: a new launch of the name may have replaced it meanwhile. Compare and
+# delete are two steps, so a record written between them is lost: its role keeps running with its own settings, but
+# collect, and under hc every command, no longer knows it. Accepted: the gap is the start of one process.
 remove_record() {
     if [ -n "$2" ] && [ -f "$1" ] && [ ! -L "$1" ] && [ "$(cat "$1")" = "$2" ]; then
         rm -f "$1" || note "could not remove $1"

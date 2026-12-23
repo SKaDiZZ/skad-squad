@@ -91,9 +91,18 @@ record (`~/.local/share/skad-squad/dispatch`) names the role's file, and `squad 
 and the record. It removes nothing outside the settings folder, of another role or through a link. Roles
 launched before the names were unique have `<name>.json`, and every command still works for them.
 
-A file can be left over after `kill -9` during a launch, after a tab or terminal closed by hand, or when `squad`
-could not tell whether the role was running. It blocks nothing and no later launch reads it. You may
-delete the files of names without a live role; `squad` does not, as it cannot be sure.
+`squad close` finds the file only through the record, so one is left over when the record is missing or of another
+launch, even if the close succeeds:
+
+- after a launch cut before it wrote the record: by `kill -9`, or by another signal once it had begun to start the role;
+- after a launch in Herdr that could not write its record (it prints a warning);
+- after a launch that failed when `squad` could not tell whether the role was running, or could not close its tab
+  or terminal;
+- after a tab or terminal closed by hand;
+- in the rare case that a new launch writes its record just as `squad close` removes the old one of that name.
+
+It blocks nothing and no later launch reads it. You may delete the files of names without a live role; `squad` does
+not, as it cannot be sure.
 
 Known limit: two named Herdr sessions with a role of the same name share one launch record
 (`dispatch/<name>.json`). Each role still runs with its own settings, but the later launch replaces the record,
