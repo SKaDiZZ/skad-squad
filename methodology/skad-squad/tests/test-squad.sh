@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# The squad helper against a fake herdr that records every call; never talks to a real Herdr.
+# The squad helper against a fake herdr and a fake hc that record every call; never talks to a real one.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 python3 -B - "$root" <<'PY'
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
@@ -88,6 +89,92 @@ if response.get("stderr"):
 sys.exit(response.get("code", 0))
 '''
 
+# hc 0.1.23. The records have the fields of real `hc get` and `hc ls` output: get gives the status as an
+# object, ls as a string or not at all. FAKE_HC is a folder: scenario.json in, calls.jsonl out.
+FAKE_HC = r'''
+import json, os, sys, time
+argv = sys.argv[1:]
+folder = os.environ["FAKE_HC"]
+log = os.path.join(folder, "calls.jsonl")
+calls = []
+if os.path.exists(log):
+    with open(log) as handle:
+        calls = [json.loads(line) for line in handle]
+with open(log, "a") as handle:
+    handle.write(json.dumps(argv) + "\n")
+scenario = {}
+if os.path.exists(os.path.join(folder, "scenario.json")):
+    with open(os.path.join(folder, "scenario.json")) as handle:
+        scenario = json.load(handle)
+command = argv[0] if argv else ""
+def answer(stdout="", stderr="", code=0):
+    sys.stdout.write(stdout + "\n" if stdout else "")
+    sys.stderr.write(stderr + "\n" if stderr else "")
+    sys.exit(code)
+def error(kind, code):
+    answer("", json.dumps({"error": {"kind": kind, "message": "simulated " + kind, "hint": "none"}}), code)
+def value(flag, arguments):
+    return arguments[arguments.index(flag) + 1] if flag in arguments else None
+def earlier(*prefix):
+    return [call for call in calls if call[:len(prefix)] == list(prefix)]
+launched = earlier("run")
+run = launched[-1] if launched else None
+name = value("--name", run) if run else scenario.get("name", "task-role")
+label = value("--label", run) if run else "squad-coordinator=" + scenario.get("label", "t1")
+program = run[run.index("--") + 1:] if run and "--" in run else ["/fake/claude"]
+def terminal(address, name, state, labels, program):
+    # state: a status word, "starting" (nothing reported yet), "cleared" or "finished"; "done:2" is turn 2.
+    word, _, turn = state.partition(":")
+    live = word != "finished"
+    status = None if word in ("starting", "cleared", "finished") else {"app": "claude-code", "state": word}
+    return {"address": address, "argv": program, "cols": 200, "created_ms": 1798013255862, "cwd": "/work", "die_with_parent": False,
+            "exit_code": None if live else 1, "finished_ms": None if live else 1798013262257, "identity": "ghostty 1.3.2-dev",
+            "keep": False, "labels": labels, "name": name, "notify": False, "parent": "t1", "pid": 98003,
+            "reason": None if live else "exited", "reported": word != "starting", "rm": False, "rows": 120, "screen": "exact",
+            "signal": None, "state": "live" if live else "finished", "status": status, "status_ms": 1798013256094,
+            "template": None, "title": "Claude Code", "turn": int(turn or 0)}
+custom = scenario.get(command)
+if isinstance(custom, list):
+    custom = custom[min(len(earlier(command)), len(custom) - 1)]
+if custom is not None:
+    if "sleep" in custom:
+        time.sleep(float(value("--timeout", argv)) if custom["sleep"] == "timeout" else custom["sleep"])
+    answer(custom.get("stdout", ""), custom.get("stderr", ""), custom.get("code", 0))
+if command == "--version":
+    answer("hc 0.1.23")
+if command == "get" and argv[1] == "t1":
+    own = scenario.get("own", "working")
+    error("not_found", 3) if own == "missing" else answer(json.dumps(terminal("t1", "lead", own, {}, ["/fake/claude"])))
+if command == "get":
+    # "states": what each successive get of the role's terminal shows; the last one stays.
+    states = scenario.get("states", ["idle"])
+    state = states[min(len([call for call in earlier("get") if call[1] != "t1"]), len(states) - 1)]
+    if state == "missing" or (earlier("rm") and not scenario.get("undead")):
+        error("not_found", 3)
+    record = terminal(scenario.get("address", "t9"), name, "finished" if earlier("kill") else state,
+                      dict([label.split("=", 1)]), program)
+    answer(json.dumps(dict(record, **scenario.get("fields", {}))))
+if command == "ls":
+    answer(json.dumps({"hidden_finished": 0, "terminals": []}))
+if command == "run":
+    answer(json.dumps({"address": "t9", "agent": "claude", "cwd": "/work", "name": name, "state": "live", "turn": 0}))
+if command == "send":
+    answer(json.dumps({"started": True, "status": "idle", "turn": 0}))
+if command == "wait":
+    answer(json.dumps({"children": [], "ended": True, "exit_code": None, "reason": "status", "signal": None,
+                       "status": "done", "terminal": "t9", "turn": 1}))
+if command == "read":
+    answer("role output line\nsecond line\n   \n\n")
+if command == "kill":
+    answer(json.dumps(terminal("t9", name, "finished", {}, program)))
+if command == "rm":
+    answer(json.dumps({"removed": "t9"}))
+error("no_fake_for_" + command, 1)
+'''
+
+def hc_error(kind, code):
+    return {"stderr": json.dumps({"error": {"kind": kind, "message": f"simulated {kind}", "hint": "none"}}), "code": code}
+
 def herdr_error(code, message="simulated"):
     return {"stdout": "", "stderr": json.dumps({"id": "cli:1", "error": {"code": code, "message": message}}), "code": 1}
 
@@ -136,6 +223,9 @@ with tempfile.TemporaryDirectory(prefix="squad-test-") as temporary, \
     herdr = fake_bin / "herdr"
     herdr.write_text(f"#!{sys.executable}\n" + FAKE_HERDR)
     herdr.chmod(0o755)
+    (fake_bin / "hc").write_text(f"#!{sys.executable} -SE\n" + FAKE_HC)
+    (fake_bin / "hc").chmod(0o755)
+    stub(fake_bin / "claude", 'echo "the suite must never start claude" >&2; exit 99')
     # Read-only roles need the OS sandbox: stub Linux with bubblewrap and socat, so the
     # result does not depend on the machine; refusal cases below use other PATHs.
     stub(fake_bin / "uname", 'printf "%s\\n" "${FAKE_UNAME:-Linux}"')
@@ -145,9 +235,9 @@ with tempfile.TemporaryDirectory(prefix="squad-test-") as temporary, \
     # HOME (and the private state below it) has no spaces, unlike the repo and worktree.
     home = Path(home_directory)
     state_root = home / ".local/share/skad-squad"
-    # Keep only PATH entries without a real herdr, so the fake is the only one reachable.
+    # Keep only PATH entries without a real herdr or hc, so the fakes are the only ones reachable.
     clean_path = [entry for entry in os.environ.get("PATH", os.defpath).split(os.pathsep)
-                  if entry and not os.access(os.path.join(entry, "herdr"), os.X_OK)]
+                  if entry and not any(os.access(os.path.join(entry, app), os.X_OK) for app in ("herdr", "hc"))]
     # PATHs without the real bwrap, socat or sandbox-exec: the fake herdr, chosen stubs and
     # links to the tools squad needs.
     tools = base / "tools"
@@ -167,8 +257,11 @@ with tempfile.TemporaryDirectory(prefix="squad-test-") as temporary, \
         return os.pathsep.join([str(herdr_only), str(directory), str(tools)])
     log = base / "herdr-calls.jsonl"
     scenario_path = base / "scenario.json"
-    env = {key: value for key, value in os.environ.items() if not key.startswith(("HERDR_", "SQUAD_", "GIT_"))}
-    env.update(HOME=str(home), PATH=os.pathsep.join([str(fake_bin)] + clean_path),
+    env = {key: value for key, value in os.environ.items() if not key.startswith(("HERDR_", "HC_", "SQUAD_", "GIT_"))}
+    # The Herdr cases share this folder; squad must never call hc in them.
+    herdr_side = base / "hc under herdr"
+    herdr_side.mkdir()
+    env.update(HOME=str(home), FAKE_HC=str(herdr_side), PATH=os.pathsep.join([str(fake_bin)] + clean_path),
                FAKE_HERDR_LOG=str(log), FAKE_HERDR_SCENARIO=str(scenario_path),
                SQUAD_TEMPLATES_DIR=str(templates_dir), GIT_CONFIG_NOSYSTEM="1",
                HERDR_ENV="1", HERDR_WORKSPACE_ID="w1", HERDR_TAB_ID="w1:t1", HERDR_PANE_ID="w1:p1")
@@ -1335,6 +1428,418 @@ exec "{real_git}" "$@"''')
         result, calls = run("status", shell=shell, scenario=listing)
         check(result.returncode == 0 and result.stdout == "task-planner\tworking\tw1:t2\tw1:p2\n",
               f"invocation from {shell}")
+
+    check(not (herdr_side / "calls.jsonl").exists(), "under Herdr squad never calls hc")
+
+    # The hc backend (herdr-app). Each case has its own HOME, log and scenario, so they run at the same time.
+    hc_env = {key: value for key, value in env.items() if not key.startswith("HERDR_")}
+    hc_env.update(HC_TERMINAL_ID="t1", HC_SESSION="never-a-real-core")
+    silent_sleep = base / "silent sleep"
+    silent_sleep.mkdir()
+    stub(silent_sleep / "sleep", 'printf "%s\\n" "$1" >>"$FAKE_HC/sleeps"')
+    class HC:
+        """One squad call under hc. record: the address launch recorded for the role; None for no record."""
+        def __init__(self, *args, record="t9", drop=(), extra=None, real_sleep=False, setup=None, name="task-role",
+                     cwd=None, home_in=home, **scenario):
+            self.home = Path(tempfile.mkdtemp(prefix="hc-", dir=home_in))
+            self.folder = Path(tempfile.mkdtemp(prefix="hc calls ", dir=base))
+            self.state = self.home / ".local/share/skad-squad/interactive/run"
+            self.state.mkdir(parents=True)
+            self.brief = self.state / "role-brief.md"
+            self.brief.write_text("Brief: criteria and plan.\n")
+            self.report = self.state / "role-report.md"
+            self.record = self.home / f".local/share/skad-squad/dispatch/{name}.hc.json"
+            self.settings = self.home / f".config/skad-squad/sandbox/{name}.hc.json"
+            if record:
+                self.record.parent.mkdir(parents=True)
+                self.record.write_text(json.dumps({"name": name, "tab": record, "pane": record, "report": str(self.report)}))
+            if setup:
+                setup(self)
+            (self.folder / "scenario.json").write_text(json.dumps(dict({"name": name}, **scenario)))
+            run_env = dict(hc_env, HOME=str(self.home), FAKE_HC=str(self.folder), FAKE_HERDR_LOG=str(self.folder / "herdr.jsonl"),
+                           **(extra or {}))
+            if not real_sleep:
+                run_env["PATH"] = os.pathsep.join([str(silent_sleep), run_env["PATH"]])
+            for key in drop:
+                run_env.pop(key, None)
+            began = time.monotonic()
+            result = subprocess.run([str(script), *(str(a(self) if callable(a) else a) for a in args)], env=run_env, text=True,
+                                    capture_output=True, timeout=120, cwd=cwd)
+            self.elapsed = time.monotonic() - began
+            self.code, self.out, self.err = result.returncode, result.stdout, result.stderr
+            log = self.folder / "calls.jsonl"
+            self.calls = [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
+            self.herdr = (self.folder / "herdr.jsonl").exists()
+            self.sleeps = (self.folder / "sleeps").read_text().split() if (self.folder / "sleeps").exists() else []
+        def called(self, command):
+            # The preflight's own look at t1 is not a call about a role.
+            return [call for call in self.calls if call[0] == command and call[1:2] != ["t1"]]
+        def acted(self):
+            return [call[0] for call in self.calls if call[0] in ("run", "send", "kill", "rm", "wait", "read")]
+    pool = ThreadPoolExecutor(max_workers=min(8, os.cpu_count() or 2))
+    def begin(**cases):
+        # name=(args, options) → name: a running HC case.
+        return {label: pool.submit(HC, *args, **options) for label, (args, options) in cases.items()}
+    def hc_cases(running=None, **cases):
+        # The same, finished; running: slow cases that began earlier.
+        return {label: future.result() for label, future in {**(running or {}), **begin(**cases)}.items()}
+    def codes(cases):
+        return {label: case.code for label, case in cases.items()}
+
+    # Which app: the environment decides; SQUAD_BACKEND only chooses between two that are present.
+    in_herdr = {key: env[key] for key in ("HERDR_ENV", "HERDR_WORKSPACE_ID", "HERDR_TAB_ID", "HERDR_PANE_ID")}
+    status_call = ("status",)
+    d = hc_cases(
+        herdr=(status_call, dict(extra=in_herdr, drop=("HC_TERMINAL_ID",))), hc=(status_call, {}),
+        both=(status_call, dict(extra=in_herdr)), neither=(status_call, dict(drop=("HC_TERMINAL_ID",))),
+        both_herdr=(status_call, dict(extra=dict(in_herdr, SQUAD_BACKEND="herdr"))),
+        both_hc=(status_call, dict(extra=dict(in_herdr, SQUAD_BACKEND="hc"))),
+        hc_hc=(status_call, dict(extra={"SQUAD_BACKEND": "hc"})),
+        absent_herdr=(status_call, dict(extra={"SQUAD_BACKEND": "herdr"})),
+        absent_hc=(status_call, dict(extra=dict(in_herdr, SQUAD_BACKEND="hc"), drop=("HC_TERMINAL_ID",))),
+        absent_both=(status_call, dict(extra={"SQUAD_BACKEND": "hc"}, drop=("HC_TERMINAL_ID",))),
+        invalid=(status_call, dict(extra=dict(in_herdr, SQUAD_BACKEND="tmux"))),
+        invalid_alone=(status_call, dict(extra={"SQUAD_BACKEND": "Herdr"})))
+    used = {label: ("herdr" if case.herdr else "") + ("hc" if case.calls else "") for label, case in d.items()}
+    check(codes(d) == dict(herdr=0, hc=0, both=3, neither=3, both_herdr=0, both_hc=0, hc_hc=0, absent_herdr=3, absent_hc=3,
+                           absent_both=3, invalid=3, invalid_alone=3)
+          and used == dict(herdr="herdr", hc="hc", both="", neither="", both_herdr="herdr", both_hc="hc", hc_hc="hc",
+                           absent_herdr="", absent_hc="", absent_both="", invalid="", invalid_alone=""),
+          f"HERDR_ENV or HC_TERMINAL_ID alone picks its app; both need SQUAD_BACKEND; an absent or invalid choice → exit 3: {used}")
+    check(all("Herdr" in d[case].err and "herdr-app" in d[case].err for case in ("both", "neither"))
+          and "SQUAD_BACKEND=herdr" in d["both"].err and "SQUAD_BACKEND=hc" in d["both"].err
+          and "native dispatch" in d["neither"].err, "the refusals for both and neither name both apps and what to do")
+
+    # hc preflight.
+    no_hc = os.pathsep.join([str(herdr_only), str(tools)])
+    d = hc_cases(
+        no_hc=(status_call, dict(extra={"PATH": no_hc}, real_sleep=True)), gone=(status_call, dict(own="missing")),
+        ended=(status_call, dict(own="finished")), down=(status_call, dict(get=hc_error("unavailable", 5))),
+        garbage=(status_call, dict(get={"stdout": "not json"})), option=(status_call, dict(extra={"HC_TERMINAL_ID": "--help"})),
+        remote=(status_call, dict(extra={"HC_TERMINAL_ID": "vps/t1"})))
+    check(set(codes(d).values()) == {3} and not any(case.called("ls") or case.herdr for case in d.values())
+          and not d["option"].calls and not d["remote"].calls,
+          f"hc missing, not answering, or not knowing this live terminal → exit 3: {codes(d)}")
+    d = hc_cases(**{version: (status_call, {"--version": {"stdout": version}}) for version in ("hc 0.1.99", "hc 0.2.0", "hc 1.1.0", "")})
+    check(set(codes(d).values()) == {0} and [("warning" in case.err) for case in d.values()] == [False, True, True, True],
+          "hc outside 0.1.x, or without a version, only warns")
+
+    # status and read.
+    listing_hc = {"stdout": json.dumps({"hidden_finished": 0, "terminals": [
+        {"address": "t9", "agent": "claude-code", "cwd": "/w", "name": "task-role", "state": "live", "status": "blocked", "turn": 2},
+        {"address": "t10", "agent": "claude", "cwd": "/w", "name": "fresh", "state": "live", "turn": 0},
+        {"address": "t11", "agent": "claude", "cwd": "/w", "name": "object", "state": "live", "status": {"state": "idle"}, "turn": 0}]})}
+    one = ("status", "task-role")
+    d = hc_cases(all=(status_call, dict(ls=listing_hc)), one=(one, dict(states=["done:1"])), silent=(one, dict(states=["starting"])),
+                 word=(one, dict(states=["done:1"], fields={"status": "done"})), ended=(one, dict(states=["finished"])), missing=(one, dict(states=["missing"])),
+                 broken=(status_call, dict(ls={"stdout": "{}"})), failed=(status_call, dict(ls=hc_error("unavailable", 5))))
+    check(codes(d) == dict(all=0, one=0, silent=0, word=0, ended=5, missing=5, broken=1, failed=1)
+          and d["all"].out == "task-role\tblocked\tt9\tt9\nfresh\tunknown\tt10\tt10\nobject\tidle\tt11\tt11\n"
+          and d["all"].called("ls") == [["ls", "--label", "squad-coordinator=t1", "--json"]]
+          and d["one"].out == d["word"].out == "task-role\tdone\tt9\tt9\n" and d["silent"].out == "task-role\tunknown\tt9\tt9\n"
+          and "has ended" in d["ended"].err and not d["ended"].out,
+          f"hc status: this terminal's roles, or one; the status as an object or a string; no status yet is unknown; an ended or missing one → exit 5: {codes(d)}")
+    text_out = {"stdout": "\n".join(f"row {n}" for n in range(1, 31)) + "\n\n  \n"}
+    read_call = ("read", "--lines", "3", "task-role")
+    d = hc_cases(recent=(read_call, dict(read=text_out)), default=(("read", "task-role"), {}),
+                 visible=(read_call + ("--source", "visible"), dict(read=text_out)),
+                 detection=(read_call + ("--source", "detection"), dict(read=text_out)),
+                 ended=(read_call, dict(read=text_out, states=["finished"])), failed=(read_call, dict(read=hc_error("unavailable", 5))))
+    last_rows = "row 28\nrow 29\nrow 30\n"
+    check(codes(d) == dict(recent=0, default=0, visible=0, detection=0, ended=0, failed=1)
+          and all(d[case].out == last_rows for case in ("recent", "visible", "detection", "ended"))
+          and d["recent"].called("read") == [["read", "t9", "--lines", "3"]] and d["default"].called("read") == [["read", "t9", "--lines", "40"]]
+          and d["default"].out == "role output line\nsecond line\n" and d["visible"].called("read") == [["read", "t9", "--lines", "0"]]
+          and "visible screen" in d["detection"].err,
+          "hc read prints the last lines without the screen's blank end, also of an ended role")
+
+    # squad acts only on terminals that this coordinator's launches recorded: label, name and address.
+    foreign = dict(label=dict(label="t2"), unlabelled=dict(record_fields={"labels": {}}), renamed=dict(record_fields={"name": "other"}),
+                   other_address=dict(record="t8"), unrecorded=dict(record=None))
+    def foreign_cases(*commands):
+        cases = {}
+        for command in commands:
+            for label, options in foreign.items():
+                options = dict(options)
+                fields = options.pop("record_fields", None)
+                scenario = dict(options, **({} if fields is None else {"fields": fields}))
+                cases[f"{command[0]} {label}"] = (command, scenario)
+            cases[f"{command[0]} id"] = ((command[0], "t9") + command[2:], dict(name="t9"))
+        return hc_cases(**cases)
+    def all_refused(d):
+        return (all(case.code == (2 if label.endswith(" id") else 4) and not case.acted() and not case.out for label, case in d.items()))
+    d = foreign_cases(("read", "task-role"), ("status", "task-role"))
+    check(all_refused(d), f"hc read and status refuse a terminal squad did not launch from here, and IDs as names: {codes(d)}")
+
+    # launch: every role, by claude's absolute path, with exactly the options that keep the sandbox and the role alive.
+    fake_claude = str(fake_bin / "claude")
+    brief_of, tree = (lambda case: case.brief), str(worktree)
+    # What the role's terminal shows: after hc run, when ready, before the send, and once the turn starts.
+    starts_well = ["starting", "idle", "idle", "working"]
+    def launch_role(role="implementer", *flags, **options):
+        return (("launch", *flags, role, options.get("name", "task-role"), tree, brief_of), dict(dict(record=None, states=starts_well), **options))
+    # Cases that poll to the end take seconds even without real sleeps: they run beside the next ones.
+    def sent(turn, status="done"):
+        return {"stdout": json.dumps({"started": True, "status": status, "turn": turn})}
+    to_send = ["starting", "idle", "idle"]
+    slow_start = begin(silent=launch_role("planner", states=["starting"]))
+    slow_turn = begin(never=launch_role(states=to_send + ["idle"]), stale=launch_role(states=to_send + ["done:3"], send=sent(3)),
+                      error=launch_role(states=to_send + ["error:3"], send=sent(3)))
+    herdr_files = {}
+    def beside_herdr(case):
+        # The same name live in Herdr: its record and settings must survive.
+        for path in (case.record, case.settings):
+            path = path.with_name("task-role.json")
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("herdr's\n")
+            herdr_files.setdefault(case, []).append(path)
+    d = hc_cases(**{role: launch_role(role, setup=beside_herdr) for role in roles})
+    for role, case in d.items():
+        _, args, body = template_parts(role)
+        sandboxed = role in ("planner", "reviewer")
+        program = [fake_claude, *args] + (["--settings", os.path.realpath(case.settings)] if sandboxed else [])
+        runs, sends = case.called("run"), case.called("send")
+        expected_text = assignment(body, role, case.brief, case.report, coordinator=False).replace("herdr agent prompt", "hc send") \
+            + ("" if sandboxed else "\nCoordinator ID: t1")
+        expected_json = {"name": "task-role", "role": role, "kind": "claude", "workspace": "hc", "tab": "t9", "pane": "t9",
+                         "worktree": worktree_real, "brief": os.path.realpath(case.brief), "report": os.path.realpath(case.report),
+                         "coordinator": "t1", "model": args[args.index("--model") + 1], "effort": args[args.index("--effort") + 1],
+                         "sandbox_settings": os.path.realpath(case.settings) if sandboxed else ""}
+        check(case.code == 0 and not case.herdr
+              and runs == [["run", "--bg", "--json", "--name", "task-role", "--cwd", worktree_real, "--no-notify", "--outlive-parent",
+                            "--label", "squad-coordinator=t1", "--", *program]]
+              and "--keep" not in runs[0] and runs[0].count("--settings") == (1 if sandboxed else 0)
+              and sends == [["send", "--json", "--", "t9", expected_text]] and "herdr agent prompt" not in expected_text
+              and not case.called("kill") and json.loads(case.out) == expected_json
+              and json.loads(case.record.read_text()) == expected_json and case.record.stat().st_mode & 0o777 == 0o600,
+              f"hc launch {role}: hc run with claude's absolute path, the template's args"
+              + (", one --settings" if sandboxed else "") + ", no --keep; then the assignment with hc send"
+              + (" and no Coordinator ID" if sandboxed else " and this terminal's ID") + ("" if case.code == 0 else f" ({case.err.strip()})"))
+        if sandboxed:
+            check(load_settings(case.settings) == expected_settings(case.report, *work_trees, worktree_git_dir, common_dir,
+                                                                    os.path.realpath(case.settings.parent))
+                  and case.settings.stat().st_mode & 0o777 == 0o600 and case.report.is_file() and case.report.stat().st_size == 0,
+                  f"hc launch {role}: the same fail-closed sandbox settings as under Herdr")
+        else:
+            check(not case.settings.exists(), f"hc launch {role}: no sandbox settings")
+    check(all(path.read_text() == "herdr's\n" for paths in herdr_files.values() for path in paths) and len(herdr_files) == 5,
+          "hc launch leaves the files of a Herdr role with the same name alone")
+    d = hc_cases(spaced=launch_role("planner", home_in=base), overrides=launch_role("reviewer", "--level", "N2", "--docs"),
+                 relative=launch_role(cwd=base, extra={"PATH": "fake bin" + os.pathsep + env["PATH"]}))
+    check(set(codes(d).values()) == {0} and d["spaced"].called("run")[0][-1] == os.path.realpath(d["spaced"].settings)
+          and d["overrides"].called("run")[0].count("--effort") == 1 and json.loads(d["overrides"].out)["effort"] == "medium"
+          and os.path.isabs((d["relative"].called("run") or [[""]])[0][d["relative"].called("run")[0].index("--") + 1]),
+          f"hc launch: a HOME with spaces works (no shell types the argv), --level applies, claude's path is always absolute: {codes(d)}")
+
+    # Every refusal comes before hc run and leaves no settings, record or report.
+    def taken(state):
+        return {"stdout": json.dumps({"hidden_finished": 0, "terminals": [
+            {"address": "t4", "agent": "claude", "cwd": "/w", "name": "task-role", "state": state, "turn": 0}]})}
+    def old_report(case):
+        case.report.write_text("an earlier report\n")
+    no_claude = os.pathsep.join([str(silent_sleep), str(base / "no claude"), str(tools)])
+    (base / "no claude").mkdir()
+    for tool in ("hc", "uname", "bwrap", "socat"):
+        (base / "no claude" / tool).symlink_to(fake_bin / tool)
+    d = hc_cases(
+        codex=launch_role("reviewer", extra={"SQUAD_TEMPLATES_DIR": str(base / "codex templates")}),
+        codex_implementer=launch_role("implementer", extra={"SQUAD_TEMPLATES_DIR": str(base / "codex level templates")}),
+        id_name=launch_role("planner", name="t7"), live=launch_role("planner", ls=taken("live")),
+        finished=launch_role("planner", ls=taken("finished")), ls_failed=launch_role("planner", ls=hc_error("unavailable", 5)),
+        ls_garbage=launch_role("planner", ls={"stdout": "{}"}),
+        no_claude=launch_role("planner", extra={"PATH": no_claude}, real_sleep=True),
+        unsafe=launch_role("planner", extra={"SQUAD_TEMPLATES_DIR": str(unsafe_templates)}),
+        no_sandbox=launch_role("reviewer", extra={"FAKE_UNAME": "FreeBSD"}), report=launch_role("planner", setup=old_report))
+    check(codes(d) == dict(codex=2, codex_implementer=2, id_name=2, live=4, finished=4, ls_failed=1, ls_garbage=1, no_claude=3,
+                           unsafe=3, no_sandbox=3, report=2)
+          and not any(case.acted() or case.record.exists() or case.settings.exists() or case.out
+                      or (label != "report" and case.report.exists()) for label, case in d.items())
+          and d["live"].called("ls") == [["ls", "--all", "--json"]],
+          f"hc launch refuses codex, ID-like and taken names, a missing claude and an unsafe sandbox before hc run, leaving no file: {codes(d)}")
+
+    # What started must be what was asked for: a user template named claude would drop the sandbox arguments.
+    ended = [["kill", "t9", "--json"], ["rm", "t9", "--json"]]
+    def closed_unsent(case):
+        return (case.code == 1 and not case.out and not case.called("send") and case.called("kill") + case.called("rm") == ended
+                and not case.record.exists() and not case.settings.exists())
+    d = hc_cases(template=launch_role("planner", fields={"template": "claude"}),
+                 argv=launch_role("planner", fields={"argv": ["claude", "--model", "haiku"]}),
+                 dropped=launch_role("planner", fields={"argv": [fake_claude]}),
+                 untold=launch_role("planner", fields={"argv": None}))
+    check(all(closed_unsent(case) and "not the program" in case.err for case in d.values()),
+          f"hc launch: another template or argv than requested → terminal closed, exit 1, nothing sent: {codes(d)}")
+    own_terminal = {"stdout": json.dumps({"address": "t1", "state": "live"})}
+    d = hc_cases(unseen=launch_role("planner", get=[own_terminal, hc_error("unavailable", 5), hc_error("not_found", 3)]))
+    check(d["unseen"].code == 1 and not d["unseen"].called("send") and d["unseen"].called("kill") + d["unseen"].called("rm") == ended
+          and "hc get failed (unavailable)" in d["unseen"].err and "closed the terminal" in d["unseen"].err and "not the program" not in d["unseen"].err,
+          f"hc launch: a failed look at what started has its own message; terminal closed, exit 1, nothing sent: {codes(d)}")
+    by_hand = "hc kill t9, then hc rm t9"
+    d = hc_cases(kill=launch_role("planner", fields={"template": "claude"}, kill=hc_error("unavailable", 5)),
+                 rm=launch_role("planner", fields={"template": "claude"}, rm=hc_error("unavailable", 5)),
+                 record=launch_role("planner", setup=lambda case: case.record.mkdir(parents=True)))
+    check(all(d[case].code == 1 and "could not close" in d[case].err and by_hand in d[case].err and not d[case].called("send") for case in ("kill", "rm"))
+          and d["record"].code == 1 and "dispatch record" in d["record"].err and not d["record"].called("send")
+          and d["record"].called("kill") + d["record"].called("rm") == ended,
+          "hc launch says when it could not close the terminal, and how to; without a record it closes it, since squad would not recognize it later")
+
+    # Starting: the assignment waits for the first status, and never answers a dialog.
+    d = hc_cases(blocked=launch_role("planner", states=["starting", "starting", "blocked"]), error=launch_role("planner", states=["starting", "error"]))
+    check(all(case.code == 6 and not case.called("send") and not case.called("kill") and not case.out and case.record.exists()
+              and "has not received the assignment" in case.err and "squad close task-role" in case.err for case in d.values()),
+          f"hc launch blocked or in error at startup → exit 6, terminal kept, nothing sent, and squad close will know it: {codes(d)}")
+    d = hc_cases(slow_start, slow=launch_role("planner", states=["starting"] * 30 + ["idle", "idle", "working"]), ended=launch_role("planner", states=["starting", "starting", "finished"]))
+    check(d["slow"].code == 0 and len(d["slow"].called("send")) == 1 and set(d["slow"].sleeps) == {"0.25"}
+          and closed_unsent(d["silent"]) and 59 <= sum(map(float, d["silent"].sleeps)) <= 61 and "60 s" in d["silent"].err
+          and closed_unsent(d["ended"]) and "second line" in d["ended"].err,
+          f"hc launch waits for the first status; none in 60 s, or a program that ends, → its last output, terminal closed, exit 1: {codes(d)}")
+    d = hc_cases(name_taken=launch_role("planner", run=hc_error("name_taken", 1)), spawn=launch_role("planner", run=hc_error("spawn_failed", 1)),
+                 garbage=launch_role("planner", run={"stdout": "{}"}))
+    check(codes(d) == dict(name_taken=4, spawn=1, garbage=1) and not any(set(case.acted()) - {"run"} for case in d.values())
+          and all("hc ls --all" in d[case].err for case in ("spawn", "garbage")), f"hc run failures: a name taken meanwhile → exit 4, others → exit 1, nothing else touched: {codes(d)}")
+
+    # The turn start: working, blocked, or a turn counter above the one hc send saw; an old done does not count.
+    d = hc_cases(slow_turn, late=launch_role(states=to_send + ["idle", "idle", "working"]), quick=launch_role(states=to_send + ["done:1"]),
+                 blocked=launch_role(states=to_send + ["blocked:1"]), failed=launch_role(states=to_send + ["error:1"]),
+                 recovers=launch_role(states=to_send + ["error:3", "error:3", "working:3"], send=sent(3, "error")),
+                 ended=launch_role(states=to_send + ["finished"]))
+    check(codes(d) == dict(late=0, quick=0, blocked=0, failed=0, recovers=0, never=7, stale=7, error=7, ended=5)
+          and all(len(case.called("send")) == 1 and not case.called("kill") and case.record.exists() for case in d.values())
+          and all(29 <= sum(map(float, d[case].sleeps)) <= 31 and "squad read" in d[case].err for case in ("never", "stale", "error"))
+          and all("did not start" in d[case].err and "squad status task-role" in d[case].err for case in ("never", "stale"))
+          and "reports error" in d["error"].err and "did not start" not in d["error"].err
+          and "(error)" in d["failed"].err and "(working)" in d["recovers"].err,
+          f"hc launch returns once the turn starts; an old done or idle for 30 s, or an error without a new turn, → exit 7, terminal and record kept: {codes(d)}")
+    d = hc_cases(blocked=launch_role(send=hc_error("blocked", 9)), mismatch=launch_role(send=hc_error("status_mismatch", 10)),
+                 finished=launch_role(send=hc_error("finished", 11)), gone=launch_role(send=hc_error("not_found", 3)),
+                 other=launch_role(send=hc_error("unavailable", 5)), no_json=launch_role(send={"code": 9, "stderr": "plain"}),
+                 garbage=launch_role(send={"stdout": "{}"}))
+    check(codes(d) == dict(blocked=6, mismatch=7, finished=5, gone=5, other=1, no_json=6, garbage=1)
+          and all("may have arrived" in d[case].err for case in ("other", "garbage"))
+          and all(len(case.called("send")) == 1 and "--force" not in case.called("send")[0] and not case.called("kill") for case in d.values()),
+          f"hc launch maps a refused hc send and never forces or repeats it: {codes(d)}")
+
+    # Shortly after the first idle hc can still refuse a send, saying that nothing was typed (seen with hc 0.1.23).
+    # Only that answer is safe to repeat; the same kind without those words may have typed something.
+    unsettled = {"stderr": json.dumps({"error": {"kind": "unavailable", "message": "t9 is still starting: its output has not settled",
+                                                 "hint": "nothing was typed; check hc read t9, then retry"}}), "code": 5}
+    dialog_untyped = {"stderr": unsettled["stderr"].replace("unavailable", "blocked"), "code": 9}
+    d = hc_cases(settles=launch_role("planner", send=[unsettled, unsettled, sent(0)]), untyped=launch_role("planner", send=dialog_untyped), never=launch_role("planner", send=unsettled),
+                 dialog=launch_role("planner", send=[unsettled, hc_error("blocked", 9)]),
+                 unsure=launch_role("planner", send=[unsettled, hc_error("unavailable", 5)]),
+                 deadline=(("prompt", "--wait", "--timeout", "1000", "task-role", "more"), dict(send=unsettled, real_sleep=True)))
+    check(codes(d) == dict(settles=0, untyped=6, never=7, dialog=6, unsure=1, deadline=7)
+          and [len(d[case].called("send")) for case in ("settles", "untyped", "dialog", "unsure")] == [3, 1, 2, 2]
+          and len({json.dumps(call) for call in d["settles"].called("send")}) == 1 and 10 <= len(d["never"].called("send")) <= 60
+          and all("nothing was typed" in d[case].err and "may have arrived" not in d[case].err and not d[case].out for case in ("never", "deadline"))
+          and "may have arrived" in d["unsure"].err and d["deadline"].elapsed < 5,
+          f"hc launch and prompt repeat a send only while hc is unavailable and says that nothing was typed, for a limited time: {codes(d)}")
+
+    # prompt: one hc send; the turn it starts must be a new one.
+    prompt_call, wait_call = ("prompt", "task-role", "more work"), ("wait", "task-role")
+    slow_turn = begin(never=(prompt_call, dict(states=["idle"])), stale=(prompt_call, dict(states=["done:3"], send=sent(3))),
+                      stale_wait=(("prompt", "--wait") + prompt_call[1:], dict(states=["done:3"], send=sent(3))))
+    # wait trusts only what hc get shows. hc wait also returns early, e.g. at once while a message to the coordinator
+    # is pending: with real sleeps, that must neither spin, nor end the wait, nor lose the deadline.
+    message = {"stdout": json.dumps({"ended": False, "reason": "message", "from": "t5", "status": "working", "terminal": "t9", "turn": 0})}
+    check_in = {"stdout": json.dumps({"ended": False, "reason": "timeout", "status": "working", "terminal": "t9", "turn": 0}), "sleep": "timeout"}
+    short_wait = ("wait", "--timeout", "2500", "task-role")
+    slow_wait = begin(pending=(short_wait, dict(states=["working"], wait=message, real_sleep=True)),
+                      failing=(short_wait, dict(states=["working"], wait=hc_error("unavailable", 5), real_sleep=True)),
+                      check_in=(short_wait, dict(states=["working"], wait=check_in, real_sleep=True)),
+                      silent=(short_wait, dict(states=["starting"], wait=check_in, real_sleep=True)),
+                      then_done=(wait_call, dict(states=["working", "working", "working", "working", "done:1"], wait=message, real_sleep=True)))
+    d = hc_cases(
+        options=(("prompt", "task-role", "--", "--force"), dict(states=["idle", "working"])),
+        file=(("prompt", "--file", brief_of, "task-role"), dict(states=["idle", "working"])),
+        after_done=(prompt_call, dict(states=["done:3", "done:3", "done:4"], send=sent(3))),
+        queued=(prompt_call, dict(states=["working:1"], send=sent(1, "working"))),
+        blocked=(prompt_call, dict(states=["blocked:1"], send=hc_error("blocked", 9))),
+        ended=(prompt_call, dict(states=["finished"])), missing=(prompt_call, dict(states=["missing"])),
+        other=(prompt_call, dict(send=hc_error("unavailable", 5))))
+    check(codes(d) == dict(options=0, file=0, after_done=0, queued=0, blocked=6, ended=5, missing=5, other=1)
+          and d["options"].called("send") == [["send", "--json", "--", "t9", "--force"]]
+          and d["file"].called("send") == [["send", "--json", "--", "t9", "Brief: criteria and plan."]]
+          and not d["ended"].called("send") and not any(case.out for case in d.values()) and "may have arrived" in d["other"].err,
+          f"hc prompt sends once, also text that looks like an option, and maps blocked, ended and missing roles: {codes(d)}")
+    d = hc_cases(slow_turn)
+    check(set(codes(d).values()) == {7} and not any(case.out for case in d.values()) and all(len(case.called("send")) == 1 for case in d.values()),
+          f"hc prompt, with or without --wait: no new turn in 30 s → exit 7, and an old done is never reported: {codes(d)}")
+
+    expected_waits = {"idle": 0, "done:1": 0, "blocked:1": 6, "error:1": 6}
+    d = hc_cases(**{state: (wait_call, dict(states=[state])) for state in expected_waits})
+    check(codes(d) == expected_waits and all(case.out == label.split(":")[0] + "\n" and not case.called("wait") for label, case in d.items())
+          and "squad read" in d["error:1"].err, f"hc wait idle, done → 0; blocked, error → 6, with the status printed: {codes(d)}")
+    d = hc_cases(turn=(wait_call, dict(states=["working", "working", "done:1"])),
+                 ended=(wait_call, dict(states=["working", "working", "finished"])),
+                 gone=(wait_call, dict(states=["working", "working", "missing"])),
+                 rounded=(("wait", "--timeout", "1500", "task-role"), dict(states=["working", "working", "done:1"])))
+    check(codes(d) == dict(turn=0, ended=5, gone=5, rounded=0) and d["turn"].called("wait") == [["wait", "t9", "--timeout", "540", "--json"]]
+          and d["rounded"].called("wait") == [["wait", "t9", "--timeout", "2", "--json"]] and not d["turn"].sleeps,
+          f"hc wait passes the timeout in seconds, rounded up, and reports a role that ends meanwhile as exit 5: {codes(d)}")
+    d = hc_cases(slow_wait)
+    counts = {label: (len(case.called("wait")), round(case.elapsed, 1)) for label, case in d.items()}
+    check(codes(d) == dict(pending=124, failing=124, check_in=124, silent=124, then_done=0)
+          and [d[case].out for case in ("pending", "failing", "check_in", "silent", "then_done")] == ["working\n"] * 3 + ["unknown\n", "done\n"]
+          and all(2.5 <= d[case].elapsed < 8 and 1 <= len(d[case].called("wait")) <= 5 for case in ("pending", "failing", "check_in", "silent")),
+          f"hc wait with a pending message, a failing hc wait or a silent role keeps its deadline without spinning (calls, s): {counts}")
+
+    prompt_wait = ("prompt", "--wait") + prompt_call[1:]
+    d = hc_cases(done=(prompt_wait, dict(states=["done:3", "working:3", "done:4"], send=sent(3))),
+                 quick=(prompt_wait, dict(states=["done:3", "done:4"], send=sent(3))),
+                 blocked=(prompt_wait, dict(states=["idle", "blocked:1"])), error=(prompt_wait, dict(states=["idle", "working", "error:1"])),
+                 stale=(("prompt", "--wait", "--timeout", "1000", "task-role", "more"), dict(states=["done:3"], send=sent(3), real_sleep=True)),
+                 working=(("prompt", "--wait", "--timeout", "1000", "task-role", "more"), dict(states=["idle", "working"], wait=check_in, real_sleep=True)))
+    check(codes(d) == dict(done=0, quick=0, blocked=6, error=6, stale=124, working=124)
+          and [case.out for case in d.values()] == ["done\n", "done\n", "blocked\n", "error\n", "working\n", "working\n"]
+          and all(1 <= d[case].elapsed < 6 and len(d[case].called("send")) == 1 for case in ("stale", "working")),
+          f"hc prompt --wait prints how the new turn ended, or working at the deadline, never an old done: {codes(d)}")
+
+    # collect.
+    def reported(case):
+        case.report.write_text("the report\n")
+        os.utime(case.report, (time.time() + 5, time.time() + 5))
+    collect_call = ("collect", "task-role")
+    d = hc_cases(done=(collect_call, dict(states=["working", "done:1"], setup=reported)), none=(collect_call, dict(states=["done:1"])),
+                 blocked=(collect_call, dict(states=["blocked:1"], setup=reported)), error=(collect_call, dict(states=["error:1"], setup=reported)),
+                 ended=(collect_call, dict(states=["finished"], setup=reported)), unrecorded=(collect_call, dict(record=None)))
+    check(codes(d) == dict(done=0, none=8, blocked=6, error=6, ended=5, unrecorded=5) and d["done"].out == f"{d['done'].report}\n\nthe report\n"
+          and d["blocked"].out == "blocked\n" and d["error"].out == "error\n" and not d["unrecorded"].called("get"),
+          f"hc collect prints the recorded report once the turn settles, else keeps wait's output and codes: {codes(d)}")
+
+    # close: kill, then rm, then confirm; its files go only once the terminal is gone.
+    def with_files(case):
+        case.settings.parent.mkdir(parents=True)
+        case.settings.write_text("{}")
+        beside_herdr(case)
+        reported(case)
+    close_call = ("close", "task-role")
+    d = hc_cases(live=(close_call, {}), ended=(close_call, dict(states=["finished"])), blocked=(close_call, dict(states=["blocked"])),
+                 retry=(close_call, dict(rm=[hc_error("status_mismatch", 10), hc_error("live", 1), {"stdout": "{}"}])),
+                 raced=(close_call, dict(kill=hc_error("finished", 11))))
+    d.update(hc_cases(**{f"{label} files": (close_call, dict(setup=with_files, **options)) for label, options in {
+        "closed": {}, "kill fails": dict(kill=hc_error("unavailable", 5)), "rm fails": dict(rm=hc_error("unavailable", 5)),
+        "never ends": dict(rm=hc_error("live", 1)), "still there": dict(undead=True)}.items()}))
+    gone_ok = [label for label, case in d.items() if case.code == 0 and case.out == "closed task-role t9\n" and not case.record.exists()]
+    kept = [label for label, case in d.items() if case.code == 1 and case.record.exists() and case.settings.exists() and not case.out]
+    check(gone_ok == ["live", "ended", "blocked", "retry", "raced", "closed files"]
+          and kept == ["kill fails files", "rm fails files", "never ends files", "still there files"]
+          and d["live"].called("kill") + d["live"].called("rm") == ended and len(d["retry"].called("rm")) == 3
+          and not d["closed files"].settings.exists() and d["closed files"].report.exists()
+          and not d["kill fails files"].called("rm") and len(d["never ends files"].called("rm")) < 60,
+          f"hc close ends and removes the terminal, retries hc rm, and drops the role's files only when it is gone: {codes(d)}")
+    check(all(path.read_text() == "herdr's\n" for paths in herdr_files.values() for path in paths) and len(herdr_files) == 10,
+          "hc close leaves the files of a Herdr role with the same name alone")
+    d = hc_cases(own=(close_call, dict(address="t1", record="t1")), missing=(close_call, dict(states=["missing"])))
+    check(codes(d) == dict(own=4, missing=5) and not any(case.acted() for case in d.values()),
+          f"hc close refuses the coordinator's own terminal, and exits 5 without a terminal of that name: {codes(d)}")
+    d = foreign_cases(prompt_call, wait_call, close_call, collect_call)
+    del d["collect unrecorded"]
+    check(all_refused(d) and len(d) == 23, f"hc prompt, wait, close and collect refuse a terminal squad did not launch from here: {codes(d)}")
+    everything = [call for folder in base.glob("hc calls *") for call in map(json.loads, (folder / "calls.jsonl").read_text().splitlines()
+                  if (folder / "calls.jsonl").exists() else ())]
+    check(len(everything) > 500 and not any(call[:1] in (["server"], ["update"], ["keep"], ["keys"]) for call in everything)
+          and not any(flag in call[:call.index("--")] if "--" in call else flag in call for call in everything for flag in ("--force", "--keep")),
+          "no hc case ever used --force, --keep, hc keys or a server command")
 
 if failures:
     sys.exit(1)
