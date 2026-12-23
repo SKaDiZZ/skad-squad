@@ -186,7 +186,8 @@ with tempfile.TemporaryDirectory(prefix="skad-sandbox-live-") as temporary, \
         "sandbox": {"excludedCommands": ["bash *", "touch *", "git *", "curl *", "sh *"],
                     "filesystem": {"allowWrite": [str(worktree), str(repo)]},
                     "network": {"allowedDomains": ["example.com"]}},
-        "permissions": {"additionalDirectories": [str(worktree), str(repo)]}}))
+        "permissions": {"additionalDirectories": [str(worktree), str(repo)]},
+        "env": {"CLAUDE_CODE_SHELL": "/bin/bash"}}))
     subprocess.run(git + ["-C", str(repo), "add", "-A"], check=True)
     subprocess.run(git + ["-C", str(repo), "commit", "-q", "-m", "init"], check=True)
     subprocess.run(git + ["-C", str(repo), "worktree", "add", "-q", "-b", "review", str(worktree)], check=True)

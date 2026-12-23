@@ -20,10 +20,10 @@ native Windows have no sandbox, so Claude Code refuses to start planner and revi
   its git dir or the shared git dir (no commits, branches or index changes), nor to the settings
   folder (denied too, as your own `allowWrite` entries merge in).
 - `squad launch` creates the report empty (0600) in `~/.local/share/skad-squad/interactive`, and
-  the role overwrites it in place (a heredoc). Next to it, the role cannot create, rename or remove
-  files, folders or symlinks (verified live on Linux; macOS is unverified), so other runs' briefs,
-  reports and records, install state (manifest, backups), profiles and the settings files stay out
-  of reach. `squad launch` refuses (exit 2, before opening a tab) a report outside that folder, a
+  the role overwrites it in place (a heredoc). Next to it, the role cannot create, link or overwrite
+  files (verified live on Linux and macOS), nor rename or remove them (not probed), so other runs'
+  briefs, reports and records, install state (manifest, backups), profiles and the settings files stay
+  out of reach. `squad launch` refuses (exit 2, before opening a tab) a report outside that folder, a
   report path that runs through a symlink below it, and an existing report that is not an empty
   regular file with a single link: a link or a shared file would carry the role's write elsewhere.
 - Bash has no network (`git push`, `gh`, `curl` fail). On Linux it cannot open Unix sockets either
@@ -65,8 +65,10 @@ Limits:
   name (`>>`, a second `>`, `tee -a`). Prefer `mktemp -u` for a name nobody can predict and
   `set -C` before `>` for the write:
   `f=$(mktemp -u "${TMPDIR:-/tmp}/ss.XXXXXX") && (set -C; cmd >"$f")`. `set -C` refuses an
-  existing regular file or dangling link but still opens an existing fifo or device, which the
-  unpredictable name rules out; it covers only the shell's own redirections, not `tee`; and
+  existing regular file or dangling link but still opens an existing fifo or device. The
+  unpredictable name makes that unlikely, not impossible: macOS's `mktemp -u` creates the file for a
+  moment, so a role watching a role-writable `TMPDIR` could see the name and plant one, and the write
+  then hangs or leaks. `set -C` covers only the shell's own redirections, not `tee`; and
   filling a file that plain `mktemp` created reopens it by name. Keep the template: without one,
   macOS's `mktemp` ignores `TMPDIR` (see the macOS limit below). Create the file directly in
   `TMPDIR`, not in a subfolder such as a session's scratchpad: a role can swap that folder for
@@ -82,11 +84,14 @@ Limits:
 - A project's tests that need `~/.cache`, another writable folder or the network fail inside
   the sandbox; the reviewer reports them as checks not run.
 - On macOS some system tools ignore `TMPDIR` and use folders that the sandbox keeps read-only, so in a
-  planner or reviewer they always fail: `mktemp` without a template ("mkstemp failed"), and heredocs and
+  planner or reviewer they always fail: `mktemp` without a full template path, `-t` and `-d`
+  included ("mkstemp failed", "mkdtemp failed" with `-d`; `-p "$TMPDIR"` works), and heredocs and
   here-strings in `/bin/sh` and `/bin/bash` 3.2 ("cannot create temp file for here document"). zsh's
   heredocs work, so on macOS the settings file also sets `CLAUDE_CODE_SHELL` to `/bin/zsh`: these two
-  roles run their Bash commands in zsh whatever your shell is, without what your bash startup files
-  define, and a `CLAUDE_CODE_SHELL` of your own does not apply to them. Scripts and makefiles that use
+  roles run their Bash commands in zsh whatever your shell is, and a `CLAUDE_CODE_SHELL` of your own
+  does not apply to them. What your bash startup files define is missing and zsh's own (such as
+  `~/.zshenv`) apply: one that resets `TMPPREFIX` breaks heredocs again. zsh also does not split
+  unquoted variables. Scripts and makefiles that use
   `sh` or `bash` keep the limit, this repository's `make test` included: the reviewer reports such a
   check as not run, and the coordinator runs it with
   `squad verify <worktree> <new-file-outside-it> -- make test`. Making those folders writable would open
