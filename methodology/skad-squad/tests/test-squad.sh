@@ -7,6 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
+import re
 import resource
 import shutil
 import signal
@@ -29,7 +30,24 @@ def check(ok, message):
         failures.append(message)
     return ok
 
-FAKE_HERDR = r'''
+# "meanwhile" in a scenario: on the first call of that kind, do something before answering, so a race has a
+# fixed order without sleeps: run another whole squad command, or send a signal to this one.
+MEANWHILE = r'''
+import json, os, subprocess
+def meanwhile(scenario, kind, first):
+    event = scenario.get("meanwhile")
+    if not event or event["on"] != kind or not first:
+        return
+    if "signal" in event:
+        with open(event["pid_file"]) as handle:
+            os.kill(int(handle.read()), event["signal"])
+        return
+    result = subprocess.run(event["argv"], env=event["env"], text=True, capture_output=True, timeout=60)
+    with open(event["result"], "w") as handle:
+        json.dump([result.returncode, result.stdout, result.stderr], handle)
+'''
+
+FAKE_HERDR = MEANWHILE + r'''
 import json, os, sys
 argv = sys.argv[1:]
 log = os.environ["FAKE_HERDR_LOG"]
@@ -43,6 +61,7 @@ path = os.environ.get("FAKE_HERDR_SCENARIO")
 if path and os.path.exists(path):
     with open(path) as handle:
         scenario = json.load(handle)
+meanwhile(scenario, key, seen == 1)
 def ok(result):
     return {"stdout": json.dumps({"id": "cli:1", "result": result}), "stderr": "", "code": 0}
 def agent(name, status="idle", workspace="w1", tab="w1:t9", pane="w1:p9"):
@@ -91,7 +110,7 @@ sys.exit(response.get("code", 0))
 
 # hc 0.1.23. The records have the fields of real `hc get` and `hc ls` output: get gives the status as an
 # object, ls as a string or not at all. FAKE_HC is a folder: scenario.json in, calls.jsonl out.
-FAKE_HC = r'''
+FAKE_HC = MEANWHILE + r'''
 import json, os, sys, time
 argv = sys.argv[1:]
 folder = os.environ["FAKE_HC"]
@@ -117,6 +136,7 @@ def value(flag, arguments):
     return arguments[arguments.index(flag) + 1] if flag in arguments else None
 def earlier(*prefix):
     return [call for call in calls if call[:len(prefix)] == list(prefix)]
+meanwhile(scenario, command, not earlier(command))
 launched = earlier("run")
 run = launched[-1] if launched else None
 name = value("--name", run) if run else scenario.get("name", "task-role")
@@ -300,6 +320,10 @@ with tempfile.TemporaryDirectory(prefix="squad-test-") as temporary, \
             else:
                 leftover.unlink()
 
+    def unique_settings(path, name, end="json", folder=None):
+        # A settings file of its own for each launch, directly in the settings folder.
+        return re.fullmatch(re.escape(f"{folder or sandbox_real}/{name}.") + "[A-Za-z0-9]{6}" + re.escape(f".{end}"), path or "") is not None
+
     def git_dirs(path):
         # The physical git dir and common dir of a work tree, as git reports them.
         output = subprocess.run(git + ["-C", str(path), "rev-parse", "--git-dir", "--git-common-dir"],
@@ -398,7 +422,7 @@ with tempfile.TemporaryDirectory(prefix="squad-test-") as temporary, \
         role_brief.write_text(f"Brief for {role}: criteria and plan.\n")
         name = f"task-{role}"
         sandboxed = role in ("planner", "reviewer")
-        settings_path = os.path.realpath(sandbox_dir / f"{name}.json")
+        settings_before = set(sandbox_dir.glob("*"))
         result, calls = run("launch", role, name, str(worktree), str(role_brief))
         tab_create = called(calls, "tab", "create")
         start = called(calls, "agent", "start")
@@ -409,11 +433,12 @@ with tempfile.TemporaryDirectory(prefix="squad-test-") as temporary, \
             launched = {}
         launched_args = agent_args(start, name, kind)
         rest, values = settings_split(launched_args or [])
+        settings_path = values[0] if values else ""
         check(result.returncode == 0
               and tab_create == [["tab", "create", "--workspace", "w1", "--cwd", worktree_real,
                                   "--label", name, "--no-focus"]]
               and launched_args is not None and rest == args
-              and (values == [settings_path] if sandboxed else launched_args == args)
+              and (len(values) == 1 and unique_settings(settings_path, name) if sandboxed else launched_args == args)
               and len(prompt) == 1 and prompt[0][2] == name
               and prompt[0][3] == assignment(body, role, role_brief, state / f"{role}-report.md", coordinator=not sandboxed)
               and prompt[0][4:] == started
@@ -424,7 +449,7 @@ with tempfile.TemporaryDirectory(prefix="squad-test-") as temporary, \
                                "report": os.path.realpath(state / f"{role}-report.md"), "coordinator": "w1:p1",
                                "model": args[args.index("--model") + 1] if "--model" in args else "",
                                "effort": args[args.index("--effort") + 1] if "--effort" in args else "",
-                               "sandbox_settings": settings_path if sandboxed else ""},
+                               "sandbox_settings": settings_path if sandboxed else "", "session": ""},
               f"launch {role} records tab create, agent start argv equal to template args minus `--`"
               + (" plus one --settings" if sandboxed else ", unchanged")
               + ", prompt containing body and brief file"
@@ -443,7 +468,7 @@ with tempfile.TemporaryDirectory(prefix="squad-test-") as temporary, \
                   "the missing one), its git dir, the common git dir and the settings folder (user allowWrite "
                   "entries merge in), and allow no network")
         else:
-            check(not os.path.exists(settings_path) and not (state / f"{role}-report.md").exists(),
+            check(set(sandbox_dir.glob("*")) == settings_before and not (state / f"{role}-report.md").exists(),
                   f"{role}: no sandbox settings file is written and its report is not created")
         if role == "planner":
             check("criteria and plan" not in prompt[0][3] and f"Report path: {os.path.realpath(state)}/planner-report.md"
@@ -537,11 +562,10 @@ with tempfile.TemporaryDirectory(prefix="squad-test-") as temporary, \
           "planner accepts the main checkout; implementer accepts the linked worktree")
     # The sandbox denies writes to the launch directory (the tab's cwd), its work tree and git dirs.
     main_git_dir, main_common_dir = git_dirs(repo)
-    planner_settings = os.path.realpath(sandbox_dir / "task-planner.json")
     denied_settings = {}
     for label, path in (("main checkout", repo), ("subdirectory", subdirectory)):
         result, calls = run("launch", "planner", "task-planner", str(path), str(brief))
-        denied_settings[label] = load_settings(planner_settings) if result.returncode == 0 else None
+        denied_settings[label] = load_settings(json.loads(result.stdout)["sandbox_settings"]) if result.returncode == 0 else None
     check(main_git_dir == main_common_dir
           and denied_settings["main checkout"] == expected_settings(state / "planner-report.md", *work_trees, main_git_dir,
                                                                     sandbox_real)
@@ -718,7 +742,7 @@ with tempfile.TemporaryDirectory(prefix="squad-test-") as temporary, \
     unsandboxed = {role: run("launch", role, f"task-{role}", str(worktree), str(brief),
                              extra_env={"PATH": sandbox_path("Linux")})
                    for role in ("implementer-simple", "implementer", "implementer-sensitive")}
-    check(macos.returncode == 0 and values == [planner_settings]
+    check(macos.returncode == 0 and len(values) == 1 and unique_settings(values[0], "task-planner")
           and all(result.returncode == 0
                   and agent_args(called(calls, "agent", "start"), f"task-{role}", "claude") == template_parts(role)[1]
                   for role, (result, calls) in unsandboxed.items()),
@@ -778,18 +802,32 @@ with tempfile.TemporaryDirectory(prefix="squad-test-") as temporary, \
     finally:
         shutil.rmtree(spaced_home)
 
-    # Nothing but a regular file may sit at the settings path; the settings folder must be a real folder.
+    # A launch never reuses a settings file, whatever sits at its path; the settings folder must be a real folder.
     clear_sandbox_dir()
     sandbox_dir.mkdir(parents=True, exist_ok=True)
-    target = sandbox_dir / "task-planner.json"
+    fixed_name = base / "fixed name"
+    fixed_name.mkdir()
+    stub(fixed_name / "mktemp", f'''case $1 in
+    */.sandbox.*) set -- "${{1%.*}}.${{FAKE_SUFFIX:-abc123}}"; (set -C; : >"$1") && printf "%s\\n" "$1" ;;
+    *) exec "{shutil.which("mktemp", path=os.pathsep.join(clean_path))}" "$@" ;;
+esac''')
+    fixed_path = {"PATH": os.pathsep.join([str(fixed_name), env["PATH"]])}
+    target = sandbox_dir / "task-planner.abc123.json"
     elsewhere = base / "elsewhere.json"
-    for label, make in (("a directory", lambda: target.mkdir()), ("a symlink", lambda: target.symlink_to(elsewhere))):
+    for label, make in (("a file", lambda: target.write_text("other")), ("a directory", lambda: target.mkdir()),
+                        ("a symlink", lambda: target.symlink_to(elsewhere))):
         make()
-        result, calls = run("launch", "planner", "task-planner", str(worktree), str(brief))
-        check(result.returncode == 3 and not called(calls, "tab", "create") and str(target) in result.stderr
-              and (target.is_dir() if label == "a directory" else target.is_symlink()) and not elsewhere.exists(),
-              f"{label} at the settings path → exit 3 before any tab, left untouched")
+        result, calls = run("launch", "planner", "task-planner", str(worktree), str(brief), extra_env=fixed_path)
+        check(result.returncode == 3 and not called(calls, "tab", "create") and target.name in result.stderr
+              and list(sandbox_dir.iterdir()) == [target] and not elsewhere.exists()
+              and (target.is_dir() if label == "a directory" else target.is_symlink() if label == "a symlink" else target.read_text() == "other"),
+              f"{label} already at the launch's settings path → exit 3 before any tab, left untouched")
         target.rmdir() if label == "a directory" else target.unlink()
+    result, calls = run("launch", "planner", "task-planner", str(worktree), str(brief), extra_env=dict(fixed_path, FAKE_SUFFIX="a;b"))
+    odd = result.returncode == 3 and not called(calls, "tab", "create") and not list(sandbox_dir.iterdir())
+    result, calls = run("launch", "planner", "task-planner", str(worktree), str(brief), extra_env=fixed_path)
+    check(odd and result.returncode == 0 and [path.name for path in sandbox_dir.iterdir()] == [target.name],
+          "a random part that a shell could read otherwise → exit 3; a plain one names the file")
     shutil.rmtree(sandbox_dir)
     # A plain (quotable) target, so only the symlink rule can refuse it.
     real_sandbox = home / "real-sandbox"
@@ -878,17 +916,28 @@ exec "{real_git}" "$@"''')
     result, calls = run("launch", "planner", "task-planner", str(worktree), str(brief),
                         extra_env={"PATH": os.pathsep.join([str(fake_bin), str(old_git)] + clean_path)})
     check(result.returncode == 0
-          and load_settings(sandbox_dir / "task-planner.json") == expected_settings(
+          and load_settings(json.loads(result.stdout)["sandbox_settings"]) == expected_settings(
               state / "planner-report.md", *work_trees, worktree_git_dir, common_dir, sandbox_real),
           "F8: with a git that has no worktree list -z, denyWrite still names every work tree"
           + ("" if result.returncode == 0 else f" ({result.stderr.strip()})"))
 
-    # N7: a successful close removes the agent's sandbox settings; refusals and failures keep them.
-    def settings_after_close(scenario):
-        sandbox_dir.mkdir(parents=True, exist_ok=True)
-        (sandbox_dir / "task-planner.json").write_text("{}")
+    # N7: a successful close removes the settings file that the role's record names, and the record; refusals and
+    # failures keep them. Roles launched before the names were unique have <name>.json.
+    planner_record = state_root / "dispatch/task-planner.json"
+    def close_recorded(scenario, path, tab_id="w1:t9"):
+        # The exit code, whether the file at path is still there, whether the record is, and stderr.
+        planner_record.parent.mkdir(parents=True, exist_ok=True)
+        planner_record.write_text(json.dumps({"name": "task-planner", "tab": tab_id, "pane": "w1:p9", "sandbox_settings": str(path)}))
         result, calls = run("close", "task-planner", scenario=scenario)
-        return result.returncode, (sandbox_dir / "task-planner.json").exists()
+        return result.returncode, os.path.lexists(path), planner_record.exists(), result.stderr
+    def settings_after_close(scenario, tab_id="w1:t9"):
+        outcomes = []
+        for file_name in ("task-planner.json", "task-planner.Ab12Cd.json"):
+            sandbox_dir.mkdir(parents=True, exist_ok=True)
+            path = Path(sandbox_real) / file_name
+            path.write_text("{}")
+            outcomes.append(close_recorded(scenario, path, tab_id)[:3])
+        return outcomes
     close_ok = {"agent get": ok({"type": "agent_info", "agent": {"name": "task-planner", "agent_status": "idle",
                                                                  "workspace_id": "w1", "tab_id": "w1:t9", "pane_id": "w1:p9"}}),
                 "tab get": ok({"type": "tab_info", "tab": {"tab_id": "w1:t9", "label": "task-planner"}}),
@@ -898,14 +947,34 @@ exec "{real_git}" "$@"''')
                 "pane_count": 1, "agent_status": "unknown"}
     close_fallback = {"agent get": herdr_error("agent_not_found"),
                       "tab list": [ok({"type": "tab_list", "tabs": [labelled]}), ok({"type": "tab_list", "tabs": []})]}
-    outcomes = [settings_after_close(scenario) for scenario in (close_ok, close_fallback, close_foreign)]
-    sandbox_dir.mkdir(parents=True, exist_ok=True)
-    (sandbox_dir / "task-planner.json").unlink(missing_ok=True)
-    (sandbox_dir / "task-planner.json").symlink_to(victim)
+    outcomes = [settings_after_close(close_ok), settings_after_close(close_fallback, "w1:t5"), settings_after_close(close_foreign)]
+    check(outcomes == [[(0, False, False)] * 2, [(0, False, False)] * 2, [(4, True, True)] * 2],
+          f"N7: close removes the recorded settings file, old or new name (also on the labelled-tab fallback), and keeps it when it refuses: {outcomes}")
+    # Whatever the record says, close deletes nothing but a regular file of this role in the settings folder.
+    clear_sandbox_dir()
+    real_folder = Path(sandbox_real)
+    outside_file, other_role = home / "task-planner.json", real_folder / "task-reviewer.Ab12Cd.json"
+    longer_name, hc_file = real_folder / "task-planner-2.Ab12Cd.json", real_folder / "task-planner.Ab12Cd.hc.json"
+    nested, user_file = real_folder / "sub/task-planner.json", real_folder / "task-planner.notes.json"
+    nested.parent.mkdir()
+    for path in (outside_file, other_role, longer_name, hc_file, nested, user_file):
+        path.write_text("keep")
+    link = real_folder / "task-planner.Li12nk.json"
+    link.symlink_to(victim)
+    foreign_paths = (outside_file, other_role, longer_name, hc_file, nested, user_file, link, f"{sandbox_real}/../../../task-planner.json",
+                     f"{sandbox_real}/sub/../task-reviewer.Ab12Cd.json")
+    outcomes = {str(path): close_recorded(close_ok, path) for path in foreign_paths}
+    check(all(outcome[:3] == (0, True, False) and "kept" in outcome[3] for outcome in outcomes.values()) and victim.read_text() == "keep\n",
+          "close keeps a recorded settings path outside the folder, of another role or app, or that is a link, and says so"
+          + "".join(f" ({path}: {outcome})" for path, outcome in outcomes.items() if outcome[:3] != (0, True, False)))
+    own_file = real_folder / "task-planner.Ab12Cd.json"
+    own_file.write_text("{}")
+    other_tab = close_recorded(close_ok, own_file, "w1:t4")
+    planner_record.unlink()
     result, calls = run("close", "task-planner", scenario=close_ok)
-    check(outcomes == [(0, False), (0, False), (4, True)] and result.returncode == 0 and victim.read_text() == "keep\n",
-          "N7: close removes the agent's sandbox settings (also on the labelled-tab fallback), keeps them when it "
-          "refuses, and never follows a symlink there")
+    check(other_tab[:3] == (0, True, True) and "kept" in other_tab[3] and result.returncode == 0 and own_file.exists(),
+          "close keeps the settings file of a record for another tab, whose role may be running, and of no record at all")
+    outside_file.unlink()
     clear_sandbox_dir()
 
     fresh_home = Path(tempfile.mkdtemp(prefix="fresh-home-"))
@@ -915,7 +984,7 @@ exec "{real_git}" "$@"''')
         fresh_report = fresh_home / ".local/share/skad-squad/interactive/new/planner-report.md"
         result, calls = run("launch", "planner", "task-planner", "--report", str(fresh_report), str(worktree),
                             str(fresh_brief), extra_env={"HOME": str(fresh_home)})
-        settings = load_settings(fresh_home / ".config/skad-squad/sandbox/task-planner.json")
+        settings = load_settings(json.loads(result.stdout or "{}").get("sandbox_settings", ""))
         check(result.returncode == 0 and fresh_report.is_file() and fresh_report.stat().st_size == 0 and settings is not None
               and settings["sandbox"]["filesystem"]["allowWrite"] == [os.path.realpath(fresh_report)],
               "launch creates interactive/, the report's folder and the empty report, and allows writes only to it")
@@ -928,21 +997,40 @@ exec "{real_git}" "$@"''')
     check(result.returncode == 4 and "squad prompt" in result.stderr and not called(calls, "tab", "create"),
           "name taken → exit 4, no tab create")
 
-    result, calls = run("launch", "planner", "task-planner", str(worktree), str(brief),
-                        scenario={"agent start": herdr_error("agent_not_ready", "startup dialog")})
-    check(result.returncode == 6 and not called(calls, "tab", "close") and not called(calls, "agent", "prompt")
-          and "w1:t9" in result.stderr and "w1:p9" in result.stderr and "squad close task-planner" in result.stderr,
-          "agent_not_ready → exit 6, tab kept (no tab close)")
+    clear_sandbox_dir()
+    planner_record.unlink(missing_ok=True)
+    not_ready = {"agent start": herdr_error("agent_not_ready", "startup dialog")}
+    result, calls = run("launch", "planner", "task-planner", str(worktree), str(brief), scenario=not_ready)
+    recorded = json.loads(planner_record.read_text()) if planner_record.is_file() else {}
+    check(result.returncode == 6 and not called(calls, "tab", "close") and not called(calls, "agent", "prompt") and not result.stdout
+          and "w1:t9" in result.stderr and "w1:p9" in result.stderr and "squad close task-planner" in result.stderr
+          and [str(path) for path in Path(sandbox_real).iterdir()] == [recorded.get("sandbox_settings")],
+          "agent_not_ready → exit 6, tab kept (no tab close), its settings file kept and recorded")
+    nobody, calls = run("launch", "planner", "task-planner", str(worktree), str(brief),
+                        scenario=dict(not_ready, **{"agent get": herdr_error("agent_not_found")}))
+    check(nobody.returncode == 6 and not called(calls, "tab", "close")
+          and json.loads(planner_record.read_text())["sandbox_settings"] != recorded.get("sandbox_settings"),
+          "agent_not_ready and no live agent of that name → exit 6, tab kept, and the launch replaces an older record")
+    Path(recorded.get("sandbox_settings") or os.devnull + "/none").unlink(missing_ok=True)
+    collected, _ = run("collect", "task-planner", scenario={"agent wait": ok({"type": "agent_info", "agent": {"agent_status": "blocked"}})})
+    result, calls = run("close", "task-planner", scenario=dict(close_fallback, **{"tab list": [
+        ok({"type": "tab_list", "tabs": [dict(labelled, tab_id="w1:t9")]}), ok({"type": "tab_list", "tabs": []})]}))
+    check((collected.returncode, collected.stdout) == (6, "blocked\n") and result.returncode == 0
+          and not list(sandbox_dir.iterdir()) and not planner_record.exists(),
+          "after agent_not_ready collect reports blocked, and close removes the settings file and the record")
 
     result, calls = run("launch", "planner", "task-planner", str(worktree), str(brief),
                         scenario={"agent start": herdr_error("agent_start_failed")})
     closed_tab = (result.returncode == 1 and called(calls, "tab", "close") == [["tab", "close", "w1:t9"]]
                   and "agent_start_failed" in result.stderr and "closed the tab" in result.stderr
-                  and not called(calls, "agent", "prompt"))
+                  and not called(calls, "agent", "prompt") and not list(sandbox_dir.iterdir()))
+    no_tab, _ = run("launch", "planner", "task-planner", str(worktree), str(brief), scenario={"tab create": herdr_error("server_error")})
+    closed_tab = closed_tab and no_tab.returncode == 1 and not list(sandbox_dir.iterdir())
     result, calls = run("launch", "planner", "task-planner", str(worktree), str(brief),
                         scenario={"agent start": herdr_error("agent_start_failed"), "tab close": herdr_error("tab_busy")})
-    check(closed_tab and result.returncode == 1 and "could not close the tab" in result.stderr,
-          "agent start failure → created tab closed (or reported if it cannot be), exit 1")
+    check(closed_tab and result.returncode == 1 and "could not close the tab" in result.stderr and len(list(sandbox_dir.iterdir())) == 1,
+          "agent start failure → created tab closed (or reported if it cannot be), exit 1; the settings file goes only with the tab")
+    clear_sandbox_dir()
 
     # A new tab's shell needs a moment before herdr can start an agent in it: agent_pane_busy is retried.
     # `sleep` is stubbed to record its argument, so these cases take no real time.
@@ -951,10 +1039,12 @@ exec "{real_git}" "$@"''')
     stub(sleep_bin / "sleep", 'printf "%s\\n" "$1" >>"$FAKE_SLEEP_LOG"')
     busy = herdr_error("agent_pane_busy", "agent target pane w1:p9 is not an available shell")
     def launch_starts(*starts, **scenario):
+        # The same settings path each time, so that whole outputs can be compared.
         sleep_log.write_text("")
+        clear_sandbox_dir()
         result, calls = run("launch", "planner", "task-planner", str(worktree), str(brief),
                             scenario=dict(scenario, **{"agent start": list(starts)}),
-                            extra_env={"PATH": os.pathsep.join([str(sleep_bin), env["PATH"]]), "FAKE_SLEEP_LOG": str(sleep_log)})
+                            extra_env={"PATH": os.pathsep.join([str(sleep_bin), fixed_path["PATH"]]), "FAKE_SLEEP_LOG": str(sleep_log)})
         return result, calls, [float(line) for line in sleep_log.read_text().splitlines()]
     agent_started = ok({"type": "agent_started", "agent": {"name": "task-planner"}, "argv": []})
     first, first_calls, first_sleeps = launch_starts(agent_started)
@@ -1437,6 +1527,174 @@ exec "{real_git}" "$@"''')
     silent_sleep = base / "silent sleep"
     silent_sleep.mkdir()
     stub(silent_sleep / "sleep", 'printf "%s\\n" "$1" >>"$FAKE_HC/sleeps"')
+
+    # Races of two launches of one name, on both backends. Each case has its own HOME, logs and scenarios.
+    rival = base / "rival repo"
+    subprocess.run(git + ["init", "-q", str(rival)], env=env, check=True)
+    subprocess.run(git + ["-C", str(rival), "commit", "-q", "--allow-empty", "-m", "init"], env=env, check=True)
+    class Side:
+        """One coordinator of a race: its own repository, brief, report, call log and scenario; a shared HOME."""
+        def __init__(self, app, race_home, label, tree, extra=None):
+            self.app, self.tree = app, tree
+            self.folder = Path(tempfile.mkdtemp(prefix=f"race {label} ", dir=base))
+            self.brief = race_home / f".local/share/skad-squad/interactive/{label}/planner-brief.md"
+            self.brief.parent.mkdir(parents=True)
+            self.brief.write_text(f"Brief of {label}.\n")
+            self.report = self.brief.with_name("planner-report.md")
+            self.log, self.scenario = self.folder / "calls.jsonl", self.folder / "scenario.json"
+            self.env = dict(env if app == "herdr" else hc_env, HOME=str(race_home), FAKE_HC=str(self.folder), **(extra or {}))
+            if app == "herdr":
+                self.env.update(FAKE_HERDR_LOG=str(self.log), FAKE_HERDR_SCENARIO=str(self.scenario))
+            self.env["PATH"] = os.pathsep.join([str(silent_sleep), self.env["PATH"]])
+            self.launch = [str(script), "launch", "planner", "task-race", str(tree), str(self.brief)]
+        def squad(self, *args, **scenario):
+            # Returns the call's exit code, stdout and stderr; the log of earlier calls stays.
+            self.scenario.write_text(json.dumps(dict({"name": "task-race"}, **scenario)))
+            result = subprocess.run([str(script), *args], env=self.env, text=True, capture_output=True, timeout=60)
+            return result.returncode, result.stdout, result.stderr
+        def calls(self, *prefix):
+            lines = self.log.read_text().splitlines() if self.log.exists() else []
+            return [call for call in map(json.loads, lines) if call[:len(prefix)] == list(prefix)]
+        def settings(self):
+            # What the role was started with: its one --settings.
+            starts = self.calls("agent", "start") if self.app == "herdr" else self.calls("run")
+            values = settings_split(starts[-1])[1] if starts else []
+            return values[0] if len(values) == 1 else None
+        def confined(self):
+            # The file named in the argv says what this launch asked for: its report and its work trees.
+            trees = (os.path.realpath(rival), *git_dirs(rival)) if self.tree == rival else (*work_trees, *git_dirs(worktree))
+            path = self.settings()
+            return path is not None and load_settings(path) == expected_settings(self.report, *trees, os.path.dirname(path))
+    hc_running = ["starting", "idle", "idle", "working"]
+    def close_answers(app, tab="w1:t9"):
+        # What the app says while the running role of a race is closed.
+        if app == "hc":
+            return {"states": ["working"]}
+        return {"tab get": ok({"type": "tab_info", "tab": {"tab_id": tab, "label": "task-race"}})}
+    def race(app, on, first_wins, refused="agent_name_taken", **answers):
+        """L starts; at its first call of kind `on` a whole launch W of the same name runs. The app starts
+        only one of them and refuses the other's name. Returns the winner, the loser and what they said."""
+        race_home = Path(tempfile.mkdtemp(prefix="race-", dir=home))
+        winner, loser = Side(app, race_home, "winner", rival), Side(app, race_home, "loser", worktree)
+        refusal = {"run": hc_error("name_taken", 1)} if app == "hc" else {
+            "tab create": ok({"type": "tab_created", "tab": {"tab_id": "w1:t7", "label": "x"}, "root_pane": {"pane_id": "w1:p7"}}),
+            "agent start": herdr_error(refused), **answers}
+        scenarios = {winner: {"states": hc_running}, loser: refusal}
+        first, second = (winner, loser) if first_wins else (loser, winner)
+        second.scenario.write_text(json.dumps(dict({"name": "task-race"}, **scenarios[second])))
+        said = second.folder / "result.json"
+        results = {first: first.squad(*first.launch[1:], meanwhile={"on": on, "argv": second.launch, "env": second.env,
+                                                                    "result": str(said)}, **scenarios[first])}
+        results[second] = tuple(json.loads(said.read_text()))
+        facts = {"home": race_home, "won": results[winner], "lost": results[loser], "confined": winner.confined(),
+                 "files": sorted(os.path.realpath(path) for path in (race_home / ".config/skad-squad/sandbox").iterdir()),
+                 "records": [json.loads(path.read_text()) for path in (race_home / ".local/share/skad-squad/dispatch").iterdir()],
+                 "report": winner.report.is_file() and winner.report.stat().st_size == 0,
+                 "winner_ended": winner.calls("tab", "close") + winner.calls("kill"),
+                 "loser_ended": loser.calls("tab", "close") + loser.calls("kill") + loser.calls("rm")}
+        facts["closed"] = winner.squad("close", "task-race", **close_answers(app))
+        facts["left"] = [path for folder in (".config/skad-squad/sandbox", ".local/share/skad-squad/dispatch")
+                         for path in (race_home / folder).iterdir()]
+        return winner, facts
+    def two_cores(*sessions):
+        """One name and one HOME in two hc cores: the launches need not even overlap."""
+        race_home = Path(tempfile.mkdtemp(prefix="race-", dir=home))
+        sides = [Side("hc", race_home, label, tree, {"HC_SESSION": session})
+                 for label, tree, session in zip(("one", "two"), (rival, worktree), sessions)]
+        codes = [side.squad(*side.launch[1:], states=hc_running)[0] for side in sides]
+        # Also where the file system, unlike the one the tests run on, ignores case.
+        names = {path.name.lower() for path in (race_home / ".local/share/skad-squad/dispatch").iterdir()}
+        confined = [side.confined() for side in sides]
+        def collected(side):
+            side.report.write_text("report of " + side.brief.parent.name + "\n")
+            os.utime(side.report, (time.time() + 5, time.time() + 5))
+            return side.squad("collect", "task-race", states=["done:1"])[1].splitlines()
+        reports = [collected(side)[-1:] for side in sides]
+        closed = sides[0].squad("close", "task-race", **close_answers("hc"))[0]
+        return {"codes": codes, "records": len(names), "confined": confined, "reports": reports, "closed": closed, "other": sides[1].confined(),
+                "status": sides[1].squad("status", "task-race", states=["working"])[0],
+                "closed too": sides[1].squad("close", "task-race", **close_answers("hc"))[0]}
+    def sandbox_files(race_home):
+        folder = race_home / ".config/skad-squad/sandbox"
+        return {os.path.realpath(path) for path in folder.iterdir()} if folder.is_dir() else set()
+    def reused(app, on):
+        """While a role is being closed, its name is already free and a new launch takes it."""
+        race_home = Path(tempfile.mkdtemp(prefix="race-", dir=home))
+        old, new = Side(app, race_home, "old", worktree), Side(app, race_home, "new", rival)
+        launched = old.squad(*old.launch[1:], states=hc_running)[0]
+        new.scenario.write_text(json.dumps({"name": "task-race", "states": hc_running,
+            "tab create": ok({"type": "tab_created", "tab": {"tab_id": "w1:t8", "label": "x"}, "root_pane": {"pane_id": "w1:p8"}})}))
+        said = new.folder / "result.json"
+        closed = old.squad("close", "task-race", **close_answers(app),
+                           meanwhile={"on": on, "argv": new.launch, "env": new.env, "result": str(said)})
+        code, out, _ = json.loads(said.read_text())
+        records = [path.read_text() for path in (race_home / ".local/share/skad-squad/dispatch").iterdir()]
+        return {"launched": launched, "closed": closed[0], "new": code, "confined": new.confined(), "record": records == [out],
+                "files": sandbox_files(race_home) == {new.settings()}}
+    def interrupted(app, on, number):
+        """squad is killed at its first call of kind `on`. Returns its exit code, whether its settings file is
+        still there, and whether the next launch of the name works with a file of its own."""
+        race_home = Path(tempfile.mkdtemp(prefix="race-", dir=home))
+        side, after = Side(app, race_home, "cut", worktree), Side(app, race_home, "next", rival)
+        pid_file = side.folder / "pid"
+        side.scenario.write_text(json.dumps({"name": "task-race", "meanwhile": {"on": on, "signal": number, "pid_file": str(pid_file)}}))
+        cut = subprocess.run(["/bin/sh", "-c", 'echo $$ >"$0"; exec "$@"', str(pid_file), *side.launch], env=side.env, text=True,
+                             capture_output=True, timeout=60)
+        left = sandbox_files(race_home)
+        launched = after.squad(*after.launch[1:], states=hc_running)[0]
+        closed = after.squad("close", "task-race", **close_answers(app))[0]
+        return cut.returncode, len(left), launched == closed == 0 and after.settings() not in left and sandbox_files(race_home) == left
+    with ThreadPoolExecutor(max_workers=min(5, os.cpu_count() or 2)) as racing:
+        reuses = {app: racing.submit(reused, app, on) for app, on in (("herdr", "tab close"), ("hc", "rm"))}
+        cuts = {(app, on, number.name): racing.submit(interrupted, app, on, number) for app, on, number in (
+            ("herdr", "tab create", signal.SIGTERM), ("herdr", "tab create", signal.SIGHUP), ("herdr", "tab create", signal.SIGKILL),
+            ("herdr", "agent start", signal.SIGTERM), ("hc", "run", signal.SIGTERM), ("hc", "run", signal.SIGKILL))}
+        races = {(app, order): racing.submit(race, app, on, *how) for app, order, on, *how in (
+            ("herdr", "while the loser checks the name", "agent list", False),
+            ("herdr", "while the loser checks the name (then stops at a dialog)", "agent list", False, "agent_not_ready"),
+            ("herdr", "while the winner opens its tab", "tab create", True),
+            ("hc", "while the loser checks the name", "ls", False),
+            ("hc", "while the winner starts its terminal", "run", True))}
+        unknown = {label: racing.submit(race, "herdr", "agent list", False, "agent_not_ready", **{"agent get": answer})
+                   for label, answer in (("an error", herdr_error("server_busy")), ("no pane", ok({"type": "agent_info", "agent": {}})))}
+        cores = {sessions: racing.submit(two_cores, *sessions) for sessions in (("core.a", "core-a"), ("Core", "core"))}
+        for (app, order), future in races.items():
+            winner, facts = future.result()
+            case = f"{app} race, the other launch runs {order}"
+            check(facts["won"][0] == 0 and facts["confined"], f"{case}: the winner's --settings file is its own (report and work trees)")
+            check(facts["records"] == [json.loads(facts["won"][1] or "null")] and facts["report"] and not facts["winner_ended"],
+                  f"{case}: the winner's record, report and {'tab' if app == 'herdr' else 'terminal'} are untouched")
+            check(facts["lost"][0] == 4 and "task-race" in facts["lost"][2] and "already exists" in facts["lost"][2] and not facts["lost"][1]
+                  and facts["loser_ended"] == ([["tab", "close", "w1:t7"]] if app == "herdr" else [])
+                  and facts["files"] == [winner.settings()],
+                  f"{case}: the loser exits 4, names the role, ends only what it opened and leaves no settings file "
+                  f"(exit {facts['lost'][0]}, {len(facts['files'])} files)")
+            check(facts["closed"][0] == 0 and not facts["left"], f"{case}: closing the winner removes its settings file and record")
+        # Only not_found says that nobody else has the name: after any other answer the winner's record must stay.
+        for label, future in unknown.items():
+            winner, facts = future.result()
+            check(facts["won"][0] == 0 and facts["records"] == [json.loads(facts["won"][1] or "null")] and not facts["winner_ended"]
+                  and facts["lost"][0] == 1 and not facts["lost"][1] and "agent get" in facts["lost"][2] and "task-race" in facts["lost"][2]
+                  and facts["loser_ended"] == [["tab", "close", "w1:t7"]] and facts["files"] == [winner.settings()]
+                  and facts["closed"][0] == 0 and not facts["left"],
+                  f"herdr race, the loser stops at a dialog and agent get answers with {label}: it exits 1, closes its own tab and "
+                  f"leaves the winner's record and settings file (exit {facts['lost'][0]}, {len(facts['files'])} files)")
+        reuses = {app: future.result() for app, future in reuses.items()}
+        check(all(facts == {"launched": 0, "closed": 0, "new": 0, "confined": True, "record": True, "files": True} for facts in reuses.values()),
+              f"a launch that takes the name during a close keeps its settings file and record; the closed role's go: {reuses}")
+        cuts = {case: future.result() for case, future in cuts.items()}
+        check(cuts == {("herdr", "tab create", "SIGTERM"): (-15, 0, True), ("herdr", "tab create", "SIGHUP"): (-1, 0, True),
+                       ("herdr", "tab create", "SIGKILL"): (-9, 1, True), ("herdr", "agent start", "SIGTERM"): (-15, 1, True),
+                       ("hc", "run", "SIGTERM"): (-15, 1, True), ("hc", "run", "SIGKILL"): (-9, 1, True)},
+              "a launch cut before the role starts removes its settings file (kill -9 leaves it), one cut later keeps it, "
+              f"and the next launch of the name works: {cuts}")
+        for sessions, future in cores.items():
+            facts = future.result()
+            check(facts == {"codes": [0, 0], "records": 2, "confined": [True, True], "reports": [["report of one"], ["report of two"]],
+                            "closed": 0, "other": True, "status": 0, "closed too": 0},
+                  f"one name in two hc cores, {' and '.join(sessions)}: each role keeps its own settings and record, also when "
+                  f"the other is closed: {facts}")
+
     class HC:
         """One squad call under hc. record: the address launch recorded for the role; None for no record."""
         def __init__(self, *args, record="t9", drop=(), extra=None, real_sleep=False, setup=None, name="task-role",
@@ -1448,11 +1706,13 @@ exec "{real_git}" "$@"''')
             self.brief = self.state / "role-brief.md"
             self.brief.write_text("Brief: criteria and plan.\n")
             self.report = self.state / "role-report.md"
-            self.record = self.home / f".local/share/skad-squad/dispatch/{name}.hc.json"
-            self.settings = self.home / f".config/skad-squad/sandbox/{name}.hc.json"
+            self.record = self.home / f".local/share/skad-squad/dispatch/{name}.{hc_env['HC_SESSION']}.hc.json"
+            sandbox = self.home / ".config/skad-squad/sandbox"
+            self.settings = sandbox / f"{name}.Ab12Cd.hc.json"
             if record:
                 self.record.parent.mkdir(parents=True)
-                self.record.write_text(json.dumps({"name": name, "tab": record, "pane": record, "report": str(self.report)}))
+                self.record.write_text(json.dumps({"name": name, "tab": record, "pane": record, "report": str(self.report),
+                                                   "sandbox_settings": os.path.realpath(self.settings)}))
             if setup:
                 setup(self)
             (self.folder / "scenario.json").write_text(json.dumps(dict({"name": name}, **scenario)))
@@ -1467,6 +1727,8 @@ exec "{real_git}" "$@"''')
                                     capture_output=True, timeout=120, cwd=cwd)
             self.elapsed = time.monotonic() - began
             self.code, self.out, self.err = result.returncode, result.stdout, result.stderr
+            # After a launch, its own file: whatever it left in the settings folder.
+            self.settings = next(sandbox.glob(f"{name}.*.hc.json"), self.settings)
             log = self.folder / "calls.jsonl"
             self.calls = [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
             self.herdr = (self.folder / "herdr.jsonl").exists()
@@ -1597,6 +1859,8 @@ exec "{real_git}" "$@"''')
     for role, case in d.items():
         _, args, body = template_parts(role)
         sandboxed = role in ("planner", "reviewer")
+        settings_ok = not sandboxed or unique_settings(os.path.realpath(case.settings), "task-role", "hc.json",
+                                                       os.path.realpath(case.settings.parent))
         program = [fake_claude, *args] + (["--settings", os.path.realpath(case.settings)] if sandboxed else [])
         runs, sends = case.called("run"), case.called("send")
         expected_text = assignment(body, role, case.brief, case.report, coordinator=False).replace("herdr agent prompt", "hc send") \
@@ -1604,8 +1868,8 @@ exec "{real_git}" "$@"''')
         expected_json = {"name": "task-role", "role": role, "kind": "claude", "workspace": "hc", "tab": "t9", "pane": "t9",
                          "worktree": worktree_real, "brief": os.path.realpath(case.brief), "report": os.path.realpath(case.report),
                          "coordinator": "t1", "model": args[args.index("--model") + 1], "effort": args[args.index("--effort") + 1],
-                         "sandbox_settings": os.path.realpath(case.settings) if sandboxed else ""}
-        check(case.code == 0 and not case.herdr
+                         "sandbox_settings": os.path.realpath(case.settings) if sandboxed else "", "session": hc_env["HC_SESSION"]}
+        check(case.code == 0 and not case.herdr and settings_ok
               and runs == [["run", "--bg", "--json", "--name", "task-role", "--cwd", worktree_real, "--no-notify", "--outlive-parent",
                             "--label", "squad-coordinator=t1", "--", *program]]
               and "--keep" not in runs[0] and runs[0].count("--settings") == (1 if sandboxed else 0)
@@ -1695,7 +1959,9 @@ exec "{real_git}" "$@"''')
     d = hc_cases(name_taken=launch_role("planner", run=hc_error("name_taken", 1)), spawn=launch_role("planner", run=hc_error("spawn_failed", 1)),
                  garbage=launch_role("planner", run={"stdout": "{}"}))
     check(codes(d) == dict(name_taken=4, spawn=1, garbage=1) and not any(set(case.acted()) - {"run"} for case in d.values())
-          and all("hc ls --all" in d[case].err for case in ("spawn", "garbage")), f"hc run failures: a name taken meanwhile → exit 4, others → exit 1, nothing else touched: {codes(d)}")
+          and all("hc ls --all" in d[case].err for case in ("spawn", "garbage"))
+          and [case.settings.exists() for case in d.values()] == [False, True, True],
+          f"hc run failures: a name taken meanwhile → exit 4 and no settings file; others → exit 1, and it stays, as the role may be running: {codes(d)}")
 
     # The turn start: working, blocked, or a turn counter above the one hc send saw; an old done does not count.
     d = hc_cases(slow_turn, late=launch_role(states=to_send + ["idle", "idle", "working"]), quick=launch_role(states=to_send + ["done:1"]),
@@ -1829,6 +2095,33 @@ exec "{real_git}" "$@"''')
           f"hc close ends and removes the terminal, retries hc rm, and drops the role's files only when it is gone: {codes(d)}")
     check(all(path.read_text() == "herdr's\n" for paths in herdr_files.values() for path in paths) and len(herdr_files) == 10,
           "hc close leaves the files of a Herdr role with the same name alone")
+    # A role launched before the records had the session, in their name and as a field; and a live role of a core without
+    # a session, whose record has the same file name but an empty session. An implementer's names no settings file.
+    def under_old_name(settings, **fields):
+        def move(case):
+            reported(case)
+            case.settings.parent.mkdir(parents=True)
+            case.settings = case.settings.with_name("task-role.hc.json")
+            case.settings.write_text("{}")
+            old = case.record.with_name("task-role.hc.json")
+            old.write_text(json.dumps(dict(json.loads(case.record.read_text()),
+                                           sandbox_settings=os.path.realpath(case.settings) if settings else "", **fields)))
+            case.record.unlink()
+            case.record = old
+        return move
+    old_calls = dict(status=(one, ["idle"]), read=(("read", "task-role"), ["idle"]), wait=(wait_call, ["done:1"]),
+                     collect=(collect_call, ["done:1"]), prompt=(prompt_call, ["idle", "working"]), close=(close_call, ["idle"]))
+    for role, settings in (("reviewer", True), ("implementer", False)):
+        def called_with(extra=None, **fields):
+            return hc_cases(**{label: (call, dict(states=states, setup=under_old_name(settings, **fields), extra=extra))
+                               for label, (call, states) in old_calls.items()})
+        old_role, capitals, other_core = called_with(), called_with({"HC_SESSION": "Never-A-Real-Core"}), called_with(session="")
+        check(all(set(codes(cases).values()) == {0} and not cases["close"].record.exists()
+                  and cases["close"].settings.exists() != settings for cases in (old_role, capitals)),
+              f"hc with a session still finds an old {role}, whose record has none: {codes(old_role)}, {codes(capitals)}")
+        check(codes(other_core) == dict(status=4, read=4, wait=4, collect=5, prompt=4, close=4)
+              and all(case.record.exists() and case.settings.exists() and not case.acted() for case in other_core.values()),
+              f"hc with a session never takes the record of a live {role} in a core without one: {codes(other_core)}")
     d = hc_cases(own=(close_call, dict(address="t1", record="t1")), missing=(close_call, dict(states=["missing"])))
     check(codes(d) == dict(own=4, missing=5) and not any(case.acted() for case in d.values()),
           f"hc close refuses the coordinator's own terminal, and exits 5 without a terminal of that name: {codes(d)}")

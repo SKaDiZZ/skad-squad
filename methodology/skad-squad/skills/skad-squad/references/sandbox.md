@@ -7,8 +7,8 @@ Herdr here includes herdr-app ([hc.md](hc.md)), which gets the same sandbox.
 ## Read-only sandbox
 
 In Herdr, `squad launch` adds exactly one `--settings` to the planner's and reviewer's command:
-a file it writes as `~/.config/skad-squad/sandbox/<name>.json` (`<name>.hc.json` in herdr-app; 0600,
-outside every folder the sandbox can write) that runs every Bash command, and the processes it
+a file it writes as `~/.config/skad-squad/sandbox/<name>.<random>.json` (`<name>.<random>.hc.json` in
+herdr-app; 0600, outside every folder the sandbox can write; [one per launch](#settings-files)) that runs every Bash command, and the processes it
 starts, in Claude Code's OS sandbox (bubblewrap and socat on Linux, Seatbelt on macOS). WSL2 is supported as Linux; WSL1 and
 native Windows have no sandbox, so Claude Code refuses to start planner and reviewer there
 (`failIfUnavailable`); nothing runs unsandboxed.
@@ -33,8 +33,8 @@ native Windows have no sandbox, so Claude Code refuses to start planner and revi
   with a template that has `--settings`, `--add-dir`, a bypass flag, `--mcp-config`, `--plugin-dir`
   or anything but exactly one `--setting-sources user` (a second `--settings` silently replaces the
   first; repository hooks, MCP servers and plugins run outside the sandbox); when the settings path
-  needs shell quoting (Herdr only; hc uses no shell) or is anything but a regular file; or when its
-  folder is a symlink. Claude
+  needs shell quoting (Herdr only; hc uses no shell) or already exists; or when its folder is a
+  symlink. Claude
   Code refuses to start when the sandbox cannot, and ignores `dangerouslyDisableSandbox`.
 - `--setting-sources user` keeps the repository's `.claude/settings*.json` (hooks, permissions,
   env, sandbox entries) from loading; with the sandbox set from `--settings`, Claude Code ignores
@@ -82,6 +82,33 @@ Limits:
   the sandbox; the reviewer reports them as checks not run.
 - Native dispatch and Codex templates are not sandboxed (see above); `squad launch` says so for
   a codex planner or reviewer template, and in herdr-app refuses every codex template.
+
+### Settings files
+
+Each launch writes a settings file of its own, so two launches of one name cannot give a role the other's
+sandbox. Only one of them gets the name; the other exits 4 and removes only its own tab and file. The launch
+record (`~/.local/share/skad-squad/dispatch`) names the role's file, and `squad close` removes that file
+and the record. It removes nothing outside the settings folder, of another role or through a link. Roles
+launched before the names were unique have `<name>.json`, and every command still works for them.
+
+`squad close` finds the file only through the record, so one is left over when the record is missing or of another
+launch, even if the close succeeds:
+
+- after a launch cut before it wrote the record: by `kill -9`, or by another signal once it had begun to start the role;
+- after a launch in Herdr that could not write its record (it prints a warning);
+- after a launch that failed when `squad` could not tell whether the role was running, or could not close its tab
+  or terminal;
+- after a tab or terminal closed by hand;
+- in the rare case that a new launch writes its record just as `squad close` removes the old one of that name.
+
+It blocks nothing and no later launch reads it. You may delete the files of names without a live role; `squad` does
+not, as it cannot be sure.
+
+Known limit: two named Herdr sessions with a role of the same name share one launch record
+(`dispatch/<name>.json`). Each role still runs with its own settings, but the later launch replaces the record,
+so `collect` in the other session refuses it or reads the wrong report. When both tabs have the same ID,
+`squad close` there also removes the later role's settings file and record. Use different names. In herdr-app
+each session has its own records ([hc.md](hc.md)).
 
 ## Herdr template flags
 

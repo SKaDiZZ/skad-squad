@@ -65,9 +65,10 @@ Commands:
       --delta for a reviewer after a repair, with --sensitive when it followed
       implementer-sensitive. An explicit --model or --effort still wins.
       Planner and reviewer (claude templates) run Bash in
-      Claude Code's OS sandbox: launch writes ~/.config/skad-squad/sandbox/<name>.json
-      (0600) and appends one --settings with it (writes only to the report file and
-      temp, never to any work tree of the repository or its git dirs; no network). Their
+      Claude Code's OS sandbox: launch writes a new file of its own,
+      ~/.config/skad-squad/sandbox/<name>.<random>.json (0600), and appends one --settings
+      with it (writes only to the report file and temp, never to any work tree of the
+      repository or its git dirs; no network). Their
       report must be inside ~/.local/share/skad-squad/interactive; launch creates it empty
       (0600) and refuses (exit 2) a report elsewhere, a path through a symlink below that
       folder, or an existing report that is not an empty regular file with one link.
@@ -75,7 +76,8 @@ Commands:
       (exit 3) a Linux without bwrap and socat, a macOS without sandbox-exec, another OS,
       a template with --settings, --add-dir, a bypass flag, --mcp-config, --plugin-dir
       or anything but one --setting-sources user, a settings path that would need shell
-      quoting or holds anything but a regular file, and a symlinked settings folder.
+      quoting, and a symlinked settings folder. When another launch takes the name
+      meanwhile, it exits 4 and removes only its own tab and settings file.
       Returns once herdr observes the role's turn
       start (working, or already blocked or done), so a following wait settles only when
       that turn ends. Prints one JSON line, with the effective model and effort and the
@@ -100,8 +102,9 @@ Commands:
       coordinator's workspace, labelled <name>, not the coordinator's own tab. When
       no live agent has that name (e.g. after agent_not_ready), close the unique tab
       of the workspace labelled <name> instead; refuse when there are several. After
-      closing, remove the agent's sandbox settings file, if any. In herdr-app, end the
-      role's program and remove its terminal, also when the program has already ended.
+      closing, remove the role's launch record and the sandbox settings file it names. In
+      herdr-app, end the role's program and remove its terminal, also when the program has
+      already ended.
   help
       Print this help.
 
@@ -140,9 +143,15 @@ out=
 err=
 rc=0
 err_file=
+# The settings file that this launch wrote, only while no role can be using it: empty from just before the role
+# starts, and set again when it is certain that nothing runs. So whatever ends squad, an unused file goes.
+unused_settings=
 cleanup() {
     if [ -n "$err_file" ]; then
         rm -f "$err_file"
+    fi
+    if [ -n "$unused_settings" ]; then
+        rm -f "$unused_settings" || note "could not remove $unused_settings"
     fi
 }
 trap cleanup EXIT
@@ -346,18 +355,49 @@ level_values() {
     esac
 }
 
-# The file name of agent $1's record and sandbox settings. The same name may be live in both apps, so hc's
-# files have a suffix that no Herdr name can produce (a dot is not valid in names).
-agent_file() {
+# The end of the names of this backend's records and sandbox settings, which all start with "<name>.". The same
+# name may be live in both apps; a dot is not valid in names, so their files never meet.
+file_end() {
     case $backend in
-        hc) printf '%s.hc.json\n' "$1" ;;
-        *) printf '%s.json\n' "$1" ;;
+        hc) printf 'hc.json\n' ;;
+        *) printf 'json\n' ;;
     esac
+}
+
+# The hc core's session; empty without one and under Herdr.
+core_session() {
+    [ "$backend" != hc ] || printf '%s\n' "${HC_SESSION:-}"
+}
+
+# The file name of agent $1's record. The same name may also be live in two hc cores, so theirs has the core's
+# session. hc allows only letters, digits, '-', '_' and '.' in one, so the replacement never joins two of them.
+# macOS ignores case in file names: a '+' before each capital keeps Core and core apart there.
+agent_file() {
+    local session letter
+    session=$(core_session)
+    session=${session//[!$model_chars]/_}
+    for letter in A B C D E F G H I J K L M N O P Q R S T U V W X Y Z; do
+        session=${session//$letter/+$letter}
+    done
+    printf '%s.%s%s\n' "$1" "${session:+$session.}" "$(file_end)"
 }
 
 # launch's record for agent $1, which collect reads; outside every folder a sandboxed role can write.
 record_path() {
     printf '%s\n' "$HOME/.local/share/skad-squad/dispatch/$(agent_file "$1")"
+}
+
+# The record to read for agent $1: its own or, without one, an hc role's from before records had the session, in
+# their name and as a field. One with that field, even empty, is newer: another core's, whose role may be running.
+find_record() {
+    local path old
+    path=$(record_path "$1")
+    old="$(dirname "$path")/$1.$(file_end)"
+    if [ "$path" != "$old" ] && [ ! -e "$path" ] && [ ! -L "$path" ] && [ -f "$old" ] &&
+        jq -e 'has("session") | not' "$old" >/dev/null 2>&1; then
+        path=$old
+    fi
+    printf '%s\n' "$path"
 }
 
 # Write record $2 for agent $1 atomically (0600), never through a link at its path; return 1 if it cannot.
@@ -401,7 +441,8 @@ herdr_check_name() {
 }
 
 # herdr_start NAME KIND WORKTREE [ARGS...]: open a background tab in WORKTREE and start agent KIND with ARGS
-# there; return once it is ready for its first message. Sets cmd_launch's tab and pane.
+# there; return once it is ready for its first message, or blocked before it (herdr_ready then says so). Sets
+# cmd_launch's tab, pane and not_ready.
 herdr_start() {
     local name=$1 kind=$2 worktree=$3
     shift 3
@@ -419,6 +460,7 @@ herdr_start() {
     # agent_pane_busy: the new tab's shell is still starting and herdr started nothing, so try again
     # in the same pane, every 0.25 s for about 10 s.
     local retries=0
+    unused_settings=
     while :; do
         call agent start "$name" --kind "$kind" --pane "$pane" --timeout 60000 -- "$@"
         [ "$rc" -ne 0 ] && [ "$(error_code)" = agent_pane_busy ] && [ "$retries" -lt 40 ] || break
@@ -426,21 +468,48 @@ herdr_start() {
         retries=$((retries + 1))
         sleep 0.25
     done
-    if [ "$rc" -ne 0 ]; then
-        if [ "$(error_code)" = agent_not_ready ]; then
-            die 6 "$name is blocked at startup in tab $tab, pane $pane, and has not received the assignment; inspect it with squad read $name and ask the user before answering any dialog, then run squad close $name and launch again"
+    [ "$rc" -ne 0 ] || return 0
+    local code message exit_code=1 holder reason
+    code=$(error_code)
+    message="agent start failed (${code:-exit $rc}): $(error_message)"
+    if [ "$code" = agent_not_ready ]; then
+        # The dialog may be of a launch that lost: with the name live in another pane, a record written for this
+        # one would replace the winner's. Only not_found says that nobody has it; when herdr cannot tell, give up.
+        call agent get "$name"
+        if [ "$rc" -eq 0 ]; then
+            holder=$(json '.result.agent.pane_id') || holder=
+            reason="agent get returned no pane_id: $out"
+        else
+            reason=$(error_code) holder=
+            case $reason in
+                *not_found*) holder=$pane ;;
+            esac
+            reason="agent get failed (${reason:-exit $rc}): $(error_message)"
         fi
-        local code message
-        code=$(error_code)
-        message=$(error_message)
-        if [ "$code" = agent_pane_busy ]; then
-            message="$message; the shell did not become ready in about 10 s"
+        if [ "$holder" = "$pane" ]; then
+            not_ready=1
+            return 0
+        elif [ -n "$holder" ]; then
+            code=agent_name_taken
+        else
+            message="$name stopped at a startup dialog, and squad cannot tell whether another launch has the name: $reason"
         fi
-        if herdr tab close "$tab" >/dev/null 2>&1; then
-            die 1 "agent start failed (${code:-exit $rc}): $message; closed the tab it had opened ($tab)"
-        fi
-        die 1 "agent start failed (${code:-exit $rc}): $message; could not close the tab it had opened ($tab): check it and close it"
     fi
+    case $code in
+        agent_name_taken) exit_code=4 message="an agent named '$name' already exists; choose another name" ;;
+        agent_pane_busy) message="$message; the shell did not become ready in about 10 s" ;;
+    esac
+    if herdr tab close "$tab" >/dev/null 2>&1; then
+        unused_settings=$settings
+        die "$exit_code" "$message; closed the tab it had opened ($tab)"
+    fi
+    die "$exit_code" "$message; could not close the tab it had opened ($tab): check it and close it"
+}
+
+# Exit 6, with the tab open and nothing sent, when herdr_start found the role just started, $1, blocked.
+herdr_ready() {
+    [ -z "$not_ready" ] ||
+        die 6 "$1 is blocked at startup in tab $tab, pane $pane, and has not received the assignment; inspect it with squad read $1 and ask the user before answering any dialog, then run squad close $1 and launch again"
 }
 
 # Wait up to $2 ms for $1's turn to settle. Sets the caller's status, working when time runs out.
@@ -656,7 +725,7 @@ hc_look_own() {
     hc_look "$name"
     json '.name == $name and .labels["squad-coordinator"] == $own' --arg name "$name" --arg own "$HC_TERMINAL_ID" >/dev/null ||
         die 4 "refusing $name: terminal $hc_address was not launched by squad from this terminal ($HC_TERMINAL_ID); ask the user"
-    record=$(record_path "$name")
+    record=$(find_record "$name")
     if [ -f "$record" ] && [ ! -L "$record" ]; then
         recorded=$(jq -er '.pane' "$record" 2>/dev/null) || recorded=
     fi
@@ -736,7 +805,8 @@ hc_remove() {
 hc_abandon() {
     local address=$hc_address
     if hc_remove "$address"; then
-        remove_agent_files "$1"
+        unused_settings=$settings
+        remove_record "$(record_path "$1")" "$record"
         die 1 "$2; closed the terminal it had started ($address)"
     fi
     die 1 "$2; could not close the terminal it had started ($address): $hc_problem; close it with hc kill $address, then hc rm $address"
@@ -750,10 +820,14 @@ hc_abandon() {
 hc_start() {
     local name=$1 worktree=$3 expected kind pattern='^t[0-9]+$'
     shift 3
+    unused_settings=
     hc_call run --bg --json --name "$name" --cwd "$worktree" --no-notify --outlive-parent \
         --label "squad-coordinator=$HC_TERMINAL_ID" -- "$hc_program" "$@"
     if [ "$rc" -ne 0 ]; then
-        [ "$(hc_error_kind)" != name_taken ] || die 4 "a terminal named '$name' already exists; choose another name"
+        if [ "$(hc_error_kind)" = name_taken ]; then
+            unused_settings=$settings
+            die 4 "a terminal named '$name' already exists; choose another name"
+        fi
         die 1 "hc run failed ($(hc_error_kind)): $(error_message); the role may be running all the same: check hc ls --all before launching again"
     fi
     hc_address=$(json '.address') && [[ $hc_address =~ $pattern ]] ||
@@ -1002,25 +1076,21 @@ sandbox_preflight() {
     esac
 }
 
-# Print the settings path for agent $1: ~/.config/skad-squad/sandbox/<name>.json, outside every folder
-# a sandboxed role can write (names are unique among live Herdr agents; hc's files are <name>.hc.json).
-# Herdr types the argv into the pane's shell, so there the path must need no quoting; hc passes it as it
-# is. The folder is created 0700; anything but a regular file at the path, or a symlinked folder, is refused.
-sandbox_settings_path() {
-    local directory="$HOME/.config/skad-squad/sandbox" file path pattern='^/[A-Za-z0-9._/+@:-]+$'
-    file=$(agent_file "$1")
+# Print the physical path of the settings folder, ~/.config/skad-squad/sandbox, outside every folder a sandboxed
+# role can write; it is created 0700, and a symlink is refused. Herdr types the argv into the pane's shell, so
+# there the path of a settings file must need no quoting; hc passes it as it is. Checking the folder is enough:
+# write_sandbox_settings adds only a valid name and letters and digits.
+sandbox_settings_folder() {
+    local directory="$HOME/.config/skad-squad/sandbox" pattern='^/[A-Za-z0-9._/+@:-]+$'
     [ "$backend" = herdr ] || pattern='^/'
-    [[ $directory/$file =~ $pattern ]] ||
-        die 3 "the sandbox settings path $directory/$file needs shell quoting, but Herdr types it unquoted; HOME must have only letters, digits and ._/+@:-"
+    [[ $directory =~ $pattern ]] ||
+        die 3 "the sandbox settings folder $directory needs shell quoting, but Herdr types it unquoted; HOME must have only letters, digits and ._/+@:-"
     [ ! -L "$directory" ] || die 3 "the sandbox settings folder $directory is a symlink; make it a real folder outside every sandbox-writable folder"
     mkdir -p "$directory" && chmod 700 "$directory" || die 3 "cannot create the sandbox settings folder $directory"
-    path="$(cd "$directory" && pwd -P)/$file"
-    [[ $path =~ $pattern ]] ||
-        die 3 "the sandbox settings path $path needs shell quoting, but Herdr types it unquoted; use a settings folder whose path has only letters, digits and ._/+@:-"
-    if [ -L "$path" ] || { [ -e "$path" ] && [ ! -f "$path" ]; }; then
-        die 3 "$path exists and is not a regular file; remove it after checking where it came from"
-    fi
-    printf '%s\n' "$path"
+    directory=$(cd "$directory" && pwd -P)
+    [[ $directory =~ $pattern ]] ||
+        die 3 "the sandbox settings folder $directory needs shell quoting, but Herdr types it unquoted; use a settings folder whose path has only letters, digits and ._/+@:-"
+    printf '%s\n' "$directory"
 }
 
 # Add the physical path of $1 to work_trees when it exists (missing, prunable work trees are skipped).
@@ -1110,27 +1180,41 @@ create_report() {
     [ -f "$1" ] && [ ! -L "$1" ] || die 3 "the report $1 is not a regular file"
 }
 
-# Write the settings atomically (0600): Bash sandboxed or refused (never unsandboxed), writes only to
-# the report file $2 and temp, never to the launch directory ($3), the repository's git dir ($4), common git dir ($5),
-# any of its work trees (the rest) or the settings folder (user allowWrite entries merge in); no network.
+# Write a settings file (0600) for agent $1 in folder $2, and set cmd_launch's settings to its path: Bash
+# sandboxed or refused (never unsandboxed), writes only to the report file $3 and temp, never to the launch
+# directory ($4), the repository's git dir ($5), common git dir ($6), any of its work trees (the rest) or the
+# settings folder (user allowWrite entries merge in); no network.
+# The file is new and unique to this launch, <name>.<random>.json (.hc.json for hc): two launches of one name
+# may both be here, and the same name may be live in Herdr, in hc and in another hc core.
 write_sandbox_settings() {
-    local path=$1 writable=$2 launch=$3 git_dir=$4 common_dir=$5 temporary trees='[]' tree
-    shift 5
+    local name=$1 folder=$2 writable=$3 launch=$4 git_dir=$5 common_dir=$6 temporary path trees='[]' tree
+    local pattern='^[A-Za-z0-9]{6}$'
+    shift 6
     for tree in "$@"; do
         trees=$(jq -n --argjson trees "$trees" --arg tree "$tree" '$trees + [$tree]') ||
-            die 3 "cannot write the sandbox settings $path"
+            die 3 "cannot write the sandbox settings of $name"
     done
-    temporary=$(mktemp "$(dirname "$path")/.sandbox.XXXXXX") || die 3 "cannot write the sandbox settings next to $path"
-    if ! jq -n --arg writable "$writable" --arg launch "$launch" --arg git_dir "$git_dir" --arg common_dir "$common_dir" \
-        --arg settings_dir "$(dirname "$path")" --argjson trees "$trees" \
+    temporary=$(mktemp "$folder/.sandbox.XXXXXX") || die 3 "cannot write the sandbox settings in $folder"
+    unused_settings=$temporary
+    [[ ${temporary##*.} =~ $pattern ]] || die 3 "mktemp gave an unexpected name: $temporary"
+    path="$folder/$name.${temporary##*.}.$(file_end)"
+    jq -n --arg writable "$writable" --arg launch "$launch" --arg git_dir "$git_dir" --arg common_dir "$common_dir" \
+        --arg settings_dir "$folder" --argjson trees "$trees" \
         '{sandbox: {enabled: true, failIfUnavailable: true, allowUnsandboxedCommands: false,
                     autoAllowBashIfSandboxed: true,
                     filesystem: {allowWrite: [$writable],
                                  denyWrite: ([$launch, $git_dir, $common_dir, $settings_dir] + $trees | unique)},
-                    network: {allowedDomains: []}}}' >"$temporary" || ! mv -f "$temporary" "$path"; then
+                    network: {allowedDomains: []}}}' >"$temporary" || die 3 "cannot write the sandbox settings $path"
+    # Nobody else can take this name now: the temporary file holds its random part until the rename.
+    if [ -e "$path" ] || [ -L "$path" ]; then
+        die 3 "$path already exists; launch again"
+    fi
+    unused_settings=$path
+    if ! mv -f "$temporary" "$path"; then
         rm -f "$temporary"
         die 3 "cannot write the sandbox settings $path"
     fi
+    settings=$path
 }
 
 # override_flag FLAG VALUE: in cmd_launch's args, set its flag_value to the template's value of FLAG, then
@@ -1288,16 +1372,16 @@ cmd_launch() {
     fi
     model=${model:-$template_model}
     effort=${effort:-$template_effort}
-    local settings=
+    local settings= settings_folder
     if [ -n "$sandbox_root" ]; then
         if [ "$kind" = claude ]; then
             sandbox_preflight "$role" "$template" ${args[@]+"${args[@]}"}
             check_report "$given_report" "$sandbox_root" "$report"
-            settings=$(sandbox_settings_path "$name") || exit $?
+            settings_folder=$(sandbox_settings_folder) || exit $?
             local work_trees=()
             list_work_trees "$worktree" "$common_dir"
             create_report "$report"
-            write_sandbox_settings "$settings" "$report" "$worktree" "$git_dir" "$common_dir" "$top" \
+            write_sandbox_settings "$name" "$settings_folder" "$report" "$worktree" "$git_dir" "$common_dir" "$top" \
                 ${work_trees[@]+"${work_trees[@]}"}
             args+=(--settings "$settings")
             note "sandbox settings for $name: $settings"
@@ -1310,7 +1394,8 @@ cmd_launch() {
     # The templates tell the role how to reach the coordinator in Herdr's words.
     [ "$backend" != hc ] || body=${body//herdr agent prompt/hc send}
 
-    local tab pane
+    # hc_abandon needs record: empty until there is one.
+    local tab pane not_ready= record=
     "${backend}_start" "$name" "$kind" "$worktree" ${args[@]+"${args[@]}"}
     note "started $name ($kind)"
 
@@ -1322,15 +1407,15 @@ cmd_launch() {
     if [ -z "$settings" ]; then
         text=$(printf '%s\nCoordinator ID: %s' "$text" "$coordinator_id")
     fi
-    # Recorded before the prompt: a role whose turn start was missed (exit 7) can still be collected.
-    local record
+    # Recorded before the prompt: a role whose turn start was missed (exit 7) can still be collected, and one
+    # blocked at startup (exit 6) closed with its settings file.
     record=$(jq -cn --arg name "$name" --arg role "$role" --arg kind "$kind" --arg workspace "$workspace_id" \
             --arg tab "$tab" --arg pane "$pane" --arg worktree "$worktree" --arg brief "$brief" \
             --arg report "$report" --arg coordinator "$coordinator_id" --arg model "$model" --arg effort "$effort" \
-            --arg settings "$settings" \
+            --arg settings "$settings" --arg session "$(core_session)" \
             '{name: $name, role: $role, kind: $kind, workspace: $workspace, tab: $tab, pane: $pane,
               worktree: $worktree, brief: $brief, report: $report, coordinator: $coordinator, model: $model, effort: $effort,
-              sandbox_settings: $settings}') ||
+              sandbox_settings: $settings, session: $session}') ||
         die 1 "cannot build the dispatch record"
     if ! write_record "$name" "$record"; then
         # The role is already running. Under Herdr this only costs collect; hc has no other proof that the
@@ -1338,9 +1423,7 @@ cmd_launch() {
         [ "$backend" != hc ] || hc_abandon "$name" "cannot write the dispatch record $(record_path "$name")"
         note "warning: cannot write the dispatch record $(record_path "$name"); squad collect will not work for $name, use squad wait and its report path"
     fi
-    if [ "$backend" = hc ]; then
-        hc_ready "$name"
-    fi
+    "${backend}_ready" "$name"
     "${backend}_submit" "$name" "$text" "the assignment"
     note "sent the assignment to $name"
     printf '%s\n' "$record"
@@ -1418,7 +1501,7 @@ cmd_collect() {
     positive_integer --lines "$lines"
     local name=${positional[0]} record report pane live_pane status code=0 total
     valid_name "$name"
-    record=$(record_path "$name")
+    record=$(find_record "$name")
     [ -f "$record" ] && [ ! -L "$record" ] ||
         die 5 "no dispatch record for $name (squad launch writes it); use squad wait and read its report by path"
     report=$(jq -er '.report' "$record" 2>/dev/null) && pane=$(jq -er '.pane' "$record" 2>/dev/null) ||
@@ -1643,15 +1726,36 @@ cmd_status() {
     esac
 }
 
-# After a successful close, drop the agent's sandbox settings and dispatch record: regular files only,
-# never a link.
+# Remove the record at $1 if it still says $2: a new launch of the name may have replaced it meanwhile. Compare and
+# delete are two steps, so a record written between them is lost: its role keeps running with its own settings, but
+# collect, and under hc every command, no longer knows it. Accepted: the gap is the start of one process.
+remove_record() {
+    if [ -n "$2" ] && [ -f "$1" ] && [ ! -L "$1" ] && [ "$(cat "$1")" = "$2" ]; then
+        rm -f "$1" || note "could not remove $1"
+    fi
+}
+
+# After role $1's tab or terminal $2 is gone, drop its record at $3, which said $4 before the close, and the
+# settings file that the record names: only a regular file, never a link, directly in the settings folder and
+# with a name that launch gives to this role's files (<name>.json before they were unique). A record of another
+# tab or terminal is not this role's: its role may still be running.
 remove_agent_files() {
-    local path
-    for path in "$HOME/.config/skad-squad/sandbox/$(agent_file "$1")" "$(record_path "$1")"; do
-        if [ -f "$path" ] && [ ! -L "$path" ]; then
+    local name=$1 closed=$2 record=$3 recorded=$4 folder="$HOME/.config/skad-squad/sandbox" path pattern
+    [ -n "$recorded" ] || return 0
+    if [ "$(printf '%s' "$recorded" | jq -r '.tab' 2>/dev/null)" != "$closed" ]; then
+        note "kept the dispatch record $record and its settings file: it is not of $closed"
+        return 0
+    fi
+    path=$(printf '%s' "$recorded" | jq -r '.sandbox_settings // empty' 2>/dev/null) || path=
+    if [ -n "$path" ] && [ ! -L "$folder" ] && folder=$(cd "$folder" 2>/dev/null && pwd -P); then
+        pattern="^$name[.]([A-Za-z0-9]{6}[.])?$(file_end)\$"
+        if [ "$path" != "$folder/${path##*/}" ] || [[ ! ${path##*/} =~ $pattern ]] || [ -L "$path" ]; then
+            note "kept $path: it is not a sandbox settings file of $name"
+        elif [ -f "$path" ]; then
             rm -f "$path" || note "could not remove $path"
         fi
-    done
+    fi
+    remove_record "$record" "$recorded"
 }
 
 cmd_close() {
@@ -1666,9 +1770,14 @@ cmd_close() {
     [ ${#positional[@]} -eq 1 ] || die 2 "usage: squad close <name>"
     local name=${positional[0]}
     valid_name "$name"
-    local tab
+    # Read before the close: from then on the name is free, and another launch may write its own record.
+    local tab record recorded=
+    record=$(find_record "$name")
+    if [ -f "$record" ] && [ ! -L "$record" ]; then
+        recorded=$(cat "$record") || recorded=
+    fi
     "${backend}_close" "$name"
-    remove_agent_files "$name"
+    remove_agent_files "$name" "$tab" "$record" "$recorded"
     printf 'closed %s %s\n' "$name" "$tab"
 }
 
