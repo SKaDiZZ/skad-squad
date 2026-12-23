@@ -133,6 +133,10 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# What the preflight learns about the coordinator, for launch: its workspace and its own ID.
+workspace_id=
+coordinator_id=
+
 call() {
     if [ -z "$err_file" ]; then
         err_file=$(mktemp "${TMPDIR:-/tmp}/squad.XXXXXX")
@@ -166,7 +170,7 @@ json() {
     printf '%s' "$out" | jq -er "$@" 2>/dev/null
 }
 
-preflight() {
+herdr_preflight() {
     [ "${HERDR_ENV:-}" = 1 ] ||
         die 3 "not inside a Herdr pane (HERDR_ENV != 1); use native dispatch (references/claude-code.md)"
     command -v jq >/dev/null 2>&1 || die 3 "jq is not on PATH"
@@ -188,6 +192,8 @@ preflight() {
         ! json '(.server // .) | .status == "running" and (.compatible == true or .compatible == "yes")' >/dev/null; then
         die 3 "the Herdr server is not running and compatible (herdr status server --json)"
     fi
+    workspace_id=$HERDR_WORKSPACE_ID
+    coordinator_id=$HERDR_PANE_ID
 }
 
 valid_name() {
@@ -299,10 +305,9 @@ write_record() {
     note "warning: cannot write the dispatch record $path; squad collect will not work for $1, use squad wait and its report path"
 }
 
-# Print the settled status and exit 0 (idle, done), 6 (blocked) or 124 (anything else).
+# Print $1's settled status $2 and exit 0 (idle, done), 6 (blocked) or 124 (anything else).
 finish_status() {
-    local status
-    status=$(json '.result.agent.agent_status') || die 1 "unexpected herdr response: $out"
+    local status=$2
     printf '%s\n' "$status"
     case $status in
         idle | done) exit 0 ;;
@@ -311,11 +316,200 @@ finish_status() {
     esac
 }
 
+# Refuse (exit 4) a name that an agent already has.
+herdr_check_name() {
+    local name=$1
+    call agent list
+    [ "$rc" -eq 0 ] || fail "agent list"
+    if printf '%s' "$out" | jq -e --arg name "$name" '[.result.agents[]? | select(.name == $name)] | length > 0' >/dev/null; then
+        die 4 "an agent named '$name' already exists; reuse it with squad prompt or choose another name"
+    fi
+}
+
+# herdr_start NAME KIND WORKTREE [ARGS...]: open a background tab in WORKTREE and start agent KIND with ARGS
+# there; return once it is ready for its first message. Sets cmd_launch's tab and pane.
+herdr_start() {
+    local name=$1 kind=$2 worktree=$3
+    shift 3
+    call tab create --workspace "$HERDR_WORKSPACE_ID" --cwd "$worktree" --label "$name" --no-focus
+    [ "$rc" -eq 0 ] || fail "tab create"
+    tab=$(json '.result.tab.tab_id') || die 1 "tab create returned no tab_id: $out"
+    if ! pane=$(json '.result.root_pane.pane_id'); then
+        if herdr tab close "$tab" >/dev/null 2>&1; then
+            die 1 "tab create returned no root pane: $out; closed the tab it had opened ($tab)"
+        fi
+        die 1 "tab create returned no root pane: $out; could not close the tab it had opened ($tab): check it and close it"
+    fi
+    note "opened tab $tab, pane $pane"
+
+    # agent_pane_busy: the new tab's shell is still starting and herdr started nothing, so try again
+    # in the same pane, every 0.25 s for about 10 s.
+    local retries=0
+    while :; do
+        call agent start "$name" --kind "$kind" --pane "$pane" --timeout 60000 -- "$@"
+        [ "$rc" -ne 0 ] && [ "$(error_code)" = agent_pane_busy ] && [ "$retries" -lt 40 ] || break
+        [ "$retries" -gt 0 ] || note "waiting for the shell in pane $pane to be ready"
+        retries=$((retries + 1))
+        sleep 0.25
+    done
+    if [ "$rc" -ne 0 ]; then
+        if [ "$(error_code)" = agent_not_ready ]; then
+            die 6 "$name is blocked at startup in tab $tab, pane $pane, and has not received the assignment; inspect it with squad read $name and ask the user before answering any dialog, then run squad close $name and launch again"
+        fi
+        local code message
+        code=$(error_code)
+        message=$(error_message)
+        if [ "$code" = agent_pane_busy ]; then
+            message="$message; the shell did not become ready in about 10 s"
+        fi
+        if herdr tab close "$tab" >/dev/null 2>&1; then
+            die 1 "agent start failed (${code:-exit $rc}): $message; closed the tab it had opened ($tab)"
+        fi
+        die 1 "agent start failed (${code:-exit $rc}): $message; could not close the tab it had opened ($tab): check it and close it"
+    fi
+}
+
+# Wait up to $2 ms for $1's turn to settle. Sets the caller's status, working when time runs out.
+herdr_settle() {
+    local name=$1 timeout=$2
+    call agent wait "$name" --timeout "$timeout"
+    if [ "$rc" -ne 0 ]; then
+        case $(error_code) in
+            *timeout*) status=working; return ;;
+        esac
+        fail "agent wait"
+    fi
+    status=$(json '.result.agent.agent_status') || die 1 "unexpected herdr response: $out"
+}
+
+# Submit $2 to $1 and wait up to $3 ms for that turn to settle, in one herdr call. Sets the caller's
+# status as herdr_settle does.
+herdr_submit_settle() {
+    local name=$1 text=$2 timeout=$3
+    call agent prompt "$name" "$text" --wait --timeout "$timeout"
+    if [ "$rc" -ne 0 ]; then
+        case $(error_code) in
+            agent_prompt_stalled) die 7 "the prompt did not start a turn within five seconds; check squad status $name, and if it is not working inspect it with squad read and resend only if it did not arrive" ;;
+            agent_blocked) die 6 "$name is blocked at a dialog; inspect it with squad read and ask the user" ;;
+            *timeout*) status=working; return ;;
+        esac
+        fail "agent prompt"
+    fi
+    status=$(json '.result.agent.agent_status') || die 1 "unexpected herdr response: $out"
+}
+
+# Set the caller's live_pane to the pane where agent $1 runs.
+herdr_live_pane() {
+    local name=$1
+    call agent get "$name"
+    [ "$rc" -eq 0 ] || fail "agent get"
+    live_pane=$(json '.result.agent.pane_id') || die 1 "agent get returned no pane_id: $out"
+}
+
+# Print agent $1's recent output: $3 lines of source $2.
+herdr_read() {
+    local name=$1 source=$2 lines=$3
+    call agent read "$name" --source "$source" --lines "$lines"
+    [ "$rc" -eq 0 ] || fail "agent read"
+    local text
+    if text=$(json '.result.read.text'); then
+        printf '%s\n' "$text"
+    else
+        printf '%s\n' "$out"
+    fi
+}
+
+# Print the status row of agent $1 or, without a name, of every named agent in the workspace.
+herdr_status() {
+    local row='[.name, .agent_status, .tab_id, .pane_id] | map(. // "") | @tsv'
+    if [ $# -eq 0 ]; then
+        call agent list
+        [ "$rc" -eq 0 ] || fail "agent list"
+        printf '%s' "$out" | jq -r --arg workspace "$HERDR_WORKSPACE_ID" \
+            ".result.agents[]? | select(.workspace_id == \$workspace and .name != null) | $row" ||
+            die 1 "unexpected herdr response: $out"
+        return
+    fi
+    call agent get "$1"
+    [ "$rc" -eq 0 ] || fail "agent get"
+    json ".result.agent | $row" || die 1 "unexpected herdr response: $out"
+}
+
+# Without a live agent of that name (e.g. after agent_not_ready), close the unique tab of the
+# coordinator's workspace labelled with the name; never the coordinator's own tab. Sets tab as herdr_close does.
+herdr_close_labelled() {
+    local name=$1 tabs count attempt=0
+    call tab list --workspace "$HERDR_WORKSPACE_ID"
+    [ "$rc" -eq 0 ] || fail "tab list"
+    tabs=$(printf '%s' "$out" | jq -c --arg workspace "$HERDR_WORKSPACE_ID" --arg name "$name" \
+        '[.result.tabs[]? | select(.workspace_id == $workspace and .label == $name) | .tab_id]') ||
+        die 1 "unexpected herdr response: $out"
+    count=$(printf '%s' "$tabs" | jq 'length')
+    [ "$count" -gt 0 ] ||
+        die 5 "no live agent named $name and no tab labelled $name in workspace $HERDR_WORKSPACE_ID"
+    if printf '%s' "$tabs" | jq -e --arg own "$HERDR_TAB_ID" 'index($own) != null' >/dev/null; then
+        die 4 "refusing to close $name: the coordinator's own tab $HERDR_TAB_ID is labelled $name"
+    fi
+    [ "$count" -eq 1 ] ||
+        die 4 "refusing to close $name: $count tabs in workspace $HERDR_WORKSPACE_ID are labelled $name ($(printf '%s' "$tabs" | jq -r 'join(", ")')); ask the user which one belongs to this dispatch"
+    tab=$(printf '%s' "$tabs" | jq -r '.[0]')
+    note "no live agent named $name; closing the tab labelled $name ($tab)"
+    call tab close "$tab"
+    [ "$rc" -eq 0 ] || fail "tab close"
+    while :; do
+        call tab list --workspace "$HERDR_WORKSPACE_ID"
+        [ "$rc" -eq 0 ] || fail "tab list"
+        if ! printf '%s' "$out" | jq -e --arg tab "$tab" '[.result.tabs[]? | select(.tab_id == $tab)] | length > 0' >/dev/null; then
+            break
+        fi
+        attempt=$((attempt + 1))
+        [ "$attempt" -lt 5 ] || die 1 "closed tab $tab but herdr tab list still shows it"
+        sleep 0.2
+    done
+}
+
+# Close the tab of agent $1 after checking that it is this dispatch's, and return once the agent is gone.
+# Sets cmd_close's tab to the closed one.
+herdr_close() {
+    local name=$1
+    call agent get "$name"
+    if [ "$rc" -ne 0 ]; then
+        case $(error_code) in
+            *not_found*) herdr_close_labelled "$name"; return ;;
+        esac
+        fail "agent get"
+    fi
+    local workspace label
+    tab=$(json '.result.agent.tab_id') || die 1 "agent get returned no tab_id: $out"
+    workspace=$(json '.result.agent.workspace_id') || die 1 "agent get returned no workspace_id: $out"
+    call tab get "$tab"
+    [ "$rc" -eq 0 ] || fail "tab get"
+    label=$(json '.result.tab.label') || label=
+    [ "$workspace" = "$HERDR_WORKSPACE_ID" ] ||
+        die 4 "refusing to close $name: it runs in workspace $workspace, not the coordinator's $HERDR_WORKSPACE_ID"
+    [ "$label" = "$name" ] ||
+        die 4 "refusing to close $name: tab $tab is labelled '$label', not '$name', so it is not from this dispatch"
+    [ "$tab" != "$HERDR_TAB_ID" ] || die 4 "refusing to close $name: tab $tab is the coordinator's own tab"
+    call tab close "$tab"
+    [ "$rc" -eq 0 ] || fail "tab close"
+    local attempt=0
+    while :; do
+        call agent list
+        [ "$rc" -eq 0 ] || fail "agent list"
+        if ! printf '%s' "$out" | jq -e --arg name "$name" '[.result.agents[]? | select(.name == $name)] | length > 0' >/dev/null; then
+            break
+        fi
+        attempt=$((attempt + 1))
+        [ "$attempt" -lt 5 ] || die 1 "closed tab $tab but $name is still listed by herdr agent list"
+        sleep 0.2
+    done
+}
+
 # Submit $2 to $1 and return only once herdr observed its turn start: working, or already
 # blocked or done. herdr first needs a state change within 5000 ms (agent_prompt_stalled), so
 # an agent still idle, or done from an earlier turn, does not match. No start within
 # $start_timeout ms exits 7; a blocked agent exits 6. $3 names what was sent, for messages.
-submit_started() {
+herdr_submit() {
     local name=$1 text=$2 what=$3 status retry
     retry="check squad status $name, and if it is not working inspect it with squad read and resend only if it did not arrive"
     call agent prompt "$name" "$text" --wait --until working --until blocked --until done --timeout "$start_timeout"
@@ -617,11 +811,7 @@ cmd_launch() {
             ;;
     esac
 
-    call agent list
-    [ "$rc" -eq 0 ] || fail "agent list"
-    if printf '%s' "$out" | jq -e --arg name "$name" '[.result.agents[]? | select(.name == $name)] | length > 0' >/dev/null; then
-        die 4 "an agent named '$name' already exists; reuse it with squad prompt or choose another name"
-    fi
+    herdr_check_name "$name"
 
     local template="$templates_dir/$template_prefix$role.md"
     [ -f "$template" ] || die 3 "missing template $template; run install.sh"
@@ -679,43 +869,8 @@ cmd_launch() {
     local body
     body=$(awk '/^---$/{if (++n == 2) {body = 1; next}} body && (started || NF) {started = 1; print}' "$template")
 
-    call tab create --workspace "$HERDR_WORKSPACE_ID" --cwd "$worktree" --label "$name" --no-focus
-    [ "$rc" -eq 0 ] || fail "tab create"
     local tab pane
-    tab=$(json '.result.tab.tab_id') || die 1 "tab create returned no tab_id: $out"
-    if ! pane=$(json '.result.root_pane.pane_id'); then
-        if herdr tab close "$tab" >/dev/null 2>&1; then
-            die 1 "tab create returned no root pane: $out; closed the tab it had opened ($tab)"
-        fi
-        die 1 "tab create returned no root pane: $out; could not close the tab it had opened ($tab): check it and close it"
-    fi
-    note "opened tab $tab, pane $pane"
-
-    # agent_pane_busy: the new tab's shell is still starting and herdr started nothing, so try again
-    # in the same pane, every 0.25 s for about 10 s.
-    local retries=0
-    while :; do
-        call agent start "$name" --kind "$kind" --pane "$pane" --timeout 60000 -- ${args[@]+"${args[@]}"}
-        [ "$rc" -ne 0 ] && [ "$(error_code)" = agent_pane_busy ] && [ "$retries" -lt 40 ] || break
-        [ "$retries" -gt 0 ] || note "waiting for the shell in pane $pane to be ready"
-        retries=$((retries + 1))
-        sleep 0.25
-    done
-    if [ "$rc" -ne 0 ]; then
-        if [ "$(error_code)" = agent_not_ready ]; then
-            die 6 "$name is blocked at startup in tab $tab, pane $pane, and has not received the assignment; inspect it with squad read $name and ask the user before answering any dialog, then run squad close $name and launch again"
-        fi
-        local code message
-        code=$(error_code)
-        message=$(error_message)
-        if [ "$code" = agent_pane_busy ]; then
-            message="$message; the shell did not become ready in about 10 s"
-        fi
-        if herdr tab close "$tab" >/dev/null 2>&1; then
-            die 1 "agent start failed (${code:-exit $rc}): $message; closed the tab it had opened ($tab)"
-        fi
-        die 1 "agent start failed (${code:-exit $rc}): $message; could not close the tab it had opened ($tab): check it and close it"
-    fi
+    herdr_start "$name" "$kind" "$worktree" ${args[@]+"${args[@]}"}
     note "started $name ($kind)"
 
     local text
@@ -724,20 +879,20 @@ cmd_launch() {
     # A sandboxed role cannot reach Herdr's socket, so it gets no Coordinator ID: it returns its summary
     # or Question in its final response and report file, and the coordinator waits with squad wait.
     if [ -z "$settings" ]; then
-        text=$(printf '%s\nCoordinator ID: %s' "$text" "$HERDR_PANE_ID")
+        text=$(printf '%s\nCoordinator ID: %s' "$text" "$coordinator_id")
     fi
     # Recorded before the prompt: a role whose turn start was missed (exit 7) can still be collected.
     local record
-    record=$(jq -cn --arg name "$name" --arg role "$role" --arg kind "$kind" --arg workspace "$HERDR_WORKSPACE_ID" \
+    record=$(jq -cn --arg name "$name" --arg role "$role" --arg kind "$kind" --arg workspace "$workspace_id" \
             --arg tab "$tab" --arg pane "$pane" --arg worktree "$worktree" --arg brief "$brief" \
-            --arg report "$report" --arg coordinator "$HERDR_PANE_ID" --arg model "$model" --arg effort "$effort" \
+            --arg report "$report" --arg coordinator "$coordinator_id" --arg model "$model" --arg effort "$effort" \
             --arg settings "$settings" \
             '{name: $name, role: $role, kind: $kind, workspace: $workspace, tab: $tab, pane: $pane,
               worktree: $worktree, brief: $brief, report: $report, coordinator: $coordinator, model: $model, effort: $effort,
               sandbox_settings: $settings}') ||
         die 1 "cannot build the dispatch record"
     write_record "$name" "$record"
-    submit_started "$name" "$text" "the assignment"
+    herdr_submit "$name" "$text" "the assignment"
     note "sent the assignment to $name"
     printf '%s\n' "$record"
 }
@@ -771,20 +926,13 @@ cmd_prompt() {
         positive_integer --timeout "$timeout"
     fi
     if [ "$wait" -eq 0 ]; then
-        submit_started "$name" "$text" "the prompt"
+        herdr_submit "$name" "$text" "the prompt"
         note "prompted $name"
         return
     fi
-    call agent prompt "$name" "$text" --wait --timeout "${timeout:-$default_timeout}"
-    if [ "$rc" -ne 0 ]; then
-        case $(error_code) in
-            agent_prompt_stalled) die 7 "the prompt did not start a turn within five seconds; check squad status $name, and if it is not working inspect it with squad read and resend only if it did not arrive" ;;
-            agent_blocked) die 6 "$name is blocked at a dialog; inspect it with squad read and ask the user" ;;
-            *timeout*) printf 'working\n'; exit 124 ;;
-        esac
-        fail "agent prompt"
-    fi
-    finish_status "$name"
+    local status
+    herdr_submit_settle "$name" "$text" "${timeout:-$default_timeout}"
+    finish_status "$name" "$status"
 }
 
 cmd_wait() {
@@ -800,14 +948,9 @@ cmd_wait() {
     [ ${#positional[@]} -eq 1 ] || die 2 "usage: squad wait [--timeout MS] <name>"
     positive_integer --timeout "$timeout"
     valid_name "${positional[0]}"
-    call agent wait "${positional[0]}" --timeout "$timeout"
-    if [ "$rc" -ne 0 ]; then
-        case $(error_code) in
-            *timeout*) printf 'working\n'; exit 124 ;;
-        esac
-        fail "agent wait"
-    fi
-    finish_status "${positional[0]}"
+    local status
+    herdr_settle "${positional[0]}" "$timeout"
+    finish_status "${positional[0]}" "$status"
 }
 
 cmd_collect() {
@@ -836,9 +979,7 @@ cmd_collect() {
         [ -z "$status" ] || printf '%s\n' "$status"
         exit "$code"
     fi
-    call agent get "$name"
-    [ "$rc" -eq 0 ] || fail "agent get"
-    live_pane=$(json '.result.agent.pane_id') || die 1 "agent get returned no pane_id: $out"
+    herdr_live_pane "$name"
     [ "$live_pane" = "$pane" ] ||
         die 4 "$name runs in pane $live_pane, but the last launch recorded $pane: it is not that dispatch; read its report by path"
     if [ ! -s "$report" ] || [ "$record" -nt "$report" ]; then
@@ -1031,14 +1172,7 @@ cmd_read() {
         *) die 2 "unknown source '$source': use visible, recent, recent-unwrapped or detection" ;;
     esac
     valid_name "${positional[0]}"
-    call agent read "${positional[0]}" --source "$source" --lines "$lines"
-    [ "$rc" -eq 0 ] || fail "agent read"
-    local text
-    if text=$(json '.result.read.text'); then
-        printf '%s\n' "$text"
-    else
-        printf '%s\n' "$out"
-    fi
+    herdr_read "${positional[0]}" "$source" "$lines"
 }
 
 cmd_status() {
@@ -1050,58 +1184,14 @@ cmd_status() {
             *) positional+=("$1"); shift ;;
         esac
     done
-    local row='[.name, .agent_status, .tab_id, .pane_id] | map(. // "") | @tsv'
     case ${#positional[@]} in
-        0)
-            call agent list
-            [ "$rc" -eq 0 ] || fail "agent list"
-            printf '%s' "$out" | jq -r --arg workspace "$HERDR_WORKSPACE_ID" \
-                ".result.agents[]? | select(.workspace_id == \$workspace and .name != null) | $row" ||
-                die 1 "unexpected herdr response: $out"
-            ;;
+        0) herdr_status ;;
         1)
             valid_name "${positional[0]}"
-            call agent get "${positional[0]}"
-            [ "$rc" -eq 0 ] || fail "agent get"
-            json ".result.agent | $row" || die 1 "unexpected herdr response: $out"
+            herdr_status "${positional[0]}"
             ;;
         *) die 2 "usage: squad status [<name>]" ;;
     esac
-}
-
-# Without a live agent of that name (e.g. after agent_not_ready), close the unique tab of the
-# coordinator's workspace labelled with the name; never the coordinator's own tab.
-close_labelled_tab() {
-    local name=$1 tabs count tab attempt=0
-    call tab list --workspace "$HERDR_WORKSPACE_ID"
-    [ "$rc" -eq 0 ] || fail "tab list"
-    tabs=$(printf '%s' "$out" | jq -c --arg workspace "$HERDR_WORKSPACE_ID" --arg name "$name" \
-        '[.result.tabs[]? | select(.workspace_id == $workspace and .label == $name) | .tab_id]') ||
-        die 1 "unexpected herdr response: $out"
-    count=$(printf '%s' "$tabs" | jq 'length')
-    [ "$count" -gt 0 ] ||
-        die 5 "no live agent named $name and no tab labelled $name in workspace $HERDR_WORKSPACE_ID"
-    if printf '%s' "$tabs" | jq -e --arg own "$HERDR_TAB_ID" 'index($own) != null' >/dev/null; then
-        die 4 "refusing to close $name: the coordinator's own tab $HERDR_TAB_ID is labelled $name"
-    fi
-    [ "$count" -eq 1 ] ||
-        die 4 "refusing to close $name: $count tabs in workspace $HERDR_WORKSPACE_ID are labelled $name ($(printf '%s' "$tabs" | jq -r 'join(", ")')); ask the user which one belongs to this dispatch"
-    tab=$(printf '%s' "$tabs" | jq -r '.[0]')
-    note "no live agent named $name; closing the tab labelled $name ($tab)"
-    call tab close "$tab"
-    [ "$rc" -eq 0 ] || fail "tab close"
-    while :; do
-        call tab list --workspace "$HERDR_WORKSPACE_ID"
-        [ "$rc" -eq 0 ] || fail "tab list"
-        if ! printf '%s' "$out" | jq -e --arg tab "$tab" '[.result.tabs[]? | select(.tab_id == $tab)] | length > 0' >/dev/null; then
-            break
-        fi
-        attempt=$((attempt + 1))
-        [ "$attempt" -lt 5 ] || die 1 "closed tab $tab but herdr tab list still shows it"
-        sleep 0.2
-    done
-    remove_agent_files "$name"
-    printf 'closed %s %s\n' "$name" "$tab"
 }
 
 # After a successful close, drop the agent's sandbox settings and dispatch record: regular files only,
@@ -1127,37 +1217,8 @@ cmd_close() {
     [ ${#positional[@]} -eq 1 ] || die 2 "usage: squad close <name>"
     local name=${positional[0]}
     valid_name "$name"
-    call agent get "$name"
-    if [ "$rc" -ne 0 ]; then
-        case $(error_code) in
-            *not_found*) close_labelled_tab "$name"; return ;;
-        esac
-        fail "agent get"
-    fi
-    local tab workspace label
-    tab=$(json '.result.agent.tab_id') || die 1 "agent get returned no tab_id: $out"
-    workspace=$(json '.result.agent.workspace_id') || die 1 "agent get returned no workspace_id: $out"
-    call tab get "$tab"
-    [ "$rc" -eq 0 ] || fail "tab get"
-    label=$(json '.result.tab.label') || label=
-    [ "$workspace" = "$HERDR_WORKSPACE_ID" ] ||
-        die 4 "refusing to close $name: it runs in workspace $workspace, not the coordinator's $HERDR_WORKSPACE_ID"
-    [ "$label" = "$name" ] ||
-        die 4 "refusing to close $name: tab $tab is labelled '$label', not '$name', so it is not from this dispatch"
-    [ "$tab" != "$HERDR_TAB_ID" ] || die 4 "refusing to close $name: tab $tab is the coordinator's own tab"
-    call tab close "$tab"
-    [ "$rc" -eq 0 ] || fail "tab close"
-    local attempt=0
-    while :; do
-        call agent list
-        [ "$rc" -eq 0 ] || fail "agent list"
-        if ! printf '%s' "$out" | jq -e --arg name "$name" '[.result.agents[]? | select(.name == $name)] | length > 0' >/dev/null; then
-            break
-        fi
-        attempt=$((attempt + 1))
-        [ "$attempt" -lt 5 ] || die 1 "closed tab $tab but $name is still listed by herdr agent list"
-        sleep 0.2
-    done
+    local tab
+    herdr_close "$name"
     remove_agent_files "$name"
     printf 'closed %s %s\n' "$name" "$tab"
 }
@@ -1176,7 +1237,7 @@ main() {
         launch | prompt | wait | collect | read | status | close) ;;
         *) usage >&2; die 2 "unknown command: $command" ;;
     esac
-    preflight
+    herdr_preflight
     "cmd_$command" "$@"
 }
 
