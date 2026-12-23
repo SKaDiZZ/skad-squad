@@ -848,6 +848,51 @@ exec "{real_git}" "$@"''')
     check(closed_tab and result.returncode == 1 and "could not close the tab" in result.stderr,
           "agent start failure → created tab closed (or reported if it cannot be), exit 1")
 
+    # A new tab's shell needs a moment before herdr can start an agent in it: agent_pane_busy is retried.
+    # `sleep` is stubbed to record its argument, so these cases take no real time.
+    sleep_bin, sleep_log = base / "sleep bin", base / "sleep.log"
+    sleep_bin.mkdir()
+    stub(sleep_bin / "sleep", 'printf "%s\\n" "$1" >>"$FAKE_SLEEP_LOG"')
+    busy = herdr_error("agent_pane_busy", "agent target pane w1:p9 is not an available shell")
+    def launch_starts(*starts, **scenario):
+        sleep_log.write_text("")
+        result, calls = run("launch", "planner", "task-planner", str(worktree), str(brief),
+                            scenario=dict(scenario, **{"agent start": list(starts)}),
+                            extra_env={"PATH": os.pathsep.join([str(sleep_bin), env["PATH"]]), "FAKE_SLEEP_LOG": str(sleep_log)})
+        return result, calls, [float(line) for line in sleep_log.read_text().splitlines()]
+    agent_started = ok({"type": "agent_started", "agent": {"name": "task-planner"}, "argv": []})
+    first, first_calls, first_sleeps = launch_starts(agent_started)
+    result, calls, sleeps = launch_starts(busy, busy, agent_started)
+    starts = called(calls, "agent", "start")
+    check(first.returncode == 0 and not first_sleeps and result.returncode == 0 and result.stdout == first.stdout
+          and len(starts) == 3 and [c for i, c in enumerate(calls) if c not in calls[:i]] == first_calls
+          and len(called(calls, "tab", "create")) == 1 and sleeps == [0.25, 0.25]
+          and len(result.stderr.splitlines()) <= len(first.stderr.splitlines()) + 1,
+          "agent_pane_busy, then started → same pane retried every 0.25 s, launch goes on as usual with one note at most")
+
+    result, calls, sleeps = launch_starts(busy)
+    closed_tab = (result.returncode == 1 and called(calls, "tab", "close") == [["tab", "close", "w1:t9"]]
+                  and "did not become ready" in result.stderr and "10 s" in result.stderr
+                  and "closed the tab" in result.stderr and not called(calls, "agent", "prompt"))
+    check(closed_tab and len(called(calls, "tab", "create")) == 1 and 9 <= sum(sleeps) <= 11
+          and len(called(calls, "agent", "start")) == len(sleeps) + 1,
+          "agent_pane_busy for about 10 s → tab closed, exit 1, says the shell did not become ready")
+    result, calls, sleeps = launch_starts(busy, **{"tab close": herdr_error("tab_busy")})
+    check(result.returncode == 1 and "did not become ready" in result.stderr and "could not close the tab" in result.stderr,
+          "agent_pane_busy to the end and the tab cannot be closed → reported, exit 1")
+
+    for before in ((), (busy, busy)):
+        label = f"after {len(before)} busy answers"
+        result, calls, sleeps = launch_starts(*before, herdr_error("agent_not_ready", "startup dialog"))
+        check(result.returncode == 6 and len(called(calls, "agent", "start")) == len(before) + 1
+              and not called(calls, "tab", "close") and not called(calls, "agent", "prompt"),
+              f"agent_not_ready {label} → not retried, exit 6, tab kept")
+        result, calls, sleeps = launch_starts(*before, herdr_error("agent_start_failed"))
+        check(result.returncode == 1 and len(called(calls, "agent", "start")) == len(before) + 1
+              and called(calls, "tab", "close") == [["tab", "close", "w1:t9"]] and "agent_start_failed" in result.stderr
+              and "did not become ready" not in result.stderr,
+              f"another start error {label} → not retried, tab closed, exit 1")
+
     result, calls = run("launch", "planner", "task-planner", str(worktree), str(brief), scenario={
         "tab create": ok({"type": "tab_created", "tab": {"tab_id": "w1:t9", "label": "task-planner"}, "root_pane": {}})})
     no_pane = (result.returncode == 1 and called(calls, "tab", "close") == [["tab", "close", "w1:t9"]]
