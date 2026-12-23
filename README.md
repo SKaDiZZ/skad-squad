@@ -19,7 +19,7 @@ deploys or touches your tracker without you.
 
 ## Quick start
 
-Requirements: Linux (with bubblewrap and socat) or macOS, Git, Python 3.9+, `jq`, [Claude Code](https://code.claude.com/docs/en/setup),
+Requirements: Linux or WSL2 (with bubblewrap and socat) or macOS, Git, Python 3.9+, `jq`, [Claude Code](https://code.claude.com/docs/en/setup),
 the [Superpowers](https://github.com/obra/superpowers#installation) plugin and
 [Herdr](https://herdr.dev) 0.8+.
 

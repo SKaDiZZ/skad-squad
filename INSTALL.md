@@ -12,6 +12,12 @@ failed steps; preserve existing files and approvals. Every command block is
 self-contained. If using another stable checkout path, replace `~/skad-squad`
 in every command below; never use `/tmp` or a worktree for methodology symlinks.
 
+**Windows:** use WSL2 and follow every step inside the distro. Native Windows and WSL1 have no
+Claude Code sandbox, so planner and reviewer cannot start there (`wsl -l -v` shows the version;
+`wsl --set-version <distro> 2` upgrades). Install bubblewrap and socat in the distro (step 1),
+clone into the Linux home (`~/skad-squad`, not `/mnt/c/...`: Windows drives are slow and outside
+the Linux permissions model), and run Claude Code and Herdr inside WSL.
+
 1. **Check the two bootstrap tools:** `git --version && python3 --version`
    (Python 3.9+). If missing, ask before installing [Git](https://git-scm.com/downloads/)
    or [Python](https://www.python.org/downloads/).
