@@ -185,7 +185,7 @@ check(all(fragment in temp_bullet for fragment in (
           "follows such a link, even a dangling one", "can also swap a file you created there for such a link",
           "creating a new file exclusively (not with the Write or Edit tools) and filling it in that same step",
           "never with a plain redirect to a fixed name", "never write to it again by name",
-          "Prefer `mktemp -u`", "`set -C` before `>`", "`f=$(mktemp -u) && (set -C; cmd >\"$f\")`",
+          "Prefer `mktemp -u`", "`set -C` before `>`", "`f=$(mktemp -u \"${TMPDIR:-/tmp}/ss.XXXXXX\") && (set -C; cmd >\"$f\")`",
           "still opens an existing fifo or device", "not `tee`",
           "not in a subfolder such as a session's scratchpad",
           "(`/tmp/claude`, `~/.claude/debug`, `~/.npm/_logs`)"))
@@ -198,7 +198,7 @@ temp_rule = " ".join(roles_text.split("## Temp files", 1)[-1].split())
 check(all(fragment in temp_rule for fragment in (
           "untrusted at all times", "Keep briefs, records and reports out of it", "never run scripts from it",
           "creating a new file exclusively, directly in `TMPDIR`, and filling it in that same step",
-          "`f=$(mktemp -u) && (set -C; cmd >\"$f\")`", "Never use the Write or Edit tools, a fixed name or a subfolder",
+          "`f=$(mktemp -u \"${TMPDIR:-/tmp}/ss.XXXXXX\") && (set -C; cmd >\"$f\")`", "Never use the Write or Edit tools, a fixed name or a subfolder",
           "never write to the file again by name", "`/tmp/claude`, `~/.claude/debug` and `~/.npm/_logs`")),
       "roles.md: every coordinator reads the short temp-file rule")
 codex = (root / "skills/skad-squad/references/codex.md").read_text()

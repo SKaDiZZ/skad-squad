@@ -736,8 +736,9 @@ with tempfile.TemporaryDirectory(prefix="squad-test-") as temporary, \
                     for role in ("planner", "reviewer")]
         check(all(refused_before_tab(result, calls, *words) for result, calls in outcomes),
               f"{label}: planner and reviewer refused with exit 3 before any tab, no settings written")
+    macos_path = sandbox_path("Darwin", "sandbox-exec")
     macos, macos_calls = run("launch", "planner", "task-planner", str(worktree), str(brief),
-                             extra_env={"PATH": sandbox_path("Darwin", "sandbox-exec")})
+                             extra_env={"PATH": macos_path})
     rest, values = settings_split(agent_args(called(macos_calls, "agent", "start"), "task-planner", "claude") or [])
     unsandboxed = {role: run("launch", role, f"task-{role}", str(worktree), str(brief),
                              extra_env={"PATH": sandbox_path("Linux")})
@@ -747,6 +748,20 @@ with tempfile.TemporaryDirectory(prefix="squad-test-") as temporary, \
                   and agent_args(called(calls, "agent", "start"), f"task-{role}", "claude") == template_parts(role)[1]
                   for role, (result, calls) in unsandboxed.items()),
           "macOS with sandbox-exec launches the planner sandboxed; implementers launch unchanged without any sandbox tool")
+    # Bash 3.2 on macOS cannot make a heredoc in the sandbox; zsh can. The Linux cases compare the whole file without env.
+    macos_settings = {}
+    for role in ("planner", "reviewer"):
+        for shell in ("/bin/bash", "/bin/zsh"):
+            macos_report = state / f"macos-{role}-{os.path.basename(shell)}-report.md"
+            result, calls = run("launch", role, f"macos-{role}", "--report", str(macos_report), str(worktree), str(brief),
+                                extra_env={"PATH": macos_path, "SHELL": shell})
+            values = settings_split(agent_args(called(calls, "agent", "start"), f"macos-{role}", "claude") or [])[1]
+            macos_settings[role, shell] = (result.returncode == 0 and len(values) == 1 and load_settings(values[0]) == dict(
+                expected_settings(macos_report, *work_trees, worktree_git_dir, common_dir, sandbox_real),
+                env={"CLAUDE_CODE_SHELL": "/bin/zsh"}))
+    check(all(macos_settings.values()),
+          "macOS: the settings also make the role's Bash tool use /bin/zsh, whatever the user's shell, and allow no other "
+          f"write than on Linux: {macos_settings}")
     clear_sandbox_dir()
 
     unsafe_templates = base / "unsafe templates"

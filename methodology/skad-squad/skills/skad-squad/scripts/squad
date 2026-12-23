@@ -77,7 +77,8 @@ Commands:
       a template with --settings, --add-dir, a bypass flag, --mcp-config, --plugin-dir
       or anything but one --setting-sources user, a settings path that would need shell
       quoting, and a symlinked settings folder. When another launch takes the name
-      meanwhile, it exits 4 and removes only its own tab and settings file.
+      meanwhile, it exits 4 (1 when Herdr cannot say who has the name) and removes only
+      its own tab and settings file.
       Returns once herdr observes the role's turn
       start (working, or already blocked or done), so a following wait settles only when
       that turn ends. Prints one JSON line, with the effective model and effort and the
@@ -1186,6 +1187,8 @@ create_report() {
 # settings folder (user allowWrite entries merge in); no network.
 # The file is new and unique to this launch, <name>.<random>.json (.hc.json for hc): two launches of one name
 # may both be here, and the same name may be live in Herdr, in hc and in another hc core.
+# On macOS the Bash tool also gets /bin/zsh: the heredocs of Bash 3.2 there ignore TMPDIR, so they fail in the
+# sandbox and a role whose user has bash could not write its report. Nothing more becomes writable.
 write_sandbox_settings() {
     local name=$1 folder=$2 writable=$3 launch=$4 git_dir=$5 common_dir=$6 temporary path trees='[]' tree
     local pattern='^[A-Za-z0-9]{6}$'
@@ -1199,12 +1202,13 @@ write_sandbox_settings() {
     [[ ${temporary##*.} =~ $pattern ]] || die 3 "mktemp gave an unexpected name: $temporary"
     path="$folder/$name.${temporary##*.}.$(file_end)"
     jq -n --arg writable "$writable" --arg launch "$launch" --arg git_dir "$git_dir" --arg common_dir "$common_dir" \
-        --arg settings_dir "$folder" --argjson trees "$trees" \
+        --arg settings_dir "$folder" --argjson trees "$trees" --arg system "$(uname -s)" \
         '{sandbox: {enabled: true, failIfUnavailable: true, allowUnsandboxedCommands: false,
                     autoAllowBashIfSandboxed: true,
                     filesystem: {allowWrite: [$writable],
                                  denyWrite: ([$launch, $git_dir, $common_dir, $settings_dir] + $trees | unique)},
-                    network: {allowedDomains: []}}}' >"$temporary" || die 3 "cannot write the sandbox settings $path"
+                    network: {allowedDomains: []}}}
+         + (if $system == "Darwin" then {env: {CLAUDE_CODE_SHELL: "/bin/zsh"}} else {} end)' >"$temporary" || die 3 "cannot write the sandbox settings $path"
     # Nobody else can take this name now: the temporary file holds its random part until the rename.
     if [ -e "$path" ] || [ -L "$path" ]; then
         die 3 "$path already exists; launch again"

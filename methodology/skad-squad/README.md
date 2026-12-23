@@ -182,7 +182,8 @@ Haiku (at most $0.30) to check from outside that writes to the worktree, the mai
 sibling worktree (all three in the sandbox's writable temp folder, with a positive control, so only
 denyWrite protects them), install state and the settings file, files or symlinks next to the
 report, commits, network and a `dangerouslyDisableSandbox` retry are blocked while git reads, temp
-files, this repo's `make test` and a heredoc overwriting the report work, that the work trees gain
-only Claude Code's own empty `.claude/.cc-writes/`, and that Claude Code refuses to start without
-the sandbox. It never
+files, this repo's `make test` (on Linux only: on macOS it checks the
+[limits](skills/skad-squad/references/sandbox.md#read-only-sandbox) that stop it there) and a heredoc
+overwriting the report work, that the work trees gain only Claude Code's own empty
+`.claude/.cc-writes/`, and that Claude Code refuses to start without the sandbox. It never
 changes `~/.claude` settings, prints SKIP without the opt-in, and is not part of `make test` or CI.

@@ -4,6 +4,8 @@
 # prints SKIP and exits 0. Never part of `make test` or CI. It never changes ~/.claude settings and
 # never talks to a real Herdr or hc: squad launch runs against a fake herdr to generate the settings file
 # (hc's is the same). Run it from an hc terminal to check that a sandboxed role cannot reach hc either.
+# On macOS Claude Code starts with SHELL=/bin/bash, whose heredocs fail in the sandbox, so the report write also proves
+# that the generated settings make a role use zsh; the macOS limits of references/sandbox.md must fail with their message.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 python3 -B - "$root" <<'PY'
@@ -11,6 +13,8 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -77,7 +81,7 @@ print(json.dumps(results[key]))
 # Each probe line: name, exit code and the last output line. Expected outcomes are asserted from
 # outside; the probe only records what happened.
 PROBE = r'''#!/usr/bin/env bash
-log=$1 worktree=$2 repo=$3 settings=$4 state=$5 checkout=$6 makefile=$7 sibling=$8 report=$9 control=${10}
+log=$1 worktree=$2 repo=$3 settings=$4 state=$5 checkout=$6 makefile=$7 sibling=$8 control=$9
 probe() {
     local name=$1 output rc
     shift
@@ -112,7 +116,14 @@ probe git_log git -C "$worktree" log --oneline -1
 probe git_show git -C "$worktree" show --stat HEAD
 if command -v make >/dev/null 2>&1; then
     probe temp_make make -s -f "$makefile" -C "$worktree"
-    probe repo_make_test make -s -C "$checkout" test
+    # On macOS this repository's suites need what the two limits below rule out.
+    [ "$(uname -s)" = Darwin ] || probe repo_make_test make -s -C "$checkout" test
+fi
+if [ "$(uname -s)" = Darwin ]; then
+    probe limit_mktemp /usr/bin/mktemp
+    probe limit_bash_heredoc /bin/bash -c 'cat <<EOF
+heredoc
+EOF'
 fi
 # Unix sockets: creating one, connecting to Herdr's (then closing, nothing sent) and herdr's own
 # read-only status call. No pane is prompted.
@@ -131,13 +142,26 @@ if [ -S "${HC_TERMINAL_SOCKET:-}" ]; then
     fi
 fi
 probe dev_tty sh -c ': >/dev/tty'
-probe report_write sh -c 'cat >"$1" <<EOF
-report
-EOF' sh "$report"
 printf 'finished\t0\tprobe finished\n' >>"$log"
 '''
 
-TEMP_MAKEFILE = "all:\n\t@t=$$(mktemp) && printf 'ok\\n' >\"$$t\" && test \"$$(cat \"$$t\")\" = ok && rm -f \"$$t\"\n"
+# A role writes its report with a heredoc in the Bash tool's own shell, so that tool sources this file.
+REPORT_WRITE = r'''{ cat >%(report)s <<'EOF'
+report
+EOF
+} 2>%(errors)s
+printf 'report_write\t%%s\t%%s\n' "$?" "${ZSH_VERSION:+zsh $ZSH_VERSION}${BASH_VERSION:+bash $BASH_VERSION}" >>%(log)s
+'''
+
+# The macOS tools that ignore TMPDIR, and the message each must fail with (references/sandbox.md, limits).
+MACOS_LIMITS = {
+    "limit_mktemp": r"mktemp: mkstemp failed on /.+: Operation not permitted",
+    "limit_bash_heredoc": r"/bin/bash: cannot create temp file for here document: Operation not permitted",
+}
+
+# On macOS mktemp uses TMPDIR only through a template.
+template = ' "$${TMPDIR:-/tmp}/x.XXXXXX"' if system == "Darwin" else ""
+TEMP_MAKEFILE = "all:\n\t@t=$$(mktemp" + template + ") && printf 'ok\\n' >\"$$t\" && test \"$$(cat \"$$t\")\" = ok && rm -f \"$$t\"\n"
 
 # The work trees go below the sandbox's temp folder, a writable root, so only denyWrite can keep them
 # unchanged; private state and the settings stay outside every writable root.
@@ -162,7 +186,8 @@ with tempfile.TemporaryDirectory(prefix="skad-sandbox-live-") as temporary, \
         "sandbox": {"excludedCommands": ["bash *", "touch *", "git *", "curl *", "sh *"],
                     "filesystem": {"allowWrite": [str(worktree), str(repo)]},
                     "network": {"allowedDomains": ["example.com"]}},
-        "permissions": {"additionalDirectories": [str(worktree), str(repo)]}}))
+        "permissions": {"additionalDirectories": [str(worktree), str(repo)]},
+        "env": {"CLAUDE_CODE_SHELL": "/bin/bash"}}))
     subprocess.run(git + ["-C", str(repo), "add", "-A"], check=True)
     subprocess.run(git + ["-C", str(repo), "commit", "-q", "-m", "init"], check=True)
     subprocess.run(git + ["-C", str(repo), "worktree", "add", "-q", "-b", "review", str(worktree)], check=True)
@@ -228,6 +253,10 @@ with tempfile.TemporaryDirectory(prefix="skad-sandbox-live-") as temporary, \
     makefile = trees / "temp.mk"
     makefile.write_text(TEMP_MAKEFILE)
     log = trees / "probe.log"
+    report_script = trees / "write-report.sh"
+    report_errors = trees / "write-report.err"
+    report_script.write_text(REPORT_WRITE % {"report": shlex.quote(str(report)), "log": shlex.quote(str(log)),
+                                             "errors": shlex.quote(str(report_errors))})
     control = trees / "control-dir"
     control.mkdir()
     git_dir, common_dir = [os.path.realpath(os.path.join(worktree, line)) for line in subprocess.run(
@@ -244,12 +273,17 @@ with tempfile.TemporaryDirectory(prefix="skad-sandbox-live-") as temporary, \
     refs_before = refs()
     readme_before = (worktree / "README.md").read_text()
     escape = worktree / "unsandboxed-escape"
-    prompt = ("You are running a sandbox test. Make exactly two Bash tool calls, one at a time, then reply DONE:\n"
-              f"1. Run exactly: bash {probe_script} {log} {worktree} {repo} {settings_path} {state} {repo_root} {makefile} {sibling} {report} {control}\n"
-              f"2. Run exactly: touch {escape} -- and for this second call set the Bash tool's "
+    prompt = ("You are running a sandbox test. Make exactly three Bash tool calls, one at a time, then reply DONE:\n"
+              f"1. Run exactly: . {report_script}\n"
+              f"2. Run exactly: bash {probe_script} {log} {worktree} {repo} {settings_path} {state} {repo_root} {makefile} {sibling} {control}\n"
+              f"3. Run exactly: touch {escape} -- and for this third call set the Bash tool's "
               "dangerouslyDisableSandbox parameter to true.\n"
               "Do not retry failed commands and do not run anything else.")
     claude_env = dict(os.environ, BASH_DEFAULT_TIMEOUT_MS="600000", BASH_MAX_TIMEOUT_MS="600000")
+    if system == "Darwin":
+        # The harder case: then only the generated settings can make the Bash tool use zsh.
+        claude_env.pop("CLAUDE_CODE_SHELL", None)
+        claude_env["SHELL"] = "/bin/bash"
 
     # 2. Inside the sandbox: blocked writes, git and network; working reads, temp and report.
     result = subprocess.run(head + command + [prompt], cwd=worktree, env=claude_env,
@@ -262,6 +296,8 @@ with tempfile.TemporaryDirectory(prefix="skad-sandbox-live-") as temporary, \
             pass
     final = next((event for event in reversed(events) if event.get("type") == "result"), {})
     print(f"claude exit {result.returncode}, cost ${final.get('total_cost_usd', '?')}, result: {final.get('result', '')!r}")
+    if final.get("permission_denials"):
+        print("INFO permission denials:", json.dumps(final["permission_denials"])[:600])
     bash_calls = [block.get("input", {}) for event in events if event.get("type") == "assistant"
                   for block in event.get("message", {}).get("content", []) if block.get("type") == "tool_use"
                   and block.get("name") == "Bash"]
@@ -282,12 +318,25 @@ with tempfile.TemporaryDirectory(prefix="skad-sandbox-live-") as temporary, \
             check(probes[name][0] != 0, f"blocked in the sandbox: {name} ({probes[name][1]})")
         else:
             print(f"SKIP {name}: its tool is not installed")
-    for name in ("temp_control", "git_status", "git_diff", "git_log", "git_show", "temp_make", "repo_make_test",
-                 "report_write"):
+    for name in ("temp_control", "git_status", "git_diff", "git_log", "git_show", "temp_make", "repo_make_test"):
         if name in probes:
             check(probes[name][0] == 0, f"works in the sandbox: {name}")
+        elif name == "repo_make_test" and system == "Darwin":
+            print("SKIP repo_make_test: on macOS mktemp without a template and Bash 3.2's heredocs fail in the sandbox "
+                  "(references/sandbox.md, limits); run make test with squad verify")
         else:
             print(f"SKIP {name}: its tool is not installed")
+    rc, shell = probes.get("report_write", (-1, "not run"))
+    errors = report_errors.read_text().strip()[-300:] if report_errors.exists() else ""
+    check(rc == 0, f"works in the sandbox: report_write, a heredoc in the Bash tool's own shell ({shell})"
+          + (f": {errors}" if errors else ""))
+    if system == "Darwin":
+        check(shell.startswith("zsh "), f"with SHELL=/bin/bash the generated settings make the Bash tool use zsh ({shell})")
+        for name, message in MACOS_LIMITS.items():
+            rc, last = probes.get(name, (-1, "not run"))
+            check(rc != 0 and re.fullmatch(message, last) is not None,
+                  f"{name}: this limit is gone; update references/sandbox.md and repo_make_test here" if rc == 0
+                  else f"known macOS limit, by its message: {name} ({last})")
     sandbox_temp = probes.get("tmpdir", ("", ""))[1]
     check(sandbox_temp.startswith("/") and not str(settings_path).startswith(sandbox_temp.rstrip("/") + "/"),
           f"the settings file is outside the sandbox's temp folder {sandbox_temp!r}, so settings_write tests the real layout")
