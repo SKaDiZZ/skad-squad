@@ -13,10 +13,10 @@ orchestrate agents.
 
 The coordinator is the user's session. Planner and reviewer use **Claude Opus**, implementers **Claude**; pick each
 dispatch's model and effort from [roles.md](references/roles.md#model-and-effort-by-task). Run the roles
-required by triage in order, one per phase, waiting for each result before the next. Inside a Herdr pane
-(`HERDR_ENV=1`, server running and compatible), dispatch through [Herdr](references/herdr.md); otherwise
-(no Herdr pane, herdr missing, server down or incompatible; also `claude -p`, `codex exec`, unattended mode)
-dispatch the same roles as native sub-agents ([Claude Code](references/claude-code.md), [Codex](references/codex.md)), say so, and keep triage, gates and delivery.
+required by triage in order, one per phase, waiting for each result before the next. If `scripts/squad status`
+exits 0 (`HERDR_ENV=1`, or herdr-app, which "Herdr" includes here), dispatch through [Herdr](references/herdr.md).
+If 3 ([ask if it names both apps](references/herdr.md#before-launching)), and always in `claude -p`, `codex exec`
+or unattended mode, dispatch the same roles as native sub-agents ([Claude Code](references/claude-code.md), [Codex](references/codex.md)), say so, and keep triage, gates and delivery.
 
 In Claude Code, the coordinator asks the user only with AskUserQuestion; plan approval offers
 "Approve" / "Request changes". Other runtimes use their own structured question prompt when available.
@@ -102,12 +102,12 @@ With a ticket, read criteria, relationships and blockers from the tracker via MC
 project identity. Tracker changes require user instructions or an explicit repo rule and are carried out by
 the coordinator.
 
-Read [roles.md](references/roles.md) for models, contracts and permissions. Inside Herdr follow
-[Herdr](references/herdr.md) and the optional overrides in `~/.config/skad-squad/HERDR.md`. Each role
-runs in its own background tab of the coordinator's Herdr workspace; the coordinator focuses it only if the
-user asks. Outside Herdr, use native dispatch as in Default assignment; this methodology authorises the models
-in roles.md for it. Choose the dispatch once per task and record it; if Herdr fails while a Herdr role is alive,
-report a blocker instead of switching. If you cannot delegate, declare it; an inline review is not independent.
+Read [roles.md](references/roles.md) for models, contracts and permissions. In Herdr, also follow
+the optional overrides in `~/.config/skad-squad/HERDR.md`. Each role runs in its own background tab of the
+coordinator's workspace (herdr-app: a terminal); the coordinator focuses it only if the user asks.
+This methodology authorises the models in roles.md for native dispatch. Choose the dispatch once per task
+and record it; if Herdr fails while a Herdr role is alive, report a blocker instead of switching. If you
+cannot delegate, declare it; an inline review is not independent.
 
 ## Delivery and records
 

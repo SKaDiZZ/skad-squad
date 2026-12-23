@@ -114,6 +114,46 @@ esac''')
           "herdr missing → no version line (and herdr on PATH stays ✗)")
     (base / "herdr-parked").rename(bin_dir / "herdr")
 
+    # herdr-app: with its hc command on PATH, Herdr is optional. Only `hc --version` may run, because other
+    # commands can start a stopped core; the stub records every call.
+    hc_log = base / "hc-calls"
+    def hc_lines(lines):
+        return [line for line in lines if line[2:].startswith("hc ")]
+    def herdr_missing(lines):
+        return [line for line in lines if line[2:].startswith(("herdr on PATH", "Herdr server"))]
+    check(not hc_lines(with_lines) and not hc_lines(no_herdr_lines) and not any("herdr-app" in line for line in no_herdr_lines)
+          and [line[0] for line in herdr_missing(no_herdr_lines)] == ["✗", "✗"],
+          "without hc no line mentions it, and a missing herdr is ✗ (command and server)")
+    stub("hc", 'printf "%s\\n" "$*" >>"$HC_LOG"\n[ "$1" = --version ] || exit 1\nprintf "%s\\n" "${FAKE_HC_VERSION-hc 0.1.23}"')
+    def run_hc(**extra_env):
+        return run(HC_LOG=str(hc_log), **extra_env)
+    both, both_lines = run_hc()
+    check(hc_lines(both_lines) == ["✓ hc 0.1.23 (herdr-app, preview; protocol tested with 0.1.x)"]
+          and [line for line in both_lines if line not in hc_lines(both_lines)] == with_lines
+          and both.returncode == with_codex.returncode,
+          "hc 0.1.23 beside a running herdr adds one ✓ line and changes nothing else")
+    hc_versions = {version: run_hc(FAKE_HC_VERSION=version) for version in ("hc 0.2.0", "garbage")}
+    check(all(len(hc_lines(lines)) == 1 and hc_lines(lines)[0].startswith(start) and failed_lines(lines) == failed_lines(with_lines)
+              for (_, lines), start in zip(hc_versions.values(), ("⚠ hc 0.2.0 is outside the tested 0.1.x range", "⚠ hc version unknown"))),
+          "another or unreadable hc version shows ⚠ without ✗")
+    (bin_dir / "herdr").rename(base / "herdr-parked")
+    hc_only, hc_only_lines = run_hc()
+    stub("herdr", "exit 1")
+    hc_stopped, hc_stopped_lines = run_hc()
+    (bin_dir / "hc").rename(base / "hc-parked")
+    stopped, stopped_lines = run()
+    (base / "herdr-parked").rename(bin_dir / "herdr")
+    check([line[0] for line in herdr_missing(hc_only_lines)] == ["⚠", "⚠"]
+          and all("Optional" in line for line in herdr_missing(hc_only_lines))
+          and failed_lines(hc_only_lines) == failed_lines(with_lines),
+          "hc without herdr → ⚠ optional for the command and the server, no ✗")
+    check([line[0] for line in herdr_missing(hc_stopped_lines)] == ["✓", "⚠"]
+          and failed_lines(hc_stopped_lines) == failed_lines(with_lines)
+          and [line[0] for line in herdr_missing(stopped_lines)] == ["✓", "✗"],
+          "a stopped Herdr server is ⚠ with hc and ✗ without it")
+    check(set(hc_log.read_text().splitlines()) == {"--version"}, "the checker runs only `hc --version`")
+    hc_results = [both, hc_only, hc_stopped, stopped, *(result for result, _ in hc_versions.values())]
+
     # Sandbox for planner and reviewer: bubblewrap and socat on Linux, sandbox-exec on macOS.
     def sandbox_lines(lines):
         return [line for line in lines if "sandbox" in line.lower() or "bubblewrap" in line.lower()]
@@ -286,7 +326,7 @@ esac''')
                       f"{'with' if codex else 'without'} codex, {changed} {state} → {mark}, exit {1 if mark == '✗' else 0}")
 
     results = (without, with_codex, without_claude, no_herdr, *(result for result, _ in versions.values()), *sandbox_results,
-               *precedence_results)
+               *precedence_results, *hc_results)
     check(all((result.returncode != 0) == bool(failed_lines(result.stdout.splitlines())) for result in results),
           "exit code is non-zero iff a ✗ line exists")
 

@@ -4,10 +4,13 @@ Dispatch and precedence: [SKILL.md](../SKILL.md#default-assignment).
 
 ## When it applies
 
-Native dispatch is the fallback whenever Herdr dispatch is not possible: the
-coordinator is not in a Herdr pane (`HERDR_ENV` is not `1`), `herdr` is missing,
-or `herdr status server --json` does not report the server running and
-compatible. Non-interactive runs (`claude -p`, unattended mode) are always native.
+Native dispatch is the fallback when `squad status` ([path](herdr.md)) exits 3: the
+coordinator is in neither a Herdr pane (`HERDR_ENV=1`) nor a herdr-app terminal
+(`HC_TERMINAL_ID`), or that app's command or server does not answer. Its message gives the
+reason. If it names both apps, do not fall back yet: ask the user which window shows this
+session ([Before launching](herdr.md#before-launching)).
+Non-interactive runs (`claude -p`, unattended mode) are always native.
+Below, Herdr includes herdr-app.
 Choose the dispatch once, before the first role of a task, and record it in
 private state. If Herdr fails while a Herdr role is still alive, report a blocker
 instead of switching: a native implementer would be a second writer.

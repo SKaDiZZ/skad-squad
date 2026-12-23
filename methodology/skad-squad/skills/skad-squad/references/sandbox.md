@@ -2,13 +2,14 @@
 
 Reference for a `squad launch` that exits 3, for changing the sandbox or its templates, and for a
 sandboxed role's failed check. Normal dispatch does not need it: [herdr.md](herdr.md) has the rules.
+Herdr here includes herdr-app ([hc.md](hc.md)), which gets the same sandbox.
 
 ## Read-only sandbox
 
 In Herdr, `squad launch` adds exactly one `--settings` to the planner's and reviewer's command:
-a file it writes as `~/.config/skad-squad/sandbox/<name>.json` (0600, outside every folder the
-sandbox can write) that runs every Bash command, and the processes it starts, in Claude Code's OS
-sandbox (bubblewrap and socat on Linux, Seatbelt on macOS). WSL2 is supported as Linux; WSL1 and
+a file it writes as `~/.config/skad-squad/sandbox/<name>.json` (`<name>.hc.json` in herdr-app; 0600,
+outside every folder the sandbox can write) that runs every Bash command, and the processes it
+starts, in Claude Code's OS sandbox (bubblewrap and socat on Linux, Seatbelt on macOS). WSL2 is supported as Linux; WSL1 and
 native Windows have no sandbox, so Claude Code refuses to start planner and reviewer there
 (`failIfUnavailable`); nothing runs unsandboxed.
 
@@ -26,12 +27,14 @@ native Windows have no sandbox, so Claude Code refuses to start planner and revi
   report path that runs through a symlink below it, and an existing report that is not an empty
   regular file with a single link: a link or a shared file would carry the role's write elsewhere.
 - Bash has no network (`git push`, `gh`, `curl` fail). On Linux it cannot open Unix sockets either
-  (verified); macOS is unverified.
+  (verified). On macOS it can create one but not connect to Herdr's or hc's (verified live); hc on Linux
+  is unverified.
 - It fails closed. `squad launch` refuses (exit 3, before opening a tab) without the OS sandbox;
   with a template that has `--settings`, `--add-dir`, a bypass flag, `--mcp-config`, `--plugin-dir`
   or anything but exactly one `--setting-sources user` (a second `--settings` silently replaces the
   first; repository hooks, MCP servers and plugins run outside the sandbox); when the settings path
-  needs shell quoting or is anything but a regular file; or when its folder is a symlink. Claude
+  needs shell quoting (Herdr only; hc uses no shell) or is anything but a regular file; or when its
+  folder is a symlink. Claude
   Code refuses to start when the sandbox cannot, and ignores `dangerouslyDisableSandbox`.
 - `--setting-sources user` keeps the repository's `.claude/settings*.json` (hooks, permissions,
   env, sandbox entries) from loading; with the sandbox set from `--settings`, Claude Code ignores
@@ -45,10 +48,12 @@ Limits:
   checkout (seen live on Linux); git does not show an empty folder.
 - The tool description Claude Code shows the model may list the worktree (or its git dir) as
   writable; it is not, and such writes fail.
-- Herdr's control socket is a Unix socket, so a sandboxed planner or reviewer cannot run
-  `herdr agent prompt`. `squad launch` sends it no `Coordinator ID`, so it returns its summary
+- Herdr's and hc's control sockets are Unix sockets, so a sandboxed planner or reviewer cannot run
+  `herdr agent prompt` or `hc send`. `squad launch` sends it no `Coordinator ID`, so it returns its summary
   or Question in its final response and report file, and the coordinator relies on `squad wait`,
   the report file and `squad read` ([question relay](herdr.md#question-relay)). Implementers keep the ID.
+- In herdr-app, never turn on recovery (`hc keep`, or `--keep`) for a role: hc would restart it with a
+  resume command that may lack these settings. `squad` never does.
 - The per-user temp folder (`TMPDIR`, e.g. `/tmp/claude-<uid>`) is writable and holds every Claude
   Code session's scratchpad. A role can change files there and plant symlinks that outlive it, and
   a write that creates a file by name (`>`, `cat >`, `tee`) follows such a link, even a dangling
@@ -76,7 +81,7 @@ Limits:
 - A project's tests that need `~/.cache`, another writable folder or the network fail inside
   the sandbox; the reviewer reports them as checks not run.
 - Native dispatch and Codex templates are not sandboxed (see above); `squad launch` says so for
-  a codex planner or reviewer template.
+  a codex planner or reviewer template, and in herdr-app refuses every codex template.
 
 ## Herdr template flags
 
