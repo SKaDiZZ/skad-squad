@@ -29,7 +29,24 @@ def check(ok, message):
         failures.append(message)
     return ok
 
-FAKE_HERDR = r'''
+# "meanwhile" in a scenario: on the first call of that kind, do something before answering, so a race has a
+# fixed order without sleeps: run another whole squad command, or send a signal to this one.
+MEANWHILE = r'''
+import json, os, subprocess
+def meanwhile(scenario, kind, first):
+    event = scenario.get("meanwhile")
+    if not event or event["on"] != kind or not first:
+        return
+    if "signal" in event:
+        with open(event["pid_file"]) as handle:
+            os.kill(int(handle.read()), event["signal"])
+        return
+    result = subprocess.run(event["argv"], env=event["env"], text=True, capture_output=True, timeout=60)
+    with open(event["result"], "w") as handle:
+        json.dump([result.returncode, result.stdout, result.stderr], handle)
+'''
+
+FAKE_HERDR = MEANWHILE + r'''
 import json, os, sys
 argv = sys.argv[1:]
 log = os.environ["FAKE_HERDR_LOG"]
@@ -43,6 +60,7 @@ path = os.environ.get("FAKE_HERDR_SCENARIO")
 if path and os.path.exists(path):
     with open(path) as handle:
         scenario = json.load(handle)
+meanwhile(scenario, key, seen == 1)
 def ok(result):
     return {"stdout": json.dumps({"id": "cli:1", "result": result}), "stderr": "", "code": 0}
 def agent(name, status="idle", workspace="w1", tab="w1:t9", pane="w1:p9"):
@@ -91,7 +109,7 @@ sys.exit(response.get("code", 0))
 
 # hc 0.1.23. The records have the fields of real `hc get` and `hc ls` output: get gives the status as an
 # object, ls as a string or not at all. FAKE_HC is a folder: scenario.json in, calls.jsonl out.
-FAKE_HC = r'''
+FAKE_HC = MEANWHILE + r'''
 import json, os, sys, time
 argv = sys.argv[1:]
 folder = os.environ["FAKE_HC"]
@@ -117,6 +135,7 @@ def value(flag, arguments):
     return arguments[arguments.index(flag) + 1] if flag in arguments else None
 def earlier(*prefix):
     return [call for call in calls if call[:len(prefix)] == list(prefix)]
+meanwhile(scenario, command, not earlier(command))
 launched = earlier("run")
 run = launched[-1] if launched else None
 name = value("--name", run) if run else scenario.get("name", "task-role")
@@ -1437,6 +1456,115 @@ exec "{real_git}" "$@"''')
     silent_sleep = base / "silent sleep"
     silent_sleep.mkdir()
     stub(silent_sleep / "sleep", 'printf "%s\\n" "$1" >>"$FAKE_HC/sleeps"')
+
+    # Races of two launches of one name, on both backends. Each case has its own HOME, logs and scenarios.
+    rival = base / "rival repo"
+    subprocess.run(git + ["init", "-q", str(rival)], env=env, check=True)
+    subprocess.run(git + ["-C", str(rival), "commit", "-q", "--allow-empty", "-m", "init"], env=env, check=True)
+    class Side:
+        """One coordinator of a race: its own repository, brief, report, call log and scenario; a shared HOME."""
+        def __init__(self, app, race_home, label, tree, extra=None):
+            self.app, self.tree = app, tree
+            self.folder = Path(tempfile.mkdtemp(prefix=f"race {label} ", dir=base))
+            self.brief = race_home / f".local/share/skad-squad/interactive/{label}/planner-brief.md"
+            self.brief.parent.mkdir(parents=True)
+            self.brief.write_text(f"Brief of {label}.\n")
+            self.report = self.brief.with_name("planner-report.md")
+            self.log, self.scenario = self.folder / "calls.jsonl", self.folder / "scenario.json"
+            self.env = dict(env if app == "herdr" else hc_env, HOME=str(race_home), FAKE_HC=str(self.folder), **(extra or {}))
+            if app == "herdr":
+                self.env.update(FAKE_HERDR_LOG=str(self.log), FAKE_HERDR_SCENARIO=str(self.scenario))
+            self.env["PATH"] = os.pathsep.join([str(silent_sleep), self.env["PATH"]])
+            self.launch = [str(script), "launch", "planner", "task-race", str(tree), str(self.brief)]
+        def squad(self, *args, **scenario):
+            # Returns the call's exit code, stdout and stderr; the log of earlier calls stays.
+            self.scenario.write_text(json.dumps(dict({"name": "task-race"}, **scenario)))
+            result = subprocess.run([str(script), *args], env=self.env, text=True, capture_output=True, timeout=60)
+            return result.returncode, result.stdout, result.stderr
+        def calls(self, *prefix):
+            lines = self.log.read_text().splitlines() if self.log.exists() else []
+            return [call for call in map(json.loads, lines) if call[:len(prefix)] == list(prefix)]
+        def settings(self):
+            # What the role was started with: its one --settings.
+            starts = self.calls("agent", "start") if self.app == "herdr" else self.calls("run")
+            values = settings_split(starts[-1])[1] if starts else []
+            return values[0] if len(values) == 1 else None
+        def confined(self):
+            # The file named in the argv says what this launch asked for: its report and its work trees.
+            trees = (os.path.realpath(rival), *git_dirs(rival)) if self.tree == rival else (*work_trees, *git_dirs(worktree))
+            path = self.settings()
+            return path is not None and load_settings(path) == expected_settings(self.report, *trees, os.path.dirname(path))
+    hc_running = ["starting", "idle", "idle", "working"]
+    def close_answers(app, tab="w1:t9"):
+        # What the app says while the running role of a race is closed.
+        if app == "hc":
+            return {"states": ["working"]}
+        return {"tab get": ok({"type": "tab_info", "tab": {"tab_id": tab, "label": "task-race"}})}
+    def race(app, on, first_wins):
+        """L starts; at its first call of kind `on` a whole launch W of the same name runs. The app starts
+        only one of them and refuses the other's name. Returns the winner, the loser and what they said."""
+        race_home = Path(tempfile.mkdtemp(prefix="race-", dir=home))
+        winner, loser = Side(app, race_home, "winner", rival), Side(app, race_home, "loser", worktree)
+        refusal = {"run": hc_error("name_taken", 1)} if app == "hc" else {
+            "tab create": ok({"type": "tab_created", "tab": {"tab_id": "w1:t7", "label": "x"}, "root_pane": {"pane_id": "w1:p7"}}),
+            "agent start": herdr_error("agent_name_taken")}
+        scenarios = {winner: {"states": hc_running}, loser: refusal}
+        first, second = (winner, loser) if first_wins else (loser, winner)
+        second.scenario.write_text(json.dumps(dict({"name": "task-race"}, **scenarios[second])))
+        said = second.folder / "result.json"
+        results = {first: first.squad(*first.launch[1:], meanwhile={"on": on, "argv": second.launch, "env": second.env,
+                                                                    "result": str(said)}, **scenarios[first])}
+        results[second] = tuple(json.loads(said.read_text()))
+        facts = {"home": race_home, "won": results[winner], "lost": results[loser], "confined": winner.confined(),
+                 "files": sorted(os.path.realpath(path) for path in (race_home / ".config/skad-squad/sandbox").iterdir()),
+                 "records": [json.loads(path.read_text()) for path in (race_home / ".local/share/skad-squad/dispatch").iterdir()],
+                 "report": winner.report.is_file() and winner.report.stat().st_size == 0,
+                 "winner_ended": winner.calls("tab", "close") + winner.calls("kill"),
+                 "loser_ended": loser.calls("tab", "close") + loser.calls("kill") + loser.calls("rm")}
+        facts["closed"] = winner.squad("close", "task-race", **close_answers(app))
+        facts["left"] = [path for folder in (".config/skad-squad/sandbox", ".local/share/skad-squad/dispatch")
+                         for path in (race_home / folder).iterdir()]
+        return winner, facts
+    def two_cores():
+        """One name and one HOME in two hc cores: the launches need not even overlap."""
+        race_home = Path(tempfile.mkdtemp(prefix="race-", dir=home))
+        sides = [Side("hc", race_home, label, tree, {"HC_SESSION": session})
+                 for label, tree, session in (("one", rival, "core.a"), ("two", worktree, "core-a"))]
+        codes = [side.squad(*side.launch[1:], states=hc_running)[0] for side in sides]
+        confined = [side.confined() for side in sides]
+        def collected(side):
+            side.report.write_text("report of " + side.brief.parent.name + "\n")
+            os.utime(side.report, (time.time() + 5, time.time() + 5))
+            return side.squad("collect", "task-race", states=["done:1"])[1].splitlines()
+        reports = [collected(side)[-1:] for side in sides]
+        closed = sides[0].squad("close", "task-race", **close_answers("hc"))[0]
+        return {"codes": codes, "confined": confined, "reports": reports, "closed": closed, "other": sides[1].confined(),
+                "status": sides[1].squad("status", "task-race", states=["working"])[0],
+                "closed too": sides[1].squad("close", "task-race", **close_answers("hc"))[0]}
+    with ThreadPoolExecutor(max_workers=min(5, os.cpu_count() or 2)) as racing:
+        races = {(app, order): racing.submit(race, app, on, first_wins) for app, order, on, first_wins in (
+            ("herdr", "while the loser checks the name", "agent list", False),
+            ("herdr", "while the winner opens its tab", "tab create", True),
+            ("hc", "while the loser checks the name", "ls", False),
+            ("hc", "while the winner starts its terminal", "run", True))}
+        cores = racing.submit(two_cores)
+        for (app, order), future in races.items():
+            winner, facts = future.result()
+            case = f"{app} race, the other launch runs {order}"
+            check(facts["won"][0] == 0 and facts["confined"], f"{case}: the winner's --settings file is its own (report and work trees)")
+            check(facts["records"] == [json.loads(facts["won"][1] or "null")] and facts["report"] and not facts["winner_ended"],
+                  f"{case}: the winner's record, report and {'tab' if app == 'herdr' else 'terminal'} are untouched")
+            check(facts["lost"][0] == 4 and "task-race" in facts["lost"][2] and "already exists" in facts["lost"][2] and not facts["lost"][1]
+                  and facts["loser_ended"] == ([["tab", "close", "w1:t7"]] if app == "herdr" else [])
+                  and facts["files"] == [winner.settings()],
+                  f"{case}: the loser exits 4, names the role, ends only what it opened and leaves no settings file "
+                  f"(exit {facts['lost'][0]}, {len(facts['files'])} files)")
+            check(facts["closed"][0] == 0 and not facts["left"], f"{case}: closing the winner removes its settings file and record")
+        cores = cores.result()
+        check(cores == {"codes": [0, 0], "confined": [True, True], "reports": [["report of one"], ["report of two"]], "closed": 0,
+                        "other": True, "status": 0, "closed too": 0},
+              f"one name in two hc cores: each role keeps its own settings and record, also when the other is closed: {cores}")
+
     class HC:
         """One squad call under hc. record: the address launch recorded for the role; None for no record."""
         def __init__(self, *args, record="t9", drop=(), extra=None, real_sleep=False, setup=None, name="task-role",
