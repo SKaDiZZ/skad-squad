@@ -350,8 +350,7 @@ record_path() {
     printf '%s\n' "$HOME/.local/share/skad-squad/dispatch/$(agent_file "$1")"
 }
 
-# Write record $2 for agent $1 atomically (0600), never through a link at its path. The role is already
-# running, so a failure only costs collect: say so and go on.
+# Write record $2 for agent $1 atomically (0600), never through a link at its path; return 1 if it cannot.
 write_record() {
     local path temporary
     path=$(record_path "$1")
@@ -362,7 +361,7 @@ write_record() {
         fi
         rm -f "$temporary"
     fi
-    note "warning: cannot write the dispatch record $path; squad collect will not work for $1, use squad wait and its report path"
+    return 1
 }
 
 # Print $1's settled status $2 and exit 0 (idle, done), 6 (blocked) or 124 (anything else).
@@ -656,6 +655,178 @@ hc_need_live() {
         die 5 "$1's program has ended; read its output with squad read $1, then run squad close $1"
 }
 
+# Refuse (exit 4) a name that any terminal has, a finished one included: hc keeps its record, and with two of
+# one name squad could look at the wrong one. Exit 2 for a name that hc reads as an ID.
+hc_check_name() {
+    local name=$1 state
+    hc_valid_name "$name"
+    hc_call ls --all --json
+    [ "$rc" -eq 0 ] || hc_fail "hc ls"
+    state=$(printf '%s' "$out" | jq -r --arg name "$name" '[.terminals[] | select(.name == $name) | .state][0] // empty') ||
+        die 1 "unexpected hc response: $out"
+    case $state in
+        '') ;;
+        finished) die 4 "a finished terminal named '$name' still exists; remove it with squad close, or choose another name" ;;
+        *) die 4 "a terminal named '$name' already exists; reuse it with squad prompt or choose another name" ;;
+    esac
+}
+
+# Set hc_program to claude's absolute path. hc runs a user template instead when the program is just its name,
+# also after --, and drops every argument with it, the sandbox settings included. Codex is not supported here.
+hc_check_kind() {
+    [ "$1" = claude ] || die 2 "$2 starts $1; in herdr-app squad starts only claude templates"
+    hc_program=$(type -P claude) || die 3 "claude is not on PATH"
+    case $hc_program in
+        /*) ;;
+        *) hc_program="$PWD/$hc_program" ;;
+    esac
+}
+
+# End the program of terminal $1 and remove the terminal. Returns 1, with the reason in hc_problem, if it is
+# still there. rm refuses a terminal whose program is still ending (live, status_mismatch): try for 10 s.
+hc_remove() {
+    local address=$1 attempt=0 kind
+    hc_call kill "$address" --json
+    if [ "$rc" -ne 0 ]; then
+        kind=$(hc_error_kind)
+        case $kind in
+            not_found | finished) ;;
+            *) hc_problem="hc kill failed (${kind:-exit $rc}): $(error_message)"; return 1 ;;
+        esac
+    fi
+    while :; do
+        hc_call rm "$address" --json
+        [ "$rc" -ne 0 ] || break
+        kind=$(hc_error_kind)
+        case $kind in
+            not_found) return 0 ;;
+            live | status_mismatch) ;;
+            *) attempt=40 ;;
+        esac
+        if [ "$attempt" -ge 40 ]; then
+            hc_problem="hc rm failed (${kind:-exit $rc}): $(error_message)"
+            return 1
+        fi
+        attempt=$((attempt + 1))
+        sleep 0.25
+    done
+    hc_call get "$address" --json
+    if [ "$rc" -eq 0 ] || [ "$(hc_error_kind)" != not_found ]; then
+        hc_problem="hc get still shows it after hc rm"
+        return 1
+    fi
+}
+
+# Give up a launch that has sent nothing: exit 1 with message $2, after closing role $1's terminal.
+hc_abandon() {
+    local address=$hc_address
+    if hc_remove "$address"; then
+        remove_agent_files "$1"
+        die 1 "$2; closed the terminal it had started ($address)"
+    fi
+    die 1 "$2; could not close the terminal it had started ($address): $hc_problem; check it and close it"
+}
+
+# hc_start NAME KIND WORKTREE [ARGS...]: start hc_program with ARGS in a new terminal in WORKTREE. Sets
+# cmd_launch's tab and pane, both to the terminal's address, as soon as it runs; hc_ready waits for it.
+# --outlive-parent: like a Herdr tab, the role survives the coordinator's terminal. --no-notify: hc types no
+# notes into the coordinator; squad wait reports. Never --keep: hc would restart a lost role with a resume
+# command of the program's own, which may not have the sandbox settings.
+hc_start() {
+    local name=$1 worktree=$3 expected pattern='^t[0-9]+$'
+    shift 3
+    hc_call run --bg --json --name "$name" --cwd "$worktree" --no-notify --outlive-parent \
+        --label "squad-coordinator=$HC_TERMINAL_ID" -- "$hc_program" "$@"
+    if [ "$rc" -ne 0 ]; then
+        [ "$(hc_error_kind)" != name_taken ] || die 4 "a terminal named '$name' already exists; choose another name"
+        hc_fail "hc run"
+    fi
+    hc_address=$(json '.address') && [[ $hc_address =~ $pattern ]] ||
+        die 1 "hc run returned no terminal address: $out; the role may be running: check hc ls --all before launching again"
+    tab=$hc_address pane=$hc_address
+    note "started terminal $hc_address"
+    # No argument has a newline: they come from one template line, checked options and the settings path.
+    expected=$(printf '%s\n' "$hc_program" "$@" | jq -R . | jq -cs .)
+    hc_call get "$hc_address" --json
+    if [ "$rc" -ne 0 ] || ! json 'has("template") and .template == null and .argv == $argv' --argjson argv "$expected" >/dev/null; then
+        hc_abandon "$name" "terminal $hc_address is not the program squad asked for (template or arguments differ, so its sandbox is not certain)"
+    fi
+}
+
+# Wait up to about 60 s for the first status of the role just started, $1: hc can drop text sent before it.
+# Exit 6, with the terminal open and nothing sent, when a dialog or an error waits there.
+hc_ready() {
+    local name=$1 polls=0 problem=
+    while :; do
+        hc_look "$hc_address"
+        case $hc_state:$hc_status in
+            live:idle | live:done) return ;;
+            live:blocked | live:error)
+                die 6 "$name is $hc_status at startup in terminal $hc_address, and has not received the assignment; inspect it with squad read $name and ask the user before answering any dialog, then run squad close $name and launch again" ;;
+            live:*) [ "$polls" -lt 240 ] || problem="$name reported no status in 60 s" ;;
+            *) problem="$name ended at startup" ;;
+        esac
+        [ -z "$problem" ] || break
+        polls=$((polls + 1))
+        sleep 0.25
+    done
+    # Closing the terminal would lose the reason, so show it.
+    hc_call read "$hc_address" --lines 40
+    [ "$rc" -ne 0 ] || note "last output of $name:"$'\n'"$(hc_last_lines 15)"
+    hc_abandon "$name" "$problem"
+}
+
+# Send $2 to the role $1 that hc_look_own just checked; $3 names it for messages. Sets hc_sent_turn to the
+# turn when the text went in. hc refuses a blocked terminal, so this never answers a dialog.
+hc_send() {
+    local name=$1 text=$2 what=$3 kind
+    hc_need_live "$name"
+    hc_call send --json -- "$hc_address" "$text"
+    if [ "$rc" -ne 0 ]; then
+        kind=$(hc_error_kind)
+        case $kind in
+            blocked) die 6 "$name is blocked at a dialog; inspect it with squad read and ask the user" ;;
+            status_mismatch) die 7 "$what was not sent: $(error_message); check squad status $name" ;;
+            not_found | finished) hc_fail "hc send" ;;
+        esac
+        die 1 "hc send failed (${kind:-exit $rc}): $(error_message); $what may have arrived: inspect $name with squad read before sending it again"
+    fi
+    hc_sent_turn=$(json '.turn | numbers') ||
+        die 1 "unexpected hc response: $out; $what may have arrived: inspect $name with squad read before sending it again"
+}
+
+# After hc_send, wait for the turn it starts: working or blocked, or a turn that has already ended, when hc's
+# counter is above hc_sent_turn (a done from an earlier turn does not count). Exit 7 after $start_timeout ms.
+hc_await_start() {
+    local name=$1 what=$2 polls=0
+    while :; do
+        hc_look "$hc_address"
+        hc_need_live "$name"
+        case $hc_status in
+            working | blocked) return ;;
+        esac
+        [ "$hc_turn" -le "$hc_sent_turn" ] || return 0
+        [ "$polls" -lt $((start_timeout / 250)) ] ||
+            die 7 "$what did not start a turn within $start_timeout ms; check squad status $name, and if it is not working inspect it with squad read and resend only if it did not arrive"
+        polls=$((polls + 1))
+        sleep 0.25
+    done
+}
+
+# Submit $2 to $1 and return once its turn starts, as herdr_submit does.
+hc_submit() {
+    hc_look_own "$1"
+    hc_send "$@"
+    hc_await_start "$1" "$3"
+    note "$1 started its turn ($hc_status)"
+}
+
+# Print the last $1 lines of $out, from hc read, without the blank lines that end a screen.
+hc_last_lines() {
+    printf '%s\n' "$out" | awk '{line[NR] = $0} /[^[:space:]]/ {last = NR} END {for (i = 1; i <= last; i++) print line[i]}' |
+        tail -n "$1"
+}
+
 # Print role $1's last $3 lines. hc has two sources: the screen, and the screen with history above it (while
 # the role is working, blocked or in error it returns only the screen).
 hc_read() {
@@ -667,9 +838,7 @@ hc_read() {
     esac
     hc_call read "$hc_address" --lines "$history"
     [ "$rc" -eq 0 ] || hc_fail "hc read"
-    # The screen has its full height, so it usually ends in blank lines.
-    printf '%s\n' "$out" | awk '{line[NR] = $0} /[^[:space:]]/ {last = NR} END {for (i = 1; i <= last; i++) print line[i]}' |
-        tail -n "$lines"
+    hc_last_lines "$lines"
 }
 
 # Print the status row of role $1 or, without a name, of every live role launched from this terminal.
@@ -728,16 +897,18 @@ sandbox_preflight() {
 }
 
 # Print the settings path for agent $1: ~/.config/skad-squad/sandbox/<name>.json, outside every folder
-# a sandboxed role can write (names are unique among live Herdr agents). Herdr types the argv into the
-# pane's shell, so the path must need no quoting. The folder is created 0700; anything but a regular
-# file at the path, or a symlinked folder, is refused.
+# a sandboxed role can write (names are unique among live Herdr agents; hc's files are <name>.hc.json).
+# Herdr types the argv into the pane's shell, so there the path must need no quoting; hc passes it as it
+# is. The folder is created 0700; anything but a regular file at the path, or a symlinked folder, is refused.
 sandbox_settings_path() {
-    local directory="$HOME/.config/skad-squad/sandbox" path pattern='^/[A-Za-z0-9._/+@:-]+$'
-    [[ $directory/$1.json =~ $pattern ]] ||
-        die 3 "the sandbox settings path $directory/$1.json needs shell quoting, but Herdr types it unquoted; HOME must have only letters, digits and ._/+@:-"
+    local directory="$HOME/.config/skad-squad/sandbox" file path pattern='^/[A-Za-z0-9._/+@:-]+$'
+    file=$(agent_file "$1")
+    [ "$backend" = herdr ] || pattern='^/'
+    [[ $directory/$file =~ $pattern ]] ||
+        die 3 "the sandbox settings path $directory/$file needs shell quoting, but Herdr types it unquoted; HOME must have only letters, digits and ._/+@:-"
     [ ! -L "$directory" ] || die 3 "the sandbox settings folder $directory is a symlink; make it a real folder outside every sandbox-writable folder"
     mkdir -p "$directory" && chmod 700 "$directory" || die 3 "cannot create the sandbox settings folder $directory"
-    path="$(cd "$directory" && pwd -P)/$1.json"
+    path="$(cd "$directory" && pwd -P)/$file"
     [[ $path =~ $pattern ]] ||
         die 3 "the sandbox settings path $path needs shell quoting, but Herdr types it unquoted; use a settings folder whose path has only letters, digits and ._/+@:-"
     if [ -L "$path" ] || { [ -e "$path" ] && [ ! -f "$path" ]; }; then
@@ -970,7 +1141,7 @@ cmd_launch() {
             ;;
     esac
 
-    herdr_check_name "$name"
+    "${backend}_check_name" "$name"
 
     local template="$templates_dir/$template_prefix$role.md"
     [ -f "$template" ] || die 3 "missing template $template; run install.sh"
@@ -983,6 +1154,9 @@ cmd_launch() {
         claude | codex) ;;
         *) die 2 "the command in $template must start with claude or codex, got '$kind'" ;;
     esac
+    if [ "$backend" = hc ]; then
+        hc_check_kind "$kind" "$template"
+    fi
     local args=() index=1
     while [ "$index" -lt ${#words[@]} ]; do
         args+=("${words[$index]}")
@@ -1027,15 +1201,17 @@ cmd_launch() {
     fi
     local body
     body=$(awk '/^---$/{if (++n == 2) {body = 1; next}} body && (started || NF) {started = 1; print}' "$template")
+    # The templates tell the role how to reach the coordinator in Herdr's words.
+    [ "$backend" != hc ] || body=${body//herdr agent prompt/hc send}
 
     local tab pane
-    herdr_start "$name" "$kind" "$worktree" ${args[@]+"${args[@]}"}
+    "${backend}_start" "$name" "$kind" "$worktree" ${args[@]+"${args[@]}"}
     note "started $name ($kind)"
 
     local text
     text=$(printf '%s\n\nRole assignment: %s. Read your full assignment in the brief file %s before anything else.\nWorktree: %s\nReport path: %s' \
         "$body" "$role" "$brief" "$worktree" "$report")
-    # A sandboxed role cannot reach Herdr's socket, so it gets no Coordinator ID: it returns its summary
+    # A sandboxed role cannot reach Herdr's or hc's socket, so it gets no Coordinator ID: it returns its summary
     # or Question in its final response and report file, and the coordinator waits with squad wait.
     if [ -z "$settings" ]; then
         text=$(printf '%s\nCoordinator ID: %s' "$text" "$coordinator_id")
@@ -1050,8 +1226,16 @@ cmd_launch() {
               worktree: $worktree, brief: $brief, report: $report, coordinator: $coordinator, model: $model, effort: $effort,
               sandbox_settings: $settings}') ||
         die 1 "cannot build the dispatch record"
-    write_record "$name" "$record"
-    herdr_submit "$name" "$text" "the assignment"
+    if ! write_record "$name" "$record"; then
+        # The role is already running. Under Herdr this only costs collect; hc has no other proof that the
+        # terminal is this dispatch's, so squad could not even close it later.
+        [ "$backend" != hc ] || hc_abandon "$name" "cannot write the dispatch record $(record_path "$name")"
+        note "warning: cannot write the dispatch record $(record_path "$name"); squad collect will not work for $name, use squad wait and its report path"
+    fi
+    if [ "$backend" = hc ]; then
+        hc_ready "$name"
+    fi
+    "${backend}_submit" "$name" "$text" "the assignment"
     note "sent the assignment to $name"
     printf '%s\n' "$record"
 }
@@ -1357,7 +1541,7 @@ cmd_status() {
 # never a link.
 remove_agent_files() {
     local path
-    for path in "$HOME/.config/skad-squad/sandbox/$1.json" "$(record_path "$1")"; do
+    for path in "$HOME/.config/skad-squad/sandbox/$(agent_file "$1")" "$(record_path "$1")"; do
         if [ -f "$path" ] && [ ! -L "$path" ]; then
             rm -f "$path" || note "could not remove $path"
         fi
@@ -1399,7 +1583,7 @@ main() {
     choose_backend
     "${backend}_preflight"
     case $backend:$command in
-        hc:launch | hc:prompt | hc:wait | hc:collect | hc:close) die 3 "squad $command does not work in herdr-app yet" ;;
+        hc:prompt | hc:wait | hc:collect | hc:close) die 3 "squad $command does not work in herdr-app yet" ;;
     esac
     "cmd_$command" "$@"
 }
