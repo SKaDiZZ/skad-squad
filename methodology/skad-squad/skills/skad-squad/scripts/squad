@@ -41,7 +41,8 @@ Commands:
   launch [--level N1|N2|N3 [--docs] [--delta [--sensitive]]] [--report PATH] [--model MODEL]
          [--effort LEVEL] <role> <name> <worktree> <brief-file>
       Open a background tab in <worktree> (implementers: a linked git worktree, never
-      the main checkout), start the role's agent from its template and send the
+      the main checkout), start the role's agent from its template (retrying for about
+      10 s while the tab's shell is still starting) and send the
       template body plus an assignment naming the brief file, the worktree, the
       report path and the coordinator ID (not for sandboxed roles, which cannot reach
       Herdr's socket). The brief stays in private state outside
@@ -690,7 +691,16 @@ cmd_launch() {
     fi
     note "opened tab $tab, pane $pane"
 
-    call agent start "$name" --kind "$kind" --pane "$pane" --timeout 60000 -- ${args[@]+"${args[@]}"}
+    # agent_pane_busy: the new tab's shell is still starting and herdr started nothing, so try again
+    # in the same pane, every 0.25 s for about 10 s.
+    local retries=0
+    while :; do
+        call agent start "$name" --kind "$kind" --pane "$pane" --timeout 60000 -- ${args[@]+"${args[@]}"}
+        [ "$rc" -ne 0 ] && [ "$(error_code)" = agent_pane_busy ] && [ "$retries" -lt 40 ] || break
+        [ "$retries" -gt 0 ] || note "waiting for the shell in pane $pane to be ready"
+        retries=$((retries + 1))
+        sleep 0.25
+    done
     if [ "$rc" -ne 0 ]; then
         if [ "$(error_code)" = agent_not_ready ]; then
             die 6 "$name is blocked at startup in tab $tab, pane $pane, and has not received the assignment; inspect it with squad read $name and ask the user before answering any dialog, then run squad close $name and launch again"
@@ -698,6 +708,9 @@ cmd_launch() {
         local code message
         code=$(error_code)
         message=$(error_message)
+        if [ "$code" = agent_pane_busy ]; then
+            message="$message; the shell did not become ready in about 10 s"
+        fi
         if herdr tab close "$tab" >/dev/null 2>&1; then
             die 1 "agent start failed (${code:-exit $rc}): $message; closed the tab it had opened ($tab)"
         fi
