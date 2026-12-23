@@ -1707,6 +1707,21 @@ exec "{real_git}" "$@"''')
           and all(len(case.called("send")) == 1 and "--force" not in case.called("send")[0] and not case.called("kill") for case in d.values()),
           f"hc launch maps a refused hc send and never forces or repeats it: {codes(d)}")
 
+    # Shortly after the first idle hc can still refuse a send, saying that nothing was typed (seen with hc 0.1.23).
+    # Only that answer is safe to repeat; the same kind without those words may have typed something.
+    unsettled = {"stderr": json.dumps({"error": {"kind": "unavailable", "message": "t9 is still starting: its output has not settled",
+                                                 "hint": "nothing was typed; check hc read t9, then retry"}}), "code": 5}
+    d = hc_cases(settles=launch_role("planner", send=[unsettled, unsettled, sent(0)]), never=launch_role("planner", send=unsettled),
+                 dialog=launch_role("planner", send=[unsettled, hc_error("blocked", 9)]),
+                 unsure=launch_role("planner", send=[unsettled, hc_error("unavailable", 5)]),
+                 deadline=(("prompt", "--wait", "--timeout", "1000", "task-role", "more"), dict(send=unsettled, real_sleep=True)))
+    check(codes(d) == dict(settles=0, never=7, dialog=6, unsure=1, deadline=7)
+          and [len(d[case].called("send")) for case in ("settles", "dialog", "unsure")] == [3, 2, 2]
+          and len({json.dumps(call) for call in d["settles"].called("send")}) == 1 and 10 <= len(d["never"].called("send")) <= 60
+          and all("nothing was typed" in d[case].err and "may have arrived" not in d[case].err and not d[case].out for case in ("never", "deadline"))
+          and "may have arrived" in d["unsure"].err and d["deadline"].elapsed < 5,
+          f"hc launch and prompt repeat a send only while hc says that nothing was typed, for a limited time: {codes(d)}")
+
     # prompt: one hc send; the turn it starts must be a new one.
     prompt_call, wait_call = ("prompt", "task-role", "more work"), ("wait", "task-role")
     slow_turn = begin(never=(prompt_call, dict(states=["idle"])), stale=(prompt_call, dict(states=["done:3"], send=sent(3))),

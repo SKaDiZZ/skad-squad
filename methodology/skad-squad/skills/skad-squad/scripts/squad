@@ -793,11 +793,22 @@ hc_ready() {
 }
 
 # Send $2 to the role $1 that hc_look_own just checked; $3 names it for messages. Sets hc_sent_turn to the
-# turn when the text went in. hc refuses a blocked terminal, so this never answers a dialog.
+# turn when the text went in. hc refuses a blocked terminal, so this never answers a dialog. A role that has
+# just started can be idle and still refused because its screen has not settled; hc then says that nothing
+# was typed, the only answer after which sending again is safe: every second for up to 60 s, or until the
+# caller's deadline $4, in $SECONDS.
 hc_send() {
-    local name=$1 text=$2 what=$3 kind
+    local name=$1 text=$2 what=$3 deadline=$((SECONDS + 60)) attempt=0 kind
+    [ -z "${4:-}" ] || [ "$4" -ge "$deadline" ] || deadline=$4
     hc_need_live "$name"
-    hc_call send --json -- "$hc_address" "$text"
+    while :; do
+        hc_call send --json -- "$hc_address" "$text"
+        [ "$rc" -ne 0 ] && printf '%s' "$err" | jq -e '.error.hint | startswith("nothing was typed")' >/dev/null 2>&1 || break
+        attempt=$((attempt + 1))
+        [ "$attempt" -lt 60 ] && [ "$SECONDS" -lt "$deadline" ] ||
+            die 7 "$what was not sent, nothing was typed: $(error_message); inspect $name with squad read before sending it again"
+        sleep 1
+    done
     if [ "$rc" -ne 0 ]; then
         kind=$(hc_error_kind)
         case $kind in
@@ -885,7 +896,7 @@ hc_submit_settle() {
     local what="the prompt"
     hc_set_deadline "$3"
     hc_look_own "$1"
-    hc_send "$1" "$2" "$what"
+    hc_send "$1" "$2" "$what" "$hc_deadline"
     if ! hc_await_start "$1" "$what" "$hc_deadline"; then
         status=working
         return 0
