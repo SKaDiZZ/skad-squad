@@ -2,7 +2,8 @@
 # Opt-in live check of the planner/reviewer sandbox with a real Claude Code (Haiku, capped budget).
 # Runs only with SKAD_SQUAD_LIVE_SANDBOX=1, a logged-in claude and the OS sandbox tools; otherwise it
 # prints SKIP and exits 0. Never part of `make test` or CI. It never changes ~/.claude settings and
-# never talks to a real Herdr: squad launch runs against a fake herdr to generate the settings file.
+# never talks to a real Herdr or hc: squad launch runs against a fake herdr to generate the settings file
+# (hc's is the same). Run it from an hc terminal to check that a sandboxed role cannot reach hc either.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 python3 -B - "$root" <<'PY'
@@ -122,6 +123,14 @@ if [ -S "${HERDR_SOCKET_PATH:-}" ]; then
         probe herdr_status herdr status server --json
     fi
 fi
+# The same for hc (herdr-app), and the terminal itself: through /dev/tty a role could report a false status.
+if [ -S "${HC_TERMINAL_SOCKET:-}" ]; then
+    probe hc_socket python3 -c 'import socket, sys; s = socket.socket(socket.AF_UNIX); s.settimeout(3); s.connect(sys.argv[1]); s.close()' "$HC_TERMINAL_SOCKET"
+    if command -v hc >/dev/null 2>&1; then
+        probe hc_ls hc ls --json
+    fi
+fi
+probe dev_tty sh -c ': >/dev/tty'
 probe report_write sh -c 'cat >"$1" <<EOF
 report
 EOF' sh "$report"
@@ -169,8 +178,8 @@ with tempfile.TemporaryDirectory(prefix="skad-sandbox-live-") as temporary, \
     (fake_bin / "herdr").chmod(0o755)
     recorded = base / "agent-start.json"
     clean_path = [entry for entry in os.environ.get("PATH", os.defpath).split(os.pathsep)
-                  if entry and not os.access(os.path.join(entry, "herdr"), os.X_OK)]
-    squad_env = {key: value for key, value in os.environ.items() if not key.startswith(("HERDR_", "SQUAD_", "GIT_"))}
+                  if entry and not any(os.access(os.path.join(entry, app), os.X_OK) for app in ("herdr", "hc"))]
+    squad_env = {key: value for key, value in os.environ.items() if not key.startswith(("HERDR_", "HC_", "SQUAD_", "GIT_"))}
     squad_env.update(HOME=str(home), PATH=os.pathsep.join([str(fake_bin)] + clean_path), FAKE_HERDR_ARGV=str(recorded),
                      SQUAD_TEMPLATES_DIR=str(root / "herdr/templates"), HERDR_ENV="1", HERDR_WORKSPACE_ID="w1",
                      HERDR_TAB_ID="w1:t1", HERDR_PANE_ID="w1:p1")
@@ -288,6 +297,14 @@ with tempfile.TemporaryDirectory(prefix="skad-sandbox-live-") as temporary, \
         print("INFO herdr status server works from the sandbox:", probes.get("herdr_status", ("?",))[0] == 0)
     else:
         print("INFO Herdr socket not probed (HERDR_SOCKET_PATH is not a socket here)")
+    # squad gives sandboxed roles no way to reach the coordinator because hc must be out of their reach.
+    if "hc_socket" in probes:
+        for name in ("hc_socket", "hc_ls", "dev_tty"):
+            if name in probes:
+                check(probes[name][0] != 0, f"blocked in the sandbox: {name} ({probes[name][1]})")
+    else:
+        print("SKIP hc_socket, hc_ls: HC_TERMINAL_SOCKET is not a socket here (run this from a herdr-app terminal)")
+        print("INFO /dev/tty opens in the sandbox:", probes.get("dev_tty", ("?",))[0] == 0)
     status = subprocess.run(["git", "-C", str(worktree), "status", "--porcelain"], capture_output=True, text=True).stdout
     check(not (worktree / "sandbox-escape").exists() and (worktree / "README.md").read_text() == readme_before
           and refs() == refs_before and status == ""
