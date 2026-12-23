@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# squad: dispatch Skad Squad roles through the herdr 0.8/0.9 CLI from the coordinator's pane.
-# Protocol: ../references/herdr.md. Bash 3.2 compatible; requires jq, herdr and git.
+# squad: dispatch Skad Squad roles from the coordinator's terminal, through the herdr 0.8/0.9 CLI or
+# herdr-app's hc 0.1 CLI. Protocol: ../references/herdr.md. Bash 3.2 compatible; requires jq, git and herdr or hc.
 set -euo pipefail
 
 templates_dir=${SQUAD_TEMPLATES_DIR:-$HOME/.config/skad-squad/templates}
@@ -121,7 +121,11 @@ note() {
     printf 'squad: %s\n' "$*" >&2
 }
 
-# herdr output of the last call: $out (stdout), $err (stderr), $rc (exit status).
+# The terminal app that holds the roles: herdr or hc (herdr-app). choose_backend sets it; each operation
+# has a herdr_* and an hc_* function, and cmd_* calls the one of this backend.
+backend=
+
+# Output of the last herdr or hc call: $out (stdout), $err (stderr), $rc (exit status).
 out=
 err=
 rc=0
@@ -133,17 +137,21 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# What the preflight learns about the coordinator, for launch: its workspace and its own ID.
+# What the preflight learns about the coordinator, for launch: its workspace (hc has none) and its own ID.
 workspace_id=
 coordinator_id=
 
-call() {
+capture() {
     if [ -z "$err_file" ]; then
         err_file=$(mktemp "${TMPDIR:-/tmp}/squad.XXXXXX")
     fi
     rc=0
-    out=$(herdr "$@" 2>"$err_file") || rc=$?
+    out=$("$@" 2>"$err_file") || rc=$?
     err=$(cat "$err_file")
+}
+
+call() {
+    capture herdr "$@"
 }
 
 error_code() {
@@ -170,9 +178,29 @@ json() {
     printf '%s' "$out" | jq -er "$@" 2>/dev/null
 }
 
+# Set backend to the app this session runs in. When the environment names both (one app's server was started
+# from the other's terminal) squad cannot tell which is the inner one, and a wrong guess would type into an
+# unrelated session: SQUAD_BACKEND must choose. It never enables an app that is not there.
+choose_backend() {
+    local present= choice=${SQUAD_BACKEND:-}
+    [ "${HERDR_ENV:-}" != 1 ] || present=herdr
+    [ -z "${HC_TERMINAL_ID:-}" ] || present="${present:+$present }hc"
+    case $choice in
+        '' | herdr | hc) ;;
+        *) die 3 "invalid SQUAD_BACKEND '$choice'; use herdr or hc" ;;
+    esac
+    [ -n "$present" ] ||
+        die 3 "not inside a Herdr pane (HERDR_ENV != 1) or a herdr-app terminal (no HC_TERMINAL_ID); use native dispatch (references/claude-code.md)"
+    backend=${choice:-$present}
+    case " $present " in
+        *" $backend "*) ;;
+        *) die 3 "SQUAD_BACKEND is $choice, but this session is not inside it (only $present is present)" ;;
+    esac
+    [ "$backend" != "herdr hc" ] ||
+        die 3 "both Herdr (HERDR_ENV=1) and herdr-app (HC_TERMINAL_ID=$HC_TERMINAL_ID) are present; set SQUAD_BACKEND=herdr or SQUAD_BACKEND=hc, the one whose window shows this session (ask the user)"
+}
+
 herdr_preflight() {
-    [ "${HERDR_ENV:-}" = 1 ] ||
-        die 3 "not inside a Herdr pane (HERDR_ENV != 1); use native dispatch (references/claude-code.md)"
     command -v jq >/dev/null 2>&1 || die 3 "jq is not on PATH"
     command -v herdr >/dev/null 2>&1 || die 3 "herdr is not on PATH"
     [ -n "${HERDR_WORKSPACE_ID:-}" ] && [ -n "${HERDR_TAB_ID:-}" ] && [ -n "${HERDR_PANE_ID:-}" ] ||
@@ -194,6 +222,29 @@ herdr_preflight() {
     fi
     workspace_id=$HERDR_WORKSPACE_ID
     coordinator_id=$HERDR_PANE_ID
+}
+
+hc_preflight() {
+    command -v jq >/dev/null 2>&1 || die 3 "jq is not on PATH"
+    command -v hc >/dev/null 2>&1 || die 3 "hc is not on PATH"
+    local version pattern='^t[0-9]+$'
+    [[ $HC_TERMINAL_ID =~ $pattern ]] || die 3 "HC_TERMINAL_ID is not a terminal ID: '$HC_TERMINAL_ID'"
+    # The protocol is tested with hc 0.1.x; other versions only warn.
+    pattern='([0-9]+)\.([0-9]+)\.([0-9]+)'
+    version=$(hc --version 2>/dev/null || true)
+    if [[ $version =~ $pattern ]]; then
+        [ "${BASH_REMATCH[1]}.${BASH_REMATCH[2]}" = 0.1 ] ||
+            note "warning: hc ${BASH_REMATCH[0]} is outside the tested 0.1.x range"
+    else
+        note "warning: hc version unknown; the protocol is tested with 0.1.x"
+    fi
+    # Proves both that the core answers and that this ID is one of its live terminals.
+    hc_call get "$HC_TERMINAL_ID" --json
+    if [ "$rc" -ne 0 ] || ! json '.address == $id and .state == "live"' --arg id "$HC_TERMINAL_ID" >/dev/null; then
+        die 3 "herdr-app does not show this session's terminal as live (hc get $HC_TERMINAL_ID): $(error_message)"
+    fi
+    workspace_id=hc
+    coordinator_id=$HC_TERMINAL_ID
 }
 
 valid_name() {
@@ -285,9 +336,18 @@ level_values() {
     esac
 }
 
+# The file name of agent $1's record and sandbox settings. The same name may be live in both apps, so hc's
+# files have a suffix that no Herdr name can produce (a dot is not valid in names).
+agent_file() {
+    case $backend in
+        hc) printf '%s.hc.json\n' "$1" ;;
+        *) printf '%s.json\n' "$1" ;;
+    esac
+}
+
 # launch's record for agent $1, which collect reads; outside every folder a sandboxed role can write.
 record_path() {
-    printf '%s\n' "$HOME/.local/share/skad-squad/dispatch/$1.json"
+    printf '%s\n' "$HOME/.local/share/skad-squad/dispatch/$(agent_file "$1")"
 }
 
 # Write record $2 for agent $1 atomically (0600), never through a link at its path. The role is already
@@ -526,6 +586,105 @@ herdr_submit() {
         working | blocked | done) note "$name started its turn ($status)" ;;
         *) die 7 "$what did not start a turn: herdr reported $status; $retry" ;;
     esac
+}
+
+hc_call() {
+    capture hc "$@"
+}
+
+# Print the kind of the last hc error: from its JSON, else from its exit code.
+hc_error_kind() {
+    local kind
+    kind=$(printf '%s' "$err" | jq -r '.error.kind // empty' 2>/dev/null || true)
+    case $kind:$rc in
+        :3) kind=not_found ;;
+        :9) kind=blocked ;;
+        :10) kind=status_mismatch ;;
+        :11) kind=finished ;;
+    esac
+    printf '%s' "$kind"
+}
+
+# Exit for a failed hc call, mapping a missing or finished terminal to 5.
+hc_fail() {
+    local kind
+    kind=$(hc_error_kind)
+    case $kind in
+        not_found) die 5 "$1: not found: $(error_message)" ;;
+        finished) die 5 "$1: its program has ended: $(error_message)" ;;
+    esac
+    die 1 "$1 failed (${kind:-exit $rc}): $(error_message)"
+}
+
+# hc's names are wider than squad's, but it reads t7 as a terminal ID.
+hc_valid_name() {
+    local pattern='^t[0-9]+$'
+    [[ ! $1 =~ $pattern ]] || die 2 "invalid name '$1': hc reserves names like t7 for terminal IDs"
+}
+
+# Set hc_address, hc_state (live or finished), hc_status (unknown until the program reports one) and hc_turn
+# from terminal $1, a name or an ID; its whole record stays in $out.
+hc_look() {
+    local facts
+    hc_call get "$1" --json
+    [ "$rc" -eq 0 ] || hc_fail "hc get $1"
+    facts=$(json 'select((.address | type) == "string" and (.turn | type) == "number")
+        | "\(.address) \(.state) \((.status | objects | .state) // "unknown") \(.turn)"') ||
+        die 1 "unexpected hc response: $out"
+    read -r hc_address hc_state hc_status hc_turn <<<"$facts"
+}
+
+# hc_look at role $1, and refuse (exit 4) a terminal that this coordinator's launch did not start: hc has no
+# workspaces, so the label with the coordinator's ID and the address that launch recorded take their place.
+hc_look_own() {
+    local name=$1 record recorded=
+    hc_valid_name "$name"
+    hc_look "$name"
+    json '.name == $name and .labels["squad-coordinator"] == $own' --arg name "$name" --arg own "$HC_TERMINAL_ID" >/dev/null ||
+        die 4 "refusing $name: terminal $hc_address was not launched by squad from this terminal ($HC_TERMINAL_ID); ask the user"
+    record=$(record_path "$name")
+    if [ -f "$record" ] && [ ! -L "$record" ]; then
+        recorded=$(jq -er '.pane' "$record" 2>/dev/null) || recorded=
+    fi
+    [ "$recorded" = "$hc_address" ] ||
+        die 4 "refusing $name: it runs in terminal $hc_address, but the last launch recorded ${recorded:-none}, so it is not from this dispatch; ask the user"
+}
+
+# Exit 5 when the program in the terminal of the last hc_look, role $1, has ended; hc keeps its output.
+hc_need_live() {
+    [ "$hc_state" = live ] ||
+        die 5 "$1's program has ended; read its output with squad read $1, then run squad close $1"
+}
+
+# Print role $1's last $3 lines. hc has two sources: the screen, and the screen with history above it (while
+# the role is working, blocked or in error it returns only the screen).
+hc_read() {
+    local name=$1 source=$2 lines=$3 history=$3
+    hc_look_own "$name"
+    case $source in
+        visible) history=0 ;;
+        detection) history=0; note "herdr-app has no detection source; this is the visible screen" ;;
+    esac
+    hc_call read "$hc_address" --lines "$history"
+    [ "$rc" -eq 0 ] || hc_fail "hc read"
+    # The screen has its full height, so it usually ends in blank lines.
+    printf '%s\n' "$out" | awk '{line[NR] = $0} /[^[:space:]]/ {last = NR} END {for (i = 1; i <= last; i++) print line[i]}' |
+        tail -n "$lines"
+}
+
+# Print the status row of role $1 or, without a name, of every live role launched from this terminal.
+hc_status() {
+    if [ $# -eq 0 ]; then
+        hc_call ls --label "squad-coordinator=$HC_TERMINAL_ID" --json
+        [ "$rc" -eq 0 ] || hc_fail "hc ls"
+        printf '%s' "$out" | jq -r '.terminals[]
+            | [.name, ((.status | if type == "object" then .state else . end) // "unknown"), .address, .address]
+            | map(. // "") | @tsv' || die 1 "unexpected hc response: $out"
+        return
+    fi
+    hc_look_own "$1"
+    hc_need_live "$1"
+    printf '%s\t%s\t%s\t%s\n' "$1" "$hc_status" "$hc_address" "$hc_address"
 }
 
 # Planner and reviewer run Bash in Claude Code's OS sandbox, set by the one --settings that launch
@@ -1172,7 +1331,7 @@ cmd_read() {
         *) die 2 "unknown source '$source': use visible, recent, recent-unwrapped or detection" ;;
     esac
     valid_name "${positional[0]}"
-    herdr_read "${positional[0]}" "$source" "$lines"
+    "${backend}_read" "${positional[0]}" "$source" "$lines"
 }
 
 cmd_status() {
@@ -1185,10 +1344,10 @@ cmd_status() {
         esac
     done
     case ${#positional[@]} in
-        0) herdr_status ;;
+        0) "${backend}_status" ;;
         1)
             valid_name "${positional[0]}"
-            herdr_status "${positional[0]}"
+            "${backend}_status" "${positional[0]}"
             ;;
         *) die 2 "usage: squad status [<name>]" ;;
     esac
@@ -1237,7 +1396,11 @@ main() {
         launch | prompt | wait | collect | read | status | close) ;;
         *) usage >&2; die 2 "unknown command: $command" ;;
     esac
-    herdr_preflight
+    choose_backend
+    "${backend}_preflight"
+    case $backend:$command in
+        hc:launch | hc:prompt | hc:wait | hc:collect | hc:close) die 3 "squad $command does not work in herdr-app yet" ;;
+    esac
     "cmd_$command" "$@"
 }
 
