@@ -74,7 +74,6 @@ Exact flags: [template flags](sandbox.md#herdr-template-flags).
 The first bypass launch on a machine may show Claude Code's one-time confirmation
 dialog (`agent_not_ready`); ask the user before accepting it.
 
-
 ## Temp files
 
 Sandboxed roles can write the per-user temp folder (`TMPDIR`) and swap files there for links, so treat

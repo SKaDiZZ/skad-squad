@@ -7,10 +7,12 @@ import json
 import os
 from pathlib import Path
 import shutil
+import signal
 import stat
 import subprocess
 import sys
 import tempfile
+import time
 
 root = Path(sys.argv[1])
 script = root / "skills/skad-squad/scripts/squad"
@@ -1120,6 +1122,126 @@ exec "{real_git}" "$@"''')
           and not list(record.iterdir()) and called(calls, "agent", "prompt"),
           "launch still sends the assignment when the record cannot be written, and says so")
     record.rmdir()
+
+    # verify: run a command at a clean HEAD outside the sandbox and keep the evidence; works outside Herdr.
+    checked = base / "verify repo"
+    subprocess.run(git + ["init", "-q", str(checked)], env=env, check=True)
+    evidence = state / "verify"
+    no_commit = run("verify", str(checked), str(evidence / "no-commit.txt"), "--", "true", drop_env=("HERDR_ENV",))[0]
+    (checked / ".gitignore").write_text("ignored\n")
+    (checked / "tracked").write_text("one\n")
+    (checked / "folder").mkdir()
+    (checked / "folder/file").write_text("x\n")
+    subprocess.run(git + ["-C", str(checked), "add", "."], env=env, check=True)
+    subprocess.run(git + ["-C", str(checked), "commit", "-q", "-m", "init"], env=env, check=True)
+    (checked / "ignored").write_text("fine\n")
+    checked_real = os.path.realpath(checked)
+    def checked_git(*args):
+        return subprocess.run(git + ["-C", str(checked), *args], env=env, check=True, text=True, capture_output=True).stdout.strip()
+    checked_head = checked_git("rev-parse", "HEAD")
+    def verify(name, *command, options=(), **kwargs):
+        path = evidence / name
+        result, calls = run("verify", *options, str(checked), str(path), "--", *command, drop_env=("HERDR_ENV",), **kwargs)
+        return result, calls, path.read_text(errors="replace") if path.is_file() else ""
+    probe = ("import os, sys; print(os.getcwd()); print(sys.argv[1:]); print(repr(sys.stdin.read())); "
+             "sys.stdout.flush(); print('to stderr', file=sys.stderr)")
+    arguments = ["two words", "$(touch pwned)", "", "*", "a;b", "--lines"]
+    result, calls, text = verify("pass.txt", sys.executable, "-c", probe, *arguments)
+    out_lines = result.stdout.splitlines()
+    command_line = next((line for line in text.splitlines() if line.startswith("- Command: ")), "")
+    requoted = subprocess.run(["bash", "-c", 'eval "set -- $1"; printf "%s\\0" "$@"', "_", command_line[len("- Command: "):]],
+                              text=True, capture_output=True, cwd=base).stdout.split("\0")[:-1]
+    check(result.returncode == 0 and not calls and len(out_lines) == 2 and out_lines[0] == os.path.realpath(evidence / "pass.txt")
+          and "PASSED" in out_lines[1] and checked_head in out_lines[1] and "exit code 0" in out_lines[1],
+          "verify outside Herdr: exit 0, no herdr calls, and only the path and a one-line verdict on stdout")
+    check(f"{checked_real}\n{arguments!r}\n''\nto stderr\n" in text and not (checked / "pwned").exists(),
+          "verify runs the argv unchanged, without a shell, in the worktree, with an empty stdin, and keeps stdout and stderr")
+    check(all(line in text for line in (f"- Worktree: {checked_real}\n", f"- HEAD: {checked_head}\n", "- Exit code: 0\n", "- Duration: "))
+          and requoted == [sys.executable, "-c", probe, *arguments] and text.splitlines()[-1].endswith(": " + out_lines[1])
+          and (evidence / "pass.txt").stat().st_mode & 0o777 == 0o600,
+          "verify's private file holds worktree, SHA, unambiguous command, exit code, duration and, last, the verdict")
+
+    many = "import sys; [print('row', n) for n in range(1, 101)]; sys.exit(3)"
+    result, calls, text = verify("fail.txt", sys.executable, "-c", many)
+    short, _, _ = verify("fail-short.txt", sys.executable, "-c", many, options=("--lines", "2"))
+    rows = [f"row {n}" for n in range(1, 101)]
+    check(result.returncode == short.returncode == 9 and "FAILED" in result.stdout.splitlines()[1]
+          and "exit code 3" in result.stdout.splitlines()[1] and result.stdout.splitlines()[2:] == rows[-40:]
+          and short.stdout.splitlines()[2:] == rows[-2:] and "\n".join(rows) in text and "- Exit code: 3\n" in text,
+          "verify exits 9 for a failed command, prints its last lines (40, or --lines) and keeps its code and full output in the file")
+    quiet, _, quiet_text = verify("quiet.txt", "false")
+    codes = {code: verify(f"code-{code}.txt", "sh", "-c", f"exit {code}")[0].returncode for code in (2, 8, 124)}
+    unstarted, _, unstarted_text = verify("unstarted.txt", "no-such-command-here")
+    check(quiet.returncode == 9 and len(quiet.stdout.splitlines()) == 2 and "Exit code: 1\n" in quiet_text
+          and set(codes.values()) == {9} and unstarted.returncode == 9 and "- Exit code: 127\n" in unstarted_text
+          and "FAILED" in unstarted_text and "no-such-command-here" in unstarted.stdout,
+          f"verify: the command's own code never becomes squad's, and one that cannot start is a failure: {codes}")
+
+    # A run that leaves another tree or HEAD is no evidence for the SHA, even when the command passes.
+    def invalid(name, *command):
+        result, _, text = verify(name, *command)
+        checked_git("reset", "-q", "--hard", checked_head)
+        checked_git("clean", "-fdq")
+        return (result.returncode == 9 and "NOT VALID" in result.stdout.splitlines()[1] and "not valid" in result.stderr.lower()
+                and "NOT VALID" in text.splitlines()[-1] and "PASSED" not in result.stdout + text)
+    commit = "git -c user.name=t -c user.email=t -c commit.gpgsign=false commit -q --allow-empty -m moved"
+    checked_git("config", "status.showUntrackedFiles", "no")
+    changed = {"edited": invalid("edited.txt", "sh", "-c", "echo two > tracked"),
+               "untracked": invalid("untracked.txt", "touch", "new file"),
+               "moved": invalid("moved.txt", "sh", "-c", commit),
+               "failed and edited": invalid("both.txt", "sh", "-c", "echo two > tracked; exit 1")}
+    check(all(changed.values()), f"verify says the evidence is not valid when the tree or HEAD changed: {changed}")
+    lost, _, _ = verify("lost.txt", "rm", str(evidence / "lost.txt"))
+    check(lost.returncode == 9 and "NOT VALID" in lost.stdout, "verify does not pass when the command removed the evidence file")
+
+    # Refusals: exit 2 and the command never runs.
+    ran = base / "verify-ran"
+    touch = ("touch", str(ran))
+    taken, link, link_to = evidence / "taken.txt", evidence / "link.txt", evidence / "link-to.txt"
+    evidence.mkdir(exist_ok=True)
+    taken.write_text("keep\n")
+    link.symlink_to(link_to)
+    os.mkfifo(evidence / "fifo")
+    into_tree = evidence / "into-tree"
+    into_tree.symlink_to(checked)
+    free = str(evidence / "free.txt")
+    refused_runs = [no_commit.returncode] + [run("verify", *args)[0].returncode for args in (
+        (str(base), free, "--", *touch), (str(base / "missing"), free, "--", *touch), (str(checked / "folder"), free, "--", *touch),
+        (str(checked), str(checked / "out.txt"), "--", *touch), (str(checked), str(into_tree / "ignored-out"), "--", *touch),
+        (str(checked), str(taken), "--", *touch), (str(checked), str(link), "--", *touch),
+        (str(checked), str(evidence / "fifo"), "--", *touch), (str(checked), str(evidence), "--", *touch),
+        (str(checked), free, "--"), (str(checked), free), (str(checked), free, "--", ""), (str(checked), free, *touch),
+        (str(checked), "--", *touch), ("--lines", "0", str(checked), free, "--", *touch),
+        ("--bogus", str(checked), free, "--", *touch))]
+    for change in ("tracked", "untracked"):
+        (checked / change).write_text("changed\n")
+        refused_runs.append(run("verify", str(checked), free, "--", *touch)[0].returncode)
+        checked_git("reset", "-q", "--hard")
+        checked_git("clean", "-fdq")
+    check(set(refused_runs) == {2} and not ran.exists() and not os.path.lexists(free) and not link_to.exists()
+          and taken.read_text() == "keep\n" and not (evidence / "no-commit.txt").exists(),
+          f"verify refuses bad trees, changes, output paths and usage without running the command: {refused_runs}")
+    result, _, _ = verify("git-env.txt", "true", extra_env={"GIT_DIR": str(repo / ".git"), "GIT_WORK_TREE": str(repo)})
+    check(result.returncode == 0 and checked_head in result.stdout, "verify checks the given worktree whatever GIT_DIR says")
+
+    # Interrupted: killed, or Ctrl-C with a command that handles it and exits 0; neither leaves a verdict.
+    # make test starts the suites with &, so they inherit an ignored SIGINT: restore it, as in a terminal.
+    interrupted = {}
+    for name, number, body in (("killed", signal.SIGKILL, "echo started; sleep 2"),
+                               ("ctrl-c", signal.SIGINT, "trap 'exit 0' INT; echo started; sleep 2 & wait")):
+        path = evidence / f"{name}.txt"
+        process = subprocess.Popen([str(script), "verify", str(checked), str(path), "--", "sh", "-c", body], env=env,
+                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True,
+                                   preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL))
+        deadline = time.time() + 20
+        while time.time() < deadline and not (path.is_file() and "\nstarted\n" in path.read_text()):
+            time.sleep(0.05)
+        os.killpg(process.pid, number)
+        output, _ = process.communicate(timeout=20)
+        text = path.read_text() if path.is_file() else ""
+        interrupted[name] = (process.returncode not in (0, 9) and "\nstarted\n" in text and "interrupted" in text
+                             and not any(word in text + output for word in ("PASSED", "FAILED", "NOT VALID", "- Exit code:")))
+    check(all(interrupted.values()), f"verify leaves no verdict when interrupted, and the file says what that means: {interrupted}")
 
     # Invocation from other shells.
     for shell in ("bash", "zsh"):

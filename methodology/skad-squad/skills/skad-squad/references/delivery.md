@@ -45,26 +45,27 @@ and, if absent, apply this rule.
 Run the checks that cover the change on each round. For a visual or copy change,
 leave full suites and heavy type checks to CI and report them as omitted.
 
-Visual changes are verified with a screenshot, never with tests alone. When
-placement or design is not explicit, show a screenshot or mockup and get the
-user's confirmation before tests and review. Do not claim a visual change is
-done without a screenshot.
+After the implementer's final SHA and before the reviewer, the coordinator runs the project's
+checks with `squad verify <worktree> <new-file> -- <command>` ([path](herdr.md)) and names that
+file in the reviewer's brief.
+
+Verify visual changes with a screenshot, never with tests alone, before claiming
+them done. When placement or design is not explicit, show a screenshot or mockup
+and get the user's confirmation before tests and review.
 
 The coordinator runs `git rev-parse HEAD`, inspects `git diff <base> HEAD`
 and `git status --short`; cross-checks evidence and the reviewed SHA. A terminal's
 "done" status does not prove criteria. Do not claim a review before changes
-covers the corrected SHA. Outstanding required checks leave delivery in draft.
-With checks or findings still open, the delivery PR is a draft. Beyond that PR,
-do not publish without applicable authorisation.
+covers the corrected SHA. Beyond the [delivery PR](#delivery-pr), do not publish
+without applicable authorisation.
 
 ## Delivery PR
 
 Every assignment that implements changes ends with an open PR, at every level
-including N0 inline edits. A session is forgotten once its tab closes, and the
-work done in it with it: the PR is the durable record, so the work never stays
-only in the worktree or in the terminal session. This rule authorises the
-coordinator to push the work branch and open the PR. It is replaced by a direct
-commit with push only when the user asks for one, to the branch they name.
+including N0 inline edits. A session is forgotten once its tab closes: the PR is
+the durable record, so work never stays only in the worktree or terminal. This
+rule authorises the coordinator to push the work branch and open the PR. A direct
+commit with push replaces it only when the user asks, to the branch they name.
 A planning-only assignment does not open a PR.
 
 Name the work branch `<type>/<short-description>` after the task: `feat/` for
@@ -82,8 +83,8 @@ and how the repo is set up:
 2. The development branch (`dev`, `develop`…), if they work directly against it.
 3. `main` (or the production branch), if there is no development branch.
 
-Instructions from the user, the repo or the profile set the base and prevail.
-If several candidates are reasonable, ask before opening the PR. With required
+User, repo or profile instructions set the base and prevail. If several
+candidates are reasonable, ask before opening the PR. With required
 checks pending or open findings, the PR is a draft and lists them. In the
 delivery, the coordinator gives the PR URL (or the SHA of the direct commit).
 
