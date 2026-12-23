@@ -41,5 +41,5 @@ methodology's `reviewer` role.
   the base, final SHA, criteria, stable diff and evidence with clean context.
   Repairs and delta reviews: [execution limits](../SKILL.md#execution-limits).
   The report explains consequences and evidence.
-- Verification: run the relevant checks and read results before claiming success.
+- Verification: run your checks ([which ones](delivery.md#tests-and-checks)) and read results before claiming success.
   Report every omitted check with its reason and effect on confidence.

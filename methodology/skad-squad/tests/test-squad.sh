@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
 # The squad helper against a fake herdr and a fake hc that record every call; never talks to a real one.
+# The checks are split into parts that do not depend on each other. Without arguments every part runs, at the
+# same time; `test-squad.sh verify races` runs only those. PARTS below has the names.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
-python3 -B - "$root" <<'PY'
+python3 -B - "$root" "$0" "$@" <<'PY'
+import atexit
 from concurrent.futures import ThreadPoolExecutor
 import json
 import os
@@ -22,10 +25,35 @@ script = root / "skills/skad-squad/scripts/squad"
 templates_dir = root / "herdr/templates"
 template_prefix = "ss-"
 roles = ("planner", "implementer-simple", "implementer", "implementer-sensitive", "reviewer")
-failures = []
+PARTS = ("launch", "sandbox", "turns", "commands", "verify", "races", "hc-launch", "hc-turns")
+itself, names = sys.argv[2], sys.argv[3:]
+if set(names) - set(PARTS):
+    sys.exit(f"usage: test-squad.sh [part...]; the parts are: {' '.join(PARTS)}")
+
+if len(names) != 1:
+    # One process per part, no more at a time than processors; results in the order of PARTS.
+    def run_part(name):
+        return subprocess.run(["bash", itself, name], text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    failed = []
+    with ThreadPoolExecutor(max_workers=max(2, os.cpu_count() or 2)) as workers:
+        for name, part in [(name, workers.submit(run_part, name)) for name in PARTS if name in (names or PARTS)]:
+            result = part.result()
+            *lines, last = result.stdout.splitlines() or [""]
+            complete = result.returncode == 0 and last == f"test-squad {name}: all checks pass"
+            print("\n".join(lines if complete else [*lines, last]), flush=True)
+            if not complete:
+                failed.append(name)
+                print(f"FAIL part {name}: failed, crashed or ran no checks (exit {result.returncode})", flush=True)
+    if failed:
+        sys.exit(1)
+    print("test-squad: all checks pass")
+    sys.exit()
+
+checks, failures = [], []
 
 def check(ok, message):
     print(("PASS " if ok else "FAIL ") + message)
+    checks.append(message)
     if not ok:
         failures.append(message)
     return ok
@@ -235,133 +263,279 @@ def stub(path, body="exit 0"):
     path.write_text("#!/bin/sh\n" + body + "\n")
     path.chmod(0o755)
 
-with tempfile.TemporaryDirectory(prefix="squad-test-") as temporary, \
-        tempfile.TemporaryDirectory(prefix="squad-home-") as home_directory:
-    base = Path(temporary) / "spaces in path"
-    fake_bin = base / "fake bin"
-    fake_bin.mkdir(parents=True)
-    herdr = fake_bin / "herdr"
-    herdr.write_text(f"#!{sys.executable}\n" + FAKE_HERDR)
-    herdr.chmod(0o755)
-    (fake_bin / "hc").write_text(f"#!{sys.executable} -SE\n" + FAKE_HC)
-    (fake_bin / "hc").chmod(0o755)
-    stub(fake_bin / "claude", 'echo "the suite must never start claude" >&2; exit 99')
-    # Read-only roles need the OS sandbox: stub Linux with bubblewrap and socat, so the
-    # result does not depend on the machine; refusal cases below use other PATHs.
-    stub(fake_bin / "uname", 'printf "%s\\n" "${FAKE_UNAME:-Linux}"')
-    stub(fake_bin / "bwrap")
-    stub(fake_bin / "socat")
-    # Herdr types the role's argv into a shell, so the generated settings path must be plain:
-    # HOME (and the private state below it) has no spaces, unlike the repo and worktree.
-    home = Path(home_directory)
-    state_root = home / ".local/share/skad-squad"
-    # Keep only PATH entries without a real herdr or hc, so the fakes are the only ones reachable.
-    clean_path = [entry for entry in os.environ.get("PATH", os.defpath).split(os.pathsep)
-                  if entry and not any(os.access(os.path.join(entry, app), os.X_OK) for app in ("herdr", "hc"))]
-    # PATHs without the real bwrap, socat or sandbox-exec: the fake herdr, chosen stubs and
-    # links to the tools squad needs.
-    tools = base / "tools"
-    tools.mkdir()
-    for tool in ("bash", "zsh", "git", "jq", "awk", "mktemp", "cat", "rm", "dirname", "basename", "sleep", "mkdir", "mv", "chmod", "find", "grep", "head"):
-        found = shutil.which(tool, path=os.pathsep.join(clean_path))
-        if found:
-            (tools / tool).symlink_to(found)
-    herdr_only = base / "herdr only"
-    herdr_only.mkdir()
-    (herdr_only / "herdr").symlink_to(herdr)
-    def sandbox_path(system, *present):
-        directory = Path(tempfile.mkdtemp(prefix="stubs-", dir=base))
-        stub(directory / "uname", f'printf "%s\\n" "{system}"')
-        for tool in present:
-            stub(directory / tool)
-        return os.pathsep.join([str(herdr_only), str(directory), str(tools)])
-    log = base / "herdr-calls.jsonl"
-    scenario_path = base / "scenario.json"
-    env = {key: value for key, value in os.environ.items() if not key.startswith(("HERDR_", "HC_", "SQUAD_", "GIT_"))}
-    # The Herdr cases share this folder; squad must never call hc in them.
-    herdr_side = base / "hc under herdr"
-    herdr_side.mkdir()
-    env.update(HOME=str(home), FAKE_HC=str(herdr_side), PATH=os.pathsep.join([str(fake_bin)] + clean_path),
-               FAKE_HERDR_LOG=str(log), FAKE_HERDR_SCENARIO=str(scenario_path),
-               SQUAD_TEMPLATES_DIR=str(templates_dir), GIT_CONFIG_NOSYSTEM="1",
-               HERDR_ENV="1", HERDR_WORKSPACE_ID="w1", HERDR_TAB_ID="w1:t1", HERDR_PANE_ID="w1:p1")
-    git = ["git", "-c", "user.name=t", "-c", "user.email=t", "-c", "commit.gpgsign=false", "-c", "init.defaultBranch=main"]
-    repo = base / "repo with spaces"
-    subprocess.run(git + ["init", "-q", str(repo)], env=env, check=True)
-    subprocess.run(git + ["-C", str(repo), "commit", "-q", "--allow-empty", "-m", "init"], env=env, check=True)
-    worktree = base / "repo-wt" / "task one"
-    subprocess.run(git + ["-C", str(repo), "worktree", "add", "-q", "-b", "feat/task", str(worktree)], env=env, check=True)
-    worktree_real = os.path.realpath(worktree)
-    # Other work trees of the same repository: a sibling, and one whose folder is gone (prunable).
-    sibling = base / "repo-wt" / "sibling"
-    subprocess.run(git + ["-C", str(repo), "worktree", "add", "-q", "-b", "feat/sibling", str(sibling)], env=env, check=True)
-    gone = base / "repo-wt" / "gone"
-    subprocess.run(git + ["-C", str(repo), "worktree", "add", "-q", "-b", "feat/gone", str(gone)], env=env, check=True)
-    shutil.rmtree(gone)
-    work_trees = (os.path.realpath(repo), worktree_real, os.path.realpath(sibling))
-    relative = base / "repo-wt" / "relative"
-    if subprocess.run(git + ["-C", str(repo), "worktree", "add", "-q", "--relative-paths", "-b", "feat/relative",
-                             str(relative)], env=env, capture_output=True).returncode == 0:
-        work_trees += (os.path.realpath(relative),)
-    else:
-        print("NOTE this git cannot record a worktree with a relative path (needs 2.48); that case is not covered")
-    # Sandboxed roles may write only below interactive/, never install state such as the manifest.
-    interactive_root = state_root / "interactive"
-    state = interactive_root / "repo" / "task"
-    state.mkdir(parents=True)
-    interactive_real = os.path.realpath(interactive_root)
-    # Settings files live outside every folder a sandboxed role can write.
-    sandbox_dir = home / ".config/skad-squad/sandbox"
-    sandbox_real = os.path.join(os.path.realpath(home), ".config/skad-squad/sandbox")
-    def clear_sandbox_dir():
-        for leftover in sandbox_dir.glob("*") if sandbox_dir.is_dir() else ():
-            if leftover.is_dir() and not leftover.is_symlink():
-                shutil.rmtree(leftover)
-            else:
-                leftover.unlink()
+# Everything below lives in two temporary folders; each part runs in a process of its own, with its own pair.
+temporary = tempfile.TemporaryDirectory(prefix="squad-test-")
+home_directory = tempfile.TemporaryDirectory(prefix="squad-home-")
+atexit.register(temporary.cleanup)
+atexit.register(home_directory.cleanup)
+base = Path(temporary.name) / "spaces in path"
+fake_bin = base / "fake bin"
+fake_bin.mkdir(parents=True)
+herdr = fake_bin / "herdr"
+herdr.write_text(f"#!{sys.executable}\n" + FAKE_HERDR)
+herdr.chmod(0o755)
+(fake_bin / "hc").write_text(f"#!{sys.executable} -SE\n" + FAKE_HC)
+(fake_bin / "hc").chmod(0o755)
+stub(fake_bin / "claude", 'echo "the suite must never start claude" >&2; exit 99')
+# Read-only roles need the OS sandbox: stub Linux with bubblewrap and socat, so the
+# result does not depend on the machine; refusal cases below use other PATHs.
+stub(fake_bin / "uname", 'printf "%s\\n" "${FAKE_UNAME:-Linux}"')
+stub(fake_bin / "bwrap")
+stub(fake_bin / "socat")
+# Herdr types the role's argv into a shell, so the generated settings path must be plain:
+# HOME (and the private state below it) has no spaces, unlike the repo and worktree.
+home = Path(home_directory.name)
+state_root = home / ".local/share/skad-squad"
+# Keep only PATH entries without a real herdr or hc, so the fakes are the only ones reachable.
+clean_path = [entry for entry in os.environ.get("PATH", os.defpath).split(os.pathsep)
+              if entry and not any(os.access(os.path.join(entry, app), os.X_OK) for app in ("herdr", "hc"))]
+# PATHs without the real bwrap, socat or sandbox-exec: the fake herdr, chosen stubs and
+# links to the tools squad needs.
+tools = base / "tools"
+tools.mkdir()
+for tool in ("bash", "zsh", "git", "jq", "awk", "mktemp", "cat", "rm", "dirname", "basename", "sleep", "mkdir", "mv", "chmod", "find", "grep", "head"):
+    found = shutil.which(tool, path=os.pathsep.join(clean_path))
+    if found:
+        (tools / tool).symlink_to(found)
+herdr_only = base / "herdr only"
+herdr_only.mkdir()
+(herdr_only / "herdr").symlink_to(herdr)
+def sandbox_path(system, *present):
+    directory = Path(tempfile.mkdtemp(prefix="stubs-", dir=base))
+    stub(directory / "uname", f'printf "%s\\n" "{system}"')
+    for tool in present:
+        stub(directory / tool)
+    return os.pathsep.join([str(herdr_only), str(directory), str(tools)])
+log = base / "herdr-calls.jsonl"
+scenario_path = base / "scenario.json"
+env = {key: value for key, value in os.environ.items() if not key.startswith(("HERDR_", "HC_", "SQUAD_", "GIT_"))}
+# The Herdr cases share this folder; squad must never call hc in them.
+herdr_side = base / "hc under herdr"
+herdr_side.mkdir()
+env.update(HOME=str(home), FAKE_HC=str(herdr_side), PATH=os.pathsep.join([str(fake_bin)] + clean_path),
+           FAKE_HERDR_LOG=str(log), FAKE_HERDR_SCENARIO=str(scenario_path),
+           SQUAD_TEMPLATES_DIR=str(templates_dir), GIT_CONFIG_NOSYSTEM="1",
+           HERDR_ENV="1", HERDR_WORKSPACE_ID="w1", HERDR_TAB_ID="w1:t1", HERDR_PANE_ID="w1:p1")
+git = ["git", "-c", "user.name=t", "-c", "user.email=t", "-c", "commit.gpgsign=false", "-c", "init.defaultBranch=main"]
+repo = base / "repo with spaces"
+subprocess.run(git + ["init", "-q", str(repo)], env=env, check=True)
+subprocess.run(git + ["-C", str(repo), "commit", "-q", "--allow-empty", "-m", "init"], env=env, check=True)
+worktree = base / "repo-wt" / "task one"
+subprocess.run(git + ["-C", str(repo), "worktree", "add", "-q", "-b", "feat/task", str(worktree)], env=env, check=True)
+worktree_real = os.path.realpath(worktree)
+# Other work trees of the same repository: a sibling, and one whose folder is gone (prunable).
+sibling = base / "repo-wt" / "sibling"
+subprocess.run(git + ["-C", str(repo), "worktree", "add", "-q", "-b", "feat/sibling", str(sibling)], env=env, check=True)
+gone = base / "repo-wt" / "gone"
+subprocess.run(git + ["-C", str(repo), "worktree", "add", "-q", "-b", "feat/gone", str(gone)], env=env, check=True)
+shutil.rmtree(gone)
+work_trees = (os.path.realpath(repo), worktree_real, os.path.realpath(sibling))
+relative = base / "repo-wt" / "relative"
+if subprocess.run(git + ["-C", str(repo), "worktree", "add", "-q", "--relative-paths", "-b", "feat/relative",
+                         str(relative)], env=env, capture_output=True).returncode == 0:
+    work_trees += (os.path.realpath(relative),)
+else:
+    print("NOTE this git cannot record a worktree with a relative path (needs 2.48); that case is not covered")
+# Sandboxed roles may write only below interactive/, never install state such as the manifest.
+interactive_root = state_root / "interactive"
+state = interactive_root / "repo" / "task"
+state.mkdir(parents=True)
+interactive_real = os.path.realpath(interactive_root)
+# Settings files live outside every folder a sandboxed role can write.
+sandbox_dir = home / ".config/skad-squad/sandbox"
+sandbox_real = os.path.join(os.path.realpath(home), ".config/skad-squad/sandbox")
+def clear_sandbox_dir():
+    for leftover in sandbox_dir.glob("*") if sandbox_dir.is_dir() else ():
+        if leftover.is_dir() and not leftover.is_symlink():
+            shutil.rmtree(leftover)
+        else:
+            leftover.unlink()
 
-    def unique_settings(path, name, end="json", folder=None):
-        # A settings file of its own for each launch, directly in the settings folder.
-        return re.fullmatch(re.escape(f"{folder or sandbox_real}/{name}.") + "[A-Za-z0-9]{6}" + re.escape(f".{end}"), path or "") is not None
+def unique_settings(path, name, end="json", folder=None):
+    # A settings file of its own for each launch, directly in the settings folder.
+    return re.fullmatch(re.escape(f"{folder or sandbox_real}/{name}.") + "[A-Za-z0-9]{6}" + re.escape(f".{end}"), path or "") is not None
 
-    def git_dirs(path):
-        # The physical git dir and common dir of a work tree, as git reports them.
-        output = subprocess.run(git + ["-C", str(path), "rev-parse", "--git-dir", "--git-common-dir"],
-                                env=env, check=True, text=True, capture_output=True).stdout.splitlines()
-        return [os.path.realpath(os.path.join(path, line)) for line in output]
+def git_dirs(path):
+    # The physical git dir and common dir of a work tree, as git reports them.
+    output = subprocess.run(git + ["-C", str(path), "rev-parse", "--git-dir", "--git-common-dir"],
+                            env=env, check=True, text=True, capture_output=True).stdout.splitlines()
+    return [os.path.realpath(os.path.join(path, line)) for line in output]
 
-    def expected_settings(report, *denied):
-        return {"sandbox": {"enabled": True, "failIfUnavailable": True, "allowUnsandboxedCommands": False,
-                            "autoAllowBashIfSandboxed": True,
-                            "filesystem": {"allowWrite": [os.path.realpath(report)], "denyWrite": sorted(set(denied))},
-                            "network": {"allowedDomains": []}}}
+def expected_settings(report, *denied):
+    return {"sandbox": {"enabled": True, "failIfUnavailable": True, "allowUnsandboxedCommands": False,
+                        "autoAllowBashIfSandboxed": True,
+                        "filesystem": {"allowWrite": [os.path.realpath(report)], "denyWrite": sorted(set(denied))},
+                        "network": {"allowedDomains": []}}}
 
-    def load_settings(path):
-        # The generated settings with denyWrite sorted; None if missing, unreadable or with duplicates.
-        try:
-            settings = json.loads(Path(path).read_text())
-            denied = settings["sandbox"]["filesystem"]["denyWrite"]
-        except (OSError, ValueError, KeyError, TypeError):
-            return None
-        if len(denied) != len(set(denied)):
-            return None
-        settings["sandbox"]["filesystem"]["denyWrite"] = sorted(denied)
-        return settings
+def load_settings(path):
+    # The generated settings with denyWrite sorted; None if missing, unreadable or with duplicates.
+    try:
+        settings = json.loads(Path(path).read_text())
+        denied = settings["sandbox"]["filesystem"]["denyWrite"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    if len(denied) != len(set(denied)):
+        return None
+    settings["sandbox"]["filesystem"]["denyWrite"] = sorted(denied)
+    return settings
 
-    def run(*args, scenario=None, extra_env=None, drop_env=(), shell=None):
-        log.write_text("")
-        scenario_path.write_text(json.dumps(scenario or {}))
-        run_env = dict(env, **(extra_env or {}))
-        for key in drop_env:
+def run(*args, scenario=None, extra_env=None, drop_env=(), shell=None):
+    log.write_text("")
+    scenario_path.write_text(json.dumps(scenario or {}))
+    run_env = dict(env, **(extra_env or {}))
+    for key in drop_env:
+        run_env.pop(key, None)
+    command = [str(script), *args] if shell is None else [shell, "-c", '"$0" "$@"', str(script), *args]
+    result = subprocess.run(command, env=run_env, text=True, capture_output=True, timeout=60)
+    calls = [json.loads(line) for line in log.read_text().splitlines()]
+    return result, calls
+
+def called(calls, *prefix):
+    return [call for call in calls if call[:len(prefix)] == list(prefix)]
+
+# What several parts use.
+brief = state / "planner-brief.md"
+brief.write_text("Assignment: synthetic brief with spaces.\nCriteria: none.\n")
+worktree_git_dir, common_dir = git_dirs(worktree)
+def agent_args(start, name, kind):
+    head = ["agent", "start", name, "--kind", kind, "--pane", "w1:p9", "--timeout", "60000", "--"]
+    if len(start) != 1 or start[0][:len(head)] != head:
+        return None
+    return start[0][len(head):]
+# launch and prompt without --wait return only once herdr observed the turn start.
+started = ["--wait", "--until", "working", "--until", "blocked", "--until", "done", "--timeout", "30000"]
+codex_templates = base / "codex templates"
+codex_templates.mkdir()
+(codex_templates / f"{template_prefix}reviewer.md").write_text(
+    "---\nname: ss-reviewer\ncommand: codex --sandbox read-only --\n---\n\nReview.\n")
+codex_level_templates = base / "codex level templates"
+codex_level_templates.mkdir()
+(codex_level_templates / f"{template_prefix}implementer.md").write_text("---\nname: x\ncommand: codex --\n---\n\nBody.\n")
+unsafe_templates = base / "unsafe templates"
+unsafe_templates.mkdir()
+def write_unsafe(flags):
+    # Planner and reviewer templates with these flags added, or instead of --setting-sources user after REPLACE.
+    for role in ("planner", "reviewer"):
+        text = (templates_dir / f"{template_prefix}{role}.md").read_text()
+        if flags.startswith("REPLACE"):
+            text = text.replace(" --setting-sources user", flags[len("REPLACE"):], 1)
+        else:
+            text = text.replace(" --strict-mcp-config", f" {flags} --strict-mcp-config", 1)
+        (unsafe_templates / f"{template_prefix}{role}.md").write_text(text)
+fixed_name = base / "fixed name"
+fixed_name.mkdir()
+stub(fixed_name / "mktemp", f'''case $1 in
+*/.sandbox.*) set -- "${{1%.*}}.${{FAKE_SUFFIX:-abc123}}"; (set -C; : >"$1") && printf "%s\\n" "$1" ;;
+*) exec "{shutil.which("mktemp", path=os.pathsep.join(clean_path))}" "$@" ;;
+esac''')
+fixed_path = {"PATH": os.pathsep.join([str(fixed_name), env["PATH"]])}
+def close_scenario(workspace="w1", tab="w1:t9", label="task-planner", remaining=()):
+    return {"agent get": ok({"type": "agent_info", "agent": {"name": "task-planner", "agent_status": "idle",
+                                                              "workspace_id": workspace, "tab_id": tab, "pane_id": "w1:p9"}}),
+            "tab get": ok({"type": "tab_info", "tab": {"tab_id": tab, "label": label}}),
+            "agent list": ok({"type": "agent_list", "agents": [{"name": n, "agent_status": "idle", "workspace_id": "w1",
+                                                                "tab_id": "w1:t9", "pane_id": "w1:p9"} for n in remaining]})}
+listing = {"agent list": ok({"type": "agent_list", "agents": [
+    {"name": "task-planner", "agent_status": "working", "workspace_id": "w1", "tab_id": "w1:t2", "pane_id": "w1:p2"},
+    {"name": None, "agent_status": "idle", "workspace_id": "w1", "tab_id": "w1:t1", "pane_id": "w1:p1"},
+    {"name": "other-reviewer", "agent_status": "idle", "workspace_id": "w2", "tab_id": "w2:t1", "pane_id": "w2:p1"}]})}
+
+# The hc backend (herdr-app). Each case has its own HOME, log and scenario, so they run at the same time.
+hc_env = {key: value for key, value in env.items() if not key.startswith("HERDR_")}
+hc_env.update(HC_TERMINAL_ID="t1", HC_SESSION="never-a-real-core")
+silent_sleep = base / "silent sleep"
+silent_sleep.mkdir()
+stub(silent_sleep / "sleep", 'printf "%s\\n" "$1" >>"$FAKE_HC/sleeps"')
+
+class HC:
+    """One squad call under hc. record: the address launch recorded for the role; None for no record."""
+    def __init__(self, *args, record="t9", drop=(), extra=None, real_sleep=False, setup=None, name="task-role",
+                 cwd=None, home_in=home, **scenario):
+        self.home = Path(tempfile.mkdtemp(prefix="hc-", dir=home_in))
+        self.folder = Path(tempfile.mkdtemp(prefix="hc calls ", dir=base))
+        self.state = self.home / ".local/share/skad-squad/interactive/run"
+        self.state.mkdir(parents=True)
+        self.brief = self.state / "role-brief.md"
+        self.brief.write_text("Brief: criteria and plan.\n")
+        self.report = self.state / "role-report.md"
+        self.record = self.home / f".local/share/skad-squad/dispatch/{name}.{hc_env['HC_SESSION']}.hc.json"
+        sandbox = self.home / ".config/skad-squad/sandbox"
+        self.settings = sandbox / f"{name}.Ab12Cd.hc.json"
+        if record:
+            self.record.parent.mkdir(parents=True)
+            self.record.write_text(json.dumps({"name": name, "tab": record, "pane": record, "report": str(self.report),
+                                               "sandbox_settings": os.path.realpath(self.settings)}))
+        if setup:
+            setup(self)
+        (self.folder / "scenario.json").write_text(json.dumps(dict({"name": name}, **scenario)))
+        run_env = dict(hc_env, HOME=str(self.home), FAKE_HC=str(self.folder), FAKE_HERDR_LOG=str(self.folder / "herdr.jsonl"),
+                       **(extra or {}))
+        if not real_sleep:
+            run_env["PATH"] = os.pathsep.join([str(silent_sleep), run_env["PATH"]])
+        for key in drop:
             run_env.pop(key, None)
-        command = [str(script), *args] if shell is None else [shell, "-c", '"$0" "$@"', str(script), *args]
-        result = subprocess.run(command, env=run_env, text=True, capture_output=True, timeout=60)
-        calls = [json.loads(line) for line in log.read_text().splitlines()]
-        return result, calls
+        began = time.monotonic()
+        result = subprocess.run([str(script), *(str(a(self) if callable(a) else a) for a in args)], env=run_env, text=True,
+                                capture_output=True, timeout=120, cwd=cwd)
+        self.elapsed = time.monotonic() - began
+        self.code, self.out, self.err = result.returncode, result.stdout, result.stderr
+        # After a launch, its own file: whatever it left in the settings folder.
+        self.settings = next(sandbox.glob(f"{name}.*.hc.json"), self.settings)
+        log = self.folder / "calls.jsonl"
+        self.calls = [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
+        self.herdr = (self.folder / "herdr.jsonl").exists()
+        self.sleeps = (self.folder / "sleeps").read_text().split() if (self.folder / "sleeps").exists() else []
+    def called(self, command):
+        # The preflight's own look at t1 is not a call about a role.
+        return [call for call in self.calls if call[0] == command and call[1:2] != ["t1"]]
+    def acted(self):
+        return [call[0] for call in self.calls if call[0] in ("run", "send", "kill", "rm", "wait", "read")]
+pool = ThreadPoolExecutor(max_workers=min(8, os.cpu_count() or 2))
+def begin(**cases):
+    # name=(args, options) → name: a running HC case.
+    return {label: pool.submit(HC, *args, **options) for label, (args, options) in cases.items()}
+def hc_cases(running=None, **cases):
+    # The same, finished; running: slow cases that began earlier.
+    return {label: future.result() for label, future in {**(running or {}), **begin(**cases)}.items()}
+def codes(cases):
+    return {label: case.code for label, case in cases.items()}
 
-    def called(calls, *prefix):
-        return [call for call in calls if call[:len(prefix)] == list(prefix)]
+def check_hc_calls():
+    everything = [call for folder in base.glob("hc calls *") for call in map(json.loads, (folder / "calls.jsonl").read_text().splitlines()
+                  if (folder / "calls.jsonl").exists() else ())]
+    check(len(everything) > 500 and not any(call[:1] in (["server"], ["update"], ["keep"], ["keys"]) for call in everything)
+          and not any(flag in call[:call.index("--")] if "--" in call else flag in call for call in everything for flag in ("--force", "--keep")),
+          "no hc case ever used --force, --keep, hc keys or a server command")
+brief_of, tree = (lambda case: case.brief), str(worktree)
+one = ("status", "task-role")
+ended = [["kill", "t9", "--json"], ["rm", "t9", "--json"]]
+def sent(turn, status="done"):
+    return {"stdout": json.dumps({"started": True, "status": status, "turn": turn})}
+herdr_files = {}
+def beside_herdr(case):
+    # The same name live in Herdr: its record and settings must survive.
+    for path in (case.record, case.settings):
+        path = path.with_name("task-role.json")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("herdr's\n")
+        herdr_files.setdefault(case, []).append(path)
+# squad acts only on terminals that this coordinator's launches recorded: label, name and address.
+foreign = dict(label=dict(label="t2"), unlabelled=dict(record_fields={"labels": {}}), renamed=dict(record_fields={"name": "other"}),
+               other_address=dict(record="t8"), unrecorded=dict(record=None))
+def foreign_cases(*commands):
+    cases = {}
+    for command in commands:
+        for label, options in foreign.items():
+            options = dict(options)
+            fields = options.pop("record_fields", None)
+            scenario = dict(options, **({} if fields is None else {"fields": fields}))
+            cases[f"{command[0]} {label}"] = (command, scenario)
+        cases[f"{command[0]} id"] = ((command[0], "t9") + command[2:], dict(name="t9"))
+    return hc_cases(**cases)
+def all_refused(d):
+    return (all(case.code == (2 if label.endswith(" id") else 4) and not case.acted() and not case.out for label, case in d.items()))
 
+def launch():
     # Static checks.
     check(subprocess.run(["bash", "-n", str(script)]).returncode == 0 and os.access(script, os.X_OK),
           "squad parses with bash -n and is executable")
@@ -374,8 +548,6 @@ with tempfile.TemporaryDirectory(prefix="squad-test-") as temporary, \
     check(result.returncode == 2 and "squad: error:" in result.stderr, "unknown command exits 2")
 
     # Environment preflight.
-    brief = state / "planner-brief.md"
-    brief.write_text("Assignment: synthetic brief with spaces.\nCriteria: none.\n")
     commands = (("launch", "planner", "task-planner", str(worktree), str(brief)),
                 ("prompt", "task-planner", "hello"), ("wait", "task-planner"),
                 ("collect", "task-planner"), ("read", "task-planner"), ("status",), ("close", "task-planner"))
@@ -405,17 +577,8 @@ with tempfile.TemporaryDirectory(prefix="squad-test-") as temporary, \
     check(result.returncode == 0 and "squad: warning: herdr version unknown" in result.stderr,
           "unknown herdr version warns, still exit 0")
 
-    # launch and prompt without --wait return only once herdr observed the turn start.
-    started = ["--wait", "--until", "working", "--until", "blocked", "--until", "done", "--timeout", "30000"]
-
     # Launch every role from its template. Planner and reviewer get exactly one --settings with a
     # generated sandbox file next to the brief; implementers launch with the template args only.
-    worktree_git_dir, common_dir = git_dirs(worktree)
-    def agent_args(start, name, kind):
-        head = ["agent", "start", name, "--kind", kind, "--pane", "w1:p9", "--timeout", "60000", "--"]
-        if len(start) != 1 or start[0][:len(head)] != head:
-            return None
-        return start[0][len(head):]
     for role in roles:
         kind, args, body = template_parts(role)
         role_brief = state / f"{role}-brief.md"
@@ -623,10 +786,6 @@ with tempfile.TemporaryDirectory(prefix="squad-test-") as temporary, \
     check(all(r.returncode == 2 and "squad: error:" in r.stderr and not called(c, "tab", "create")
               for r, c in invalid_efforts),
           "launch --effort with an invalid, capped or missing level → exit 2, no tab create")
-    codex_templates = base / "codex templates"
-    codex_templates.mkdir()
-    (codex_templates / f"{template_prefix}reviewer.md").write_text(
-        "---\nname: ss-reviewer\ncommand: codex --sandbox read-only --\n---\n\nReview.\n")
     result, calls = run("launch", "reviewer", "task-reviewer", "--effort", "medium", str(worktree), str(brief),
                         extra_env={"SQUAD_TEMPLATES_DIR": str(codex_templates)})
     refused_codex = result.returncode == 2 and "codex" in result.stderr and not called(calls, "tab", "create")
@@ -718,6 +877,7 @@ with tempfile.TemporaryDirectory(prefix="squad-test-") as temporary, \
     result, _ = run("help")
     check("--model MODEL" in result.stdout, "help documents launch --model")
 
+def sandbox():
     # Fail closed: planner and reviewer never start without an OS sandbox or with a template that
     # could replace or bypass the generated settings; squad refuses before opening a tab (exit 3).
     clear_sandbox_dir()
@@ -764,8 +924,6 @@ with tempfile.TemporaryDirectory(prefix="squad-test-") as temporary, \
           f"write than on Linux: {macos_settings}")
     clear_sandbox_dir()
 
-    unsafe_templates = base / "unsafe templates"
-    unsafe_templates.mkdir()
     # Template flags that would replace the generated settings, bypass permissions or add writable dirs,
     # and the word the refusal names.
     unsafe_flags = {"--settings /tmp/other.json": "--settings", "--settings={}": "--settings",
@@ -781,13 +939,7 @@ with tempfile.TemporaryDirectory(prefix="squad-test-") as temporary, \
                     # Replacing or dropping the template's own --setting-sources user.
                     "REPLACE --setting-sources user,project": "--setting-sources", "REPLACE": "--setting-sources"}
     for flags, word in unsafe_flags.items():
-        for role in ("planner", "reviewer"):
-            text = (templates_dir / f"{template_prefix}{role}.md").read_text()
-            if flags.startswith("REPLACE"):
-                text = text.replace(" --setting-sources user", flags[len("REPLACE"):], 1)
-            else:
-                text = text.replace(" --strict-mcp-config", f" {flags} --strict-mcp-config", 1)
-            (unsafe_templates / f"{template_prefix}{role}.md").write_text(text)
+        write_unsafe(flags)
         outcomes = [run("launch", role, f"task-{role}", str(worktree), str(brief),
                         extra_env={"SQUAD_TEMPLATES_DIR": str(unsafe_templates)}) for role in ("planner", "reviewer")]
         check(all(refused_before_tab(result, calls, word) for result, calls in outcomes),
@@ -820,13 +972,6 @@ with tempfile.TemporaryDirectory(prefix="squad-test-") as temporary, \
     # A launch never reuses a settings file, whatever sits at its path; the settings folder must be a real folder.
     clear_sandbox_dir()
     sandbox_dir.mkdir(parents=True, exist_ok=True)
-    fixed_name = base / "fixed name"
-    fixed_name.mkdir()
-    stub(fixed_name / "mktemp", f'''case $1 in
-    */.sandbox.*) set -- "${{1%.*}}.${{FAKE_SUFFIX:-abc123}}"; (set -C; : >"$1") && printf "%s\\n" "$1" ;;
-    *) exec "{shutil.which("mktemp", path=os.pathsep.join(clean_path))}" "$@" ;;
-esac''')
-    fixed_path = {"PATH": os.pathsep.join([str(fixed_name), env["PATH"]])}
     target = sandbox_dir / "task-planner.abc123.json"
     elsewhere = base / "elsewhere.json"
     for label, make in (("a file", lambda: target.write_text("other")), ("a directory", lambda: target.mkdir()),
@@ -936,6 +1081,9 @@ exec "{real_git}" "$@"''')
           "F8: with a git that has no worktree list -z, denyWrite still names every work tree"
           + ("" if result.returncode == 0 else f" ({result.stderr.strip()})"))
 
+def turns():
+    victim = base / "victim.txt"
+    victim.write_text("keep\n")
     # N7: a successful close removes the settings file that the role's record names, and the record; refusals and
     # failures keep them. Roles launched before the names were unique have <name>.json.
     planner_record = state_root / "dispatch/task-planner.json"
@@ -1180,23 +1328,14 @@ exec "{real_git}" "$@"''')
     result, calls = run("read", "--source", "everything", "task-planner")
     check(result.returncode == 2 and not called(calls, "agent", "read"), "read rejects an unknown source")
 
+def commands():
     # Status and close.
-    listing = {"agent list": ok({"type": "agent_list", "agents": [
-        {"name": "task-planner", "agent_status": "working", "workspace_id": "w1", "tab_id": "w1:t2", "pane_id": "w1:p2"},
-        {"name": None, "agent_status": "idle", "workspace_id": "w1", "tab_id": "w1:t1", "pane_id": "w1:p1"},
-        {"name": "other-reviewer", "agent_status": "idle", "workspace_id": "w2", "tab_id": "w2:t1", "pane_id": "w2:p1"}]})}
     result, calls = run("status", scenario=listing)
     single, single_calls = run("status", "task-planner")
     check(result.returncode == 0 and result.stdout == "task-planner\tworking\tw1:t2\tw1:p2\n"
           and single.stdout == "task-planner\tidle\tw1:t9\tw1:p9\n"
           and called(single_calls, "agent", "get") == [["agent", "get", "task-planner"]],
           "status lists only the coordinator workspace")
-    def close_scenario(workspace="w1", tab="w1:t9", label="task-planner", remaining=()):
-        return {"agent get": ok({"type": "agent_info", "agent": {"name": "task-planner", "agent_status": "idle",
-                                                                  "workspace_id": workspace, "tab_id": tab, "pane_id": "w1:p9"}}),
-                "tab get": ok({"type": "tab_info", "tab": {"tab_id": tab, "label": label}}),
-                "agent list": ok({"type": "agent_list", "agents": [{"name": n, "agent_status": "idle", "workspace_id": "w1",
-                                                                    "tab_id": "w1:t9", "pane_id": "w1:p9"} for n in remaining]})}
     result, calls = run("close", "task-planner", scenario=close_scenario())
     closed = (result.returncode == 0 and result.stdout.strip() == "closed task-planner w1:t9"
               and called(calls, "tab", "close") == [["tab", "close", "w1:t9"]] and called(calls, "agent", "list"))
@@ -1278,11 +1417,8 @@ exec "{real_git}" "$@"''')
                       ("reviewer", "--delta"), ("implementer", "--docs"), ("reviewer", "--level")]
     wrong = {case: got for case in refused_levels if (got := level_launch(*case)) != (2, False)}
     check(not wrong, "launch --level refuses levels, roles and flags that do not go together, before any tab" + (f": {wrong}" if wrong else ""))
-    codex_templates = base / "codex level templates"
-    codex_templates.mkdir()
-    (codex_templates / f"{template_prefix}implementer.md").write_text("---\nname: x\ncommand: codex --\n---\n\nBody.\n")
     result, calls = run("launch", "--level", "N2", "implementer", "task-level", str(worktree), str(brief),
-                        extra_env={"SQUAD_TEMPLATES_DIR": str(codex_templates)})
+                        extra_env={"SQUAD_TEMPLATES_DIR": str(codex_level_templates)})
     check(result.returncode == 2 and "--level applies only to claude" in result.stderr and not called(calls, "tab", "create"),
           "launch --level refuses a codex template before any tab")
 
@@ -1297,7 +1433,8 @@ exec "{real_git}" "$@"''')
           and all(line in text for line in (f"# Brief: implementer\n", f"- Worktree: {worktree_real}\n", f"- Base: main ({head})\n",
                                             f"- HEAD at briefing: {head}\n",
                                             f"- Report: {os.path.realpath(new_brief.parent)}/implementer-report.md\n"))
-          and text.count(marker) == text.count("\n## ") == 5 and new_brief.stat().st_mode & 0o777 == 0o600,
+          and text.count(marker) == text.count("\n## ") == 5
+          and "run only the tests that cover the changed files" in text and "left to\nthe coordinator" in text and new_brief.stat().st_mode & 0o777 == 0o600,
           "brief writes a private skeleton with worktree, base, SHA and report path, also outside Herdr")
     result, calls = run("launch", "implementer", "task-level", str(worktree), str(new_brief))
     unfilled = result.returncode == 2 and "fill in" in result.stderr and not called(calls, "tab", "create")
@@ -1367,6 +1504,16 @@ exec "{real_git}" "$@"''')
           "launch still sends the assignment when the record cannot be written, and says so")
     record.rmdir()
 
+    # Invocation from other shells.
+    for shell in ("bash", "zsh"):
+        if not shutil.which(shell):
+            print(f"SKIP invocation from {shell}: not installed")
+            continue
+        result, calls = run("status", shell=shell, scenario=listing)
+        check(result.returncode == 0 and result.stdout == "task-planner\tworking\tw1:t2\tw1:p2\n",
+              f"invocation from {shell}")
+
+def verify():
     # verify: run a command at a clean HEAD outside the sandbox and keep the evidence; works outside Herdr.
     checked = base / "verify repo"
     subprocess.run(git + ["init", "-q", str(checked)], env=env, check=True)
@@ -1506,13 +1653,84 @@ exec "{real_git}" "$@"''')
     else:
         print("SKIP verify output under another letter case: case-sensitive file system")
 
+    # --timeout ends the command and everything it started, also what left its process group or lost its parent, and
+    # what ignores a polite signal; each of them would hold the output open for 300 s.
+    def alive(pid):
+        state = subprocess.run(["ps", "-o", "stat=", "-p", pid], text=True, capture_output=True).stdout.strip()
+        return bool(state) and not state.startswith("Z")
+    def limited(name, milliseconds, body):
+        pids = base / f"{name}.pids"
+        began = time.monotonic()
+        result, _, text = verify(f"{name}.txt", "sh", "-c", body, str(pids), options=("--timeout", str(milliseconds)))
+        elapsed = time.monotonic() - began
+        started = pids.read_text().split() if pids.is_file() else []
+        until = time.monotonic() + 10
+        while any(map(alive, started)) and time.monotonic() < until:
+            time.sleep(0.1)
+        left = [pid for pid in started if alive(pid)]
+        for pid in left:
+            os.kill(int(pid), signal.SIGKILL)
+        return result, text, elapsed, len(started), left
+    own_session = f"'{sys.executable}' -c 'import os, sys, time; os.setsid(); print(os.getpid(), file=open(sys.argv[1], \"a\"), flush=True); time.sleep(300)' \"$0\""
+    polite = f"echo started; echo $$ >>\"$0\"; (sleep 300 & echo $! >>\"$0\"); {own_session} & sleep 300"
+    limits = {"tree": limited("limit-tree", 4000, polite),
+              "deaf": limited("limit-deaf", 1000, "trap '' TERM INT HUP; echo $$ >>\"$0\"; echo started; while :; do sleep 1; done"),
+              "left behind": limited("limit-behind", 1000, "echo started; sleep 300 & echo $! >>\"$0\"")}
+    facts = {label: (result.returncode, count, len(left), round(elapsed)) for label, (result, _, elapsed, count, left) in limits.items()}
+    check([fact[:3] for fact in facts.values()] == [(9, 3, 0), (9, 1, 0), (9, 1, 0)] and all(fact[3] < 60 for fact in facts.values())
+          and all("TIMED OUT" in line and checked_head in line and f"limit of {limit} ms" in line and "PASSED" not in result.stdout + text
+                  and "\nstarted\n" in text and f"- Time limit: {limit} ms\n" in text
+                  for (result, text, *_), limit in zip(limits.values(), (4000, 1000, 1000))
+                  for line in (text.splitlines()[-1], result.stdout.splitlines()[1])),
+          "verify --timeout ends the command and all it started, keeps the output so far and says TIMED OUT, never PASSED "
+          f"(exit, started, left, s): {facts}")
+    result, text, *_ = limited("limit-edited", 1000, "echo two > tracked; echo $$ >>\"$0\"; sleep 300")
+    checked_git("reset", "-q", "--hard", checked_head)
+    check(result.returncode == 9 and all(words in text.splitlines()[-1] for words in ("TIMED OUT", "NOT VALID", "the work tree changed")),
+          "verify names both the time limit and a changed tree")
+    # The command has ended and its group is empty, but a process out of reach holds the output. This ps reports what
+    # would follow if the system gave the group's number away: a stranger with a child in the group of `other`.
+    pids, fake_ps = base / "limit-reused.pids", base / "reused ps/ps"
+    other = subprocess.Popen(["sleep", "300"], start_new_session=True)
+    fake_ps.parent.mkdir()
+    fake_ps.write_text(f"#!/bin/sh\nread -r job <'{pids}'\necho \"999999998 1 $job\"\necho '999999997 999999998 {other.pid}'\n")
+    fake_ps.chmod(0o755)
+    result, _, text = verify("limit-reused.txt", "sh", "-c", f"echo $$ >\"$0\"; {own_session} &", str(pids), options=("--timeout", "1500"),
+                             extra_env={"PATH": os.pathsep.join([str(fake_ps.parent), env["PATH"]])})
+    spared = other.poll() is None
+    other.kill()
+    other.wait()
+    holder = pids.read_text().split()[1:]
+    for pid in holder:
+        os.kill(int(pid), signal.SIGKILL)
+    check(result.returncode == 9 and "TIMED OUT" in text.splitlines()[-1] and len(holder) == 1 and spared,
+          "verify --timeout signals no process group once the command's own is empty; it only stops reading the output "
+          f"(exit, holders, other group spared): {(result.returncode, len(holder), spared)}")
+    result, _ = run("help")
+    check("the command cannot read the terminal (a password prompt)" in " ".join(result.stdout.split()),
+          "help says that a command with a time limit cannot read the terminal")
+    # A limit of its own, so that another run of this suite is not mistaken for a timer left behind.
+    unused = 300000 + os.getpid() % 90000
+    within = {code: verify(f"within-{code}.txt", "sh", "-c", f"echo row; echo error >&2; exit {code}", options=("--timeout", str(unused)))
+              for code in (0, 3)}
+    timers = subprocess.run(["ps", "-A", "-o", "args="], text=True, capture_output=True).stdout.splitlines()
+    check([result.returncode for result, *_ in within.values()] == [0, 9] and f"sleep {unused // 1000}.{unused % 1000:03d}" not in timers
+          and "PASSED" in within[0][0].stdout and "FAILED" in within[3][0].stdout and "exit code 3" in within[3][0].stdout
+          and all("\nrow\nerror\n" in text and "TIMED OUT" not in text and not result.stderr for result, _, text in within.values()),
+          "verify --timeout changes nothing for a command that ends in time, and leaves no timer behind")
+    bad_limits = [run("verify", *option, str(checked), str(evidence / "bad-limit.txt"), "--", *touch)[0].returncode
+                  for option in (("--timeout", "0"), ("--timeout", "2s"), ("--timeout", ""), ("--timeout", "-5"))]
+    check(bad_limits == [2] * 4 and not ran.exists() and not (evidence / "bad-limit.txt").exists(),
+          f"verify refuses a time limit that is not a positive number of ms, without running the command: {bad_limits}")
+
     # Interrupted: killed, or Ctrl-C with a command that handles it and exits 0; neither leaves a verdict.
     # make test starts the suites with &, so they inherit an ignored SIGINT: restore it, as in a terminal.
     interrupted = {}
-    for name, number, body in (("killed", signal.SIGKILL, "echo started; sleep 2"),
-                               ("ctrl-c", signal.SIGINT, "trap 'exit 0' INT; echo started; sleep 2 & wait")):
+    handled = "trap 'echo handled; exit 0' INT; echo started; sleep 2 & wait"
+    for name, number, body, *limit in (("killed", signal.SIGKILL, "echo started; sleep 2"), ("ctrl-c", signal.SIGINT, handled),
+                                       ("ctrl-c with a limit", signal.SIGINT, handled, "--timeout", "300000")):
         path = evidence / f"{name}.txt"
-        process = subprocess.Popen([str(script), "verify", str(checked), str(path), "--", "sh", "-c", body], env=env,
+        process = subprocess.Popen([str(script), "verify", *limit, str(checked), str(path), "--", "sh", "-c", body], env=env,
                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True,
                                    preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL))
         deadline = time.time() + 20
@@ -1522,27 +1740,11 @@ exec "{real_git}" "$@"''')
         output, _ = process.communicate(timeout=20)
         text = path.read_text() if path.is_file() else ""
         interrupted[name] = (process.returncode not in (0, 9) and "\nstarted\n" in text and "interrupted" in text
+                             and (not limit or "\nhandled\n" in text)
                              and not any(word in text + output for word in ("PASSED", "FAILED", "NOT VALID", "- Exit code:")))
     check(all(interrupted.values()), f"verify leaves no verdict when interrupted, and the file says what that means: {interrupted}")
 
-    # Invocation from other shells.
-    for shell in ("bash", "zsh"):
-        if not shutil.which(shell):
-            print(f"SKIP invocation from {shell}: not installed")
-            continue
-        result, calls = run("status", shell=shell, scenario=listing)
-        check(result.returncode == 0 and result.stdout == "task-planner\tworking\tw1:t2\tw1:p2\n",
-              f"invocation from {shell}")
-
-    check(not (herdr_side / "calls.jsonl").exists(), "under Herdr squad never calls hc")
-
-    # The hc backend (herdr-app). Each case has its own HOME, log and scenario, so they run at the same time.
-    hc_env = {key: value for key, value in env.items() if not key.startswith("HERDR_")}
-    hc_env.update(HC_TERMINAL_ID="t1", HC_SESSION="never-a-real-core")
-    silent_sleep = base / "silent sleep"
-    silent_sleep.mkdir()
-    stub(silent_sleep / "sleep", 'printf "%s\\n" "$1" >>"$FAKE_HC/sleeps"')
-
+def races():
     # Races of two launches of one name, on both backends. Each case has its own HOME, logs and scenarios.
     rival = base / "rival repo"
     subprocess.run(git + ["init", "-q", str(rival)], env=env, check=True)
@@ -1710,59 +1912,7 @@ exec "{real_git}" "$@"''')
                   f"one name in two hc cores, {' and '.join(sessions)}: each role keeps its own settings and record, also when "
                   f"the other is closed: {facts}")
 
-    class HC:
-        """One squad call under hc. record: the address launch recorded for the role; None for no record."""
-        def __init__(self, *args, record="t9", drop=(), extra=None, real_sleep=False, setup=None, name="task-role",
-                     cwd=None, home_in=home, **scenario):
-            self.home = Path(tempfile.mkdtemp(prefix="hc-", dir=home_in))
-            self.folder = Path(tempfile.mkdtemp(prefix="hc calls ", dir=base))
-            self.state = self.home / ".local/share/skad-squad/interactive/run"
-            self.state.mkdir(parents=True)
-            self.brief = self.state / "role-brief.md"
-            self.brief.write_text("Brief: criteria and plan.\n")
-            self.report = self.state / "role-report.md"
-            self.record = self.home / f".local/share/skad-squad/dispatch/{name}.{hc_env['HC_SESSION']}.hc.json"
-            sandbox = self.home / ".config/skad-squad/sandbox"
-            self.settings = sandbox / f"{name}.Ab12Cd.hc.json"
-            if record:
-                self.record.parent.mkdir(parents=True)
-                self.record.write_text(json.dumps({"name": name, "tab": record, "pane": record, "report": str(self.report),
-                                                   "sandbox_settings": os.path.realpath(self.settings)}))
-            if setup:
-                setup(self)
-            (self.folder / "scenario.json").write_text(json.dumps(dict({"name": name}, **scenario)))
-            run_env = dict(hc_env, HOME=str(self.home), FAKE_HC=str(self.folder), FAKE_HERDR_LOG=str(self.folder / "herdr.jsonl"),
-                           **(extra or {}))
-            if not real_sleep:
-                run_env["PATH"] = os.pathsep.join([str(silent_sleep), run_env["PATH"]])
-            for key in drop:
-                run_env.pop(key, None)
-            began = time.monotonic()
-            result = subprocess.run([str(script), *(str(a(self) if callable(a) else a) for a in args)], env=run_env, text=True,
-                                    capture_output=True, timeout=120, cwd=cwd)
-            self.elapsed = time.monotonic() - began
-            self.code, self.out, self.err = result.returncode, result.stdout, result.stderr
-            # After a launch, its own file: whatever it left in the settings folder.
-            self.settings = next(sandbox.glob(f"{name}.*.hc.json"), self.settings)
-            log = self.folder / "calls.jsonl"
-            self.calls = [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
-            self.herdr = (self.folder / "herdr.jsonl").exists()
-            self.sleeps = (self.folder / "sleeps").read_text().split() if (self.folder / "sleeps").exists() else []
-        def called(self, command):
-            # The preflight's own look at t1 is not a call about a role.
-            return [call for call in self.calls if call[0] == command and call[1:2] != ["t1"]]
-        def acted(self):
-            return [call[0] for call in self.calls if call[0] in ("run", "send", "kill", "rm", "wait", "read")]
-    pool = ThreadPoolExecutor(max_workers=min(8, os.cpu_count() or 2))
-    def begin(**cases):
-        # name=(args, options) → name: a running HC case.
-        return {label: pool.submit(HC, *args, **options) for label, (args, options) in cases.items()}
-    def hc_cases(running=None, **cases):
-        # The same, finished; running: slow cases that began earlier.
-        return {label: future.result() for label, future in {**(running or {}), **begin(**cases)}.items()}
-    def codes(cases):
-        return {label: case.code for label, case in cases.items()}
-
+def hc_launch():
     # Which app: the environment decides; SQUAD_BACKEND only chooses between two that are present.
     in_herdr = {key: env[key] for key in ("HERDR_ENV", "HERDR_WORKSPACE_ID", "HERDR_TAB_ID", "HERDR_PANE_ID")}
     status_call = ("status",)
@@ -1806,7 +1956,6 @@ exec "{real_git}" "$@"''')
         {"address": "t9", "agent": "claude-code", "cwd": "/w", "name": "task-role", "state": "live", "status": "blocked", "turn": 2},
         {"address": "t10", "agent": "claude", "cwd": "/w", "name": "fresh", "state": "live", "turn": 0},
         {"address": "t11", "agent": "claude", "cwd": "/w", "name": "object", "state": "live", "status": {"state": "idle"}, "turn": 0}]})}
-    one = ("status", "task-role")
     d = hc_cases(all=(status_call, dict(ls=listing_hc)), one=(one, dict(states=["done:1"])), silent=(one, dict(states=["starting"])),
                  word=(one, dict(states=["done:1"], fields={"status": "done"})), ended=(one, dict(states=["finished"])), missing=(one, dict(states=["missing"])),
                  broken=(status_call, dict(ls={"stdout": "{}"})), failed=(status_call, dict(ls=hc_error("unavailable", 5))))
@@ -1830,46 +1979,20 @@ exec "{real_git}" "$@"''')
           and "visible screen" in d["detection"].err,
           "hc read prints the last lines without the screen's blank end, also of an ended role")
 
-    # squad acts only on terminals that this coordinator's launches recorded: label, name and address.
-    foreign = dict(label=dict(label="t2"), unlabelled=dict(record_fields={"labels": {}}), renamed=dict(record_fields={"name": "other"}),
-                   other_address=dict(record="t8"), unrecorded=dict(record=None))
-    def foreign_cases(*commands):
-        cases = {}
-        for command in commands:
-            for label, options in foreign.items():
-                options = dict(options)
-                fields = options.pop("record_fields", None)
-                scenario = dict(options, **({} if fields is None else {"fields": fields}))
-                cases[f"{command[0]} {label}"] = (command, scenario)
-            cases[f"{command[0]} id"] = ((command[0], "t9") + command[2:], dict(name="t9"))
-        return hc_cases(**cases)
-    def all_refused(d):
-        return (all(case.code == (2 if label.endswith(" id") else 4) and not case.acted() and not case.out for label, case in d.items()))
     d = foreign_cases(("read", "task-role"), ("status", "task-role"))
     check(all_refused(d), f"hc read and status refuse a terminal squad did not launch from here, and IDs as names: {codes(d)}")
 
     # launch: every role, by claude's absolute path, with exactly the options that keep the sandbox and the role alive.
     fake_claude = str(fake_bin / "claude")
-    brief_of, tree = (lambda case: case.brief), str(worktree)
     # What the role's terminal shows: after hc run, when ready, before the send, and once the turn starts.
     starts_well = ["starting", "idle", "idle", "working"]
     def launch_role(role="implementer", *flags, **options):
         return (("launch", *flags, role, options.get("name", "task-role"), tree, brief_of), dict(dict(record=None, states=starts_well), **options))
     # Cases that poll to the end take seconds even without real sleeps: they run beside the next ones.
-    def sent(turn, status="done"):
-        return {"stdout": json.dumps({"started": True, "status": status, "turn": turn})}
     to_send = ["starting", "idle", "idle"]
     slow_start = begin(silent=launch_role("planner", states=["starting"]))
     slow_turn = begin(never=launch_role(states=to_send + ["idle"]), stale=launch_role(states=to_send + ["done:3"], send=sent(3)),
                       error=launch_role(states=to_send + ["error:3"], send=sent(3)))
-    herdr_files = {}
-    def beside_herdr(case):
-        # The same name live in Herdr: its record and settings must survive.
-        for path in (case.record, case.settings):
-            path = path.with_name("task-role.json")
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text("herdr's\n")
-            herdr_files.setdefault(case, []).append(path)
     d = hc_cases(**{role: launch_role(role, setup=beside_herdr) for role in roles})
     for role, case in d.items():
         _, args, body = template_parts(role)
@@ -1920,9 +2043,10 @@ exec "{real_git}" "$@"''')
     (base / "no claude").mkdir()
     for tool in ("hc", "uname", "bwrap", "socat"):
         (base / "no claude" / tool).symlink_to(fake_bin / tool)
+    write_unsafe("REPLACE")
     d = hc_cases(
-        codex=launch_role("reviewer", extra={"SQUAD_TEMPLATES_DIR": str(base / "codex templates")}),
-        codex_implementer=launch_role("implementer", extra={"SQUAD_TEMPLATES_DIR": str(base / "codex level templates")}),
+        codex=launch_role("reviewer", extra={"SQUAD_TEMPLATES_DIR": str(codex_templates)}),
+        codex_implementer=launch_role("implementer", extra={"SQUAD_TEMPLATES_DIR": str(codex_level_templates)}),
         id_name=launch_role("planner", name="t7"), live=launch_role("planner", ls=taken("live")),
         finished=launch_role("planner", ls=taken("finished")), ls_failed=launch_role("planner", ls=hc_error("unavailable", 5)),
         ls_garbage=launch_role("planner", ls={"stdout": "{}"}),
@@ -1937,7 +2061,6 @@ exec "{real_git}" "$@"''')
           f"hc launch refuses codex, ID-like and taken names, a missing claude and an unsafe sandbox before hc run, leaving no file: {codes(d)}")
 
     # What started must be what was asked for: a user template named claude would drop the sandbox arguments.
-    ended = [["kill", "t9", "--json"], ["rm", "t9", "--json"]]
     def closed_unsent(case):
         return (case.code == 1 and not case.out and not case.called("send") and case.called("kill") + case.called("rm") == ended
                 and not case.record.exists() and not case.settings.exists())
@@ -2014,7 +2137,9 @@ exec "{real_git}" "$@"''')
           and all("nothing was typed" in d[case].err and "may have arrived" not in d[case].err and not d[case].out for case in ("never", "deadline"))
           and "may have arrived" in d["unsure"].err and d["deadline"].elapsed < 5,
           f"hc launch and prompt repeat a send only while hc is unavailable and says that nothing was typed, for a limited time: {codes(d)}")
+    check_hc_calls()
 
+def hc_turns():
     # prompt: one hc send; the turn it starts must be a new one.
     prompt_call, wait_call = ("prompt", "task-role", "more work"), ("wait", "task-role")
     slow_turn = begin(never=(prompt_call, dict(states=["idle"])), stale=(prompt_call, dict(states=["done:3"], send=sent(3))),
@@ -2108,7 +2233,7 @@ exec "{real_git}" "$@"''')
           and not d["closed files"].settings.exists() and d["closed files"].report.exists()
           and not d["kill fails files"].called("rm") and len(d["never ends files"].called("rm")) < 60,
           f"hc close ends and removes the terminal, retries hc rm, and drops the role's files only when it is gone: {codes(d)}")
-    check(all(path.read_text() == "herdr's\n" for paths in herdr_files.values() for path in paths) and len(herdr_files) == 10,
+    check(all(path.read_text() == "herdr's\n" for paths in herdr_files.values() for path in paths) and len(herdr_files) == 5,
           "hc close leaves the files of a Herdr role with the same name alone")
     # A role launched before the records had the session, in their name and as a field; and a live role of a core without
     # a session, whose record has the same file name but an empty session. An implementer's names no settings file.
@@ -2143,13 +2268,14 @@ exec "{real_git}" "$@"''')
     d = foreign_cases(prompt_call, wait_call, close_call, collect_call)
     del d["collect unrecorded"]
     check(all_refused(d) and len(d) == 23, f"hc prompt, wait, close and collect refuse a terminal squad did not launch from here: {codes(d)}")
-    everything = [call for folder in base.glob("hc calls *") for call in map(json.loads, (folder / "calls.jsonl").read_text().splitlines()
-                  if (folder / "calls.jsonl").exists() else ())]
-    check(len(everything) > 500 and not any(call[:1] in (["server"], ["update"], ["keep"], ["keys"]) for call in everything)
-          and not any(flag in call[:call.index("--")] if "--" in call else flag in call for call in everything for flag in ("--force", "--keep")),
-          "no hc case ever used --force, --keep, hc keys or a server command")
+    check_hc_calls()
 
+part = names[0]
+globals()[part.replace("-", "_")]()
+if not checks:
+    sys.exit(f"FAIL {part}: no checks ran")
+check(not (herdr_side / "calls.jsonl").exists(), "under Herdr squad never calls hc")
 if failures:
     sys.exit(1)
-print("test-squad: all checks pass")
+print(f"test-squad {part}: all checks pass")
 PY

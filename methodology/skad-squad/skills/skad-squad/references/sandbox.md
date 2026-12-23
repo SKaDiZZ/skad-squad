@@ -94,7 +94,7 @@ Limits:
   unquoted variables. Scripts and makefiles that use
   `sh` or `bash` keep the limit, this repository's `make test` included: the reviewer reports such a
   check as not run, and the coordinator runs it with
-  `squad verify <worktree> <new-file-outside-it> -- make test`. Making those folders writable would open
+  `squad verify --timeout <ms> <worktree> <new-file-outside-it> -- make test`. Making those folders writable would open
   them to every other program's temp files, so the sandbox does not.
 - Native dispatch and Codex templates are not sandboxed (see above); `squad launch` says so for
   a codex planner or reviewer template, and in herdr-app refuses every codex template.
