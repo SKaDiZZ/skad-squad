@@ -6,6 +6,7 @@ python3 -B - "$repo" <<'PY'
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -57,11 +58,10 @@ esac''')
         return str(root)
     plain_proc = fake_proc("linux", "6.8.0-45-generic")
 
-    def run(command=None, **extra_env):
-        env = dict(os.environ, HOME=str(home), PATH=str(bin_dir), SKAD_SQUAD_PROC=plain_proc)
+    def run(script=checker, user_home=home, command=None, **extra_env):
+        env = dict(os.environ, HOME=str(user_home), PATH=str(bin_dir), SKAD_SQUAD_PROC=plain_proc)
         env.update(extra_env)
-        result = subprocess.run(command or ["/bin/bash", str(checker)], env=env, text=True, capture_output=True,
-                                timeout=60)
+        result = subprocess.run(command or ["/bin/bash", str(script)], env=env, text=True, capture_output=True, timeout=60)
         assert "Traceback" not in result.stderr, result.stderr
         return result, result.stdout.splitlines()
 
@@ -71,7 +71,7 @@ esac''')
     without, without_lines = run()
     check(any(line.startswith("⚠ codex on PATH") for line in without_lines)
           and any(line.startswith("⚠ Superpowers files detectable for codex") for line in without_lines)
-          and not any("codex" in line.lower() and "agents.md" not in line.lower() and "links" not in line.lower()
+          and not any("codex" in line.lower() and "links" not in line.lower()
                       for line in failed_lines(without_lines)),
           "codex missing shows ⚠ and no ✗ mentions codex")
     check(any(line.startswith("✓ claude on PATH") for line in without_lines)
@@ -84,8 +84,9 @@ esac''')
     with_codex, with_lines = run()
     check(any(line.startswith("✓ codex on PATH") for line in with_lines)
           and any(line.startswith("✓ Superpowers files detectable for codex") for line in with_lines)
-          and failed_lines(with_lines) == failed_lines(without_lines),
-          "codex stub and Codex Superpowers cache present show ✓; missing Codex adds no ✗")
+          and [line for line in failed_lines(with_lines) if not line.startswith("✗ Precedence in ~/.codex/AGENTS.md")]
+          == failed_lines(without_lines),
+          "codex stub and Codex Superpowers cache present show ✓; only the Codex precedence line depends on codex")
 
     (bin_dir / "claude").unlink()
     without_claude, without_claude_lines = run()
@@ -96,13 +97,14 @@ esac''')
     def version_lines(lines):
         return [line for line in lines if line[2:].startswith("Herdr ") and "server" not in line]
 
-    versions = {version: run(FAKE_HERDR_VERSION=version) for version in ("herdr 0.8.2", "herdr 0.9.0", "garbage")}
-    check(version_lines(versions["herdr 0.8.2"][1]) == ["✓ Herdr 0.8.2 (protocol tested with 0.8.x)"],
-          "herdr 0.8.2 shows ✓")
-    newer, newer_lines = versions["herdr 0.9.0"]
-    check(len(version_lines(newer_lines)) == 1 and version_lines(newer_lines)[0].startswith("⚠ Herdr 0.9.0 is outside the tested 0.8.x range")
+    versions = {version: run(FAKE_HERDR_VERSION=version) for version in ("herdr 0.8.2", "herdr 0.9.5", "herdr 0.10.0", "garbage")}
+    check(version_lines(versions["herdr 0.8.2"][1]) == ["✓ Herdr 0.8.2 (protocol tested with 0.8.x and 0.9.x)"]
+          and version_lines(versions["herdr 0.9.5"][1]) == ["✓ Herdr 0.9.5 (protocol tested with 0.8.x and 0.9.x)"],
+          "herdr 0.8.2 and 0.9.5 show ✓")
+    newer, newer_lines = versions["herdr 0.10.0"]
+    check(len(version_lines(newer_lines)) == 1 and version_lines(newer_lines)[0].startswith("⚠ Herdr 0.10.0 is outside the tested 0.8.x and 0.9.x range")
           and failed_lines(newer_lines) == failed_lines(with_lines) and newer.returncode == with_codex.returncode,
-          "herdr 0.9.0 shows ⚠ without ✗ and the exit code is unaffected")
+          "herdr 0.10.0 shows ⚠ without ✗ and the exit code is unaffected")
     garbage_lines = version_lines(versions["garbage"][1])
     check(len(garbage_lines) == 1 and garbage_lines[0].startswith("⚠ Herdr version unknown"),
           "unparsable herdr version shows ⚠ unknown")
@@ -183,7 +185,7 @@ esac''')
     # Without a script file ($0 is "bash" when piped, or any name with bash -c), no path is derived from $0.
     phantom = windows_checkout + "/scripts/check-setup.sh"
     wsl2_proc = fake_proc("wsl2-phantom", "5.15.153.1-microsoft-standard-WSL2")
-    no_file, no_file_lines = run(["/bin/bash", "-c", checker.read_text(), phantom], SKAD_SQUAD_PROC=wsl2_proc)
+    no_file, no_file_lines = run(command=["/bin/bash", "-c", checker.read_text(), phantom], SKAD_SQUAD_PROC=wsl2_proc)
     check(not any("/mnt/" in line for line in no_file_lines)
           and failed_lines(no_file_lines) == failed_lines(wsl2_lines) and no_file.returncode == wsl2.returncode,
           "WSL with $0 not an existing file (bash -c, stdin) → no checkout warning derived from $0")
@@ -233,7 +235,58 @@ esac''')
     settings.unlink()
     check(all(single.values()), "each widening key alone → ⚠: " + ", ".join(k for k, ok in single.items() if not ok))
 
-    results = (without, with_codex, without_claude, no_herdr, *(result for result, _ in versions.values()), *sandbox_results)
+    # Precedence lines in an otherwise ready setup, so the exit code depends on them alone. The checker rejects
+    # checkouts in temporary folders, so this copy only drops that list.
+    ready_home = base / "ready home"
+    checkout = base / "checkout"
+    (checkout / ".git").mkdir(parents=True)
+    shutil.copytree(repo / "methodology/skad-squad", checkout / "methodology/skad-squad", ignore=shutil.ignore_patterns("tests"))
+    package = checkout / "methodology/skad-squad"
+    links = [(package / "skills/skad-squad", ready_home / runtime / "skills/skad-squad") for runtime in (".claude", ".codex")]
+    for source, destination in (("agents", ".claude/agents"), ("codex/agents", ".config/skad-squad/.codex/agents"),
+                                ("herdr/templates", ".config/skad-squad/templates")):
+        links += [(path, ready_home / destination / path.name) for path in (package / source).iterdir()]
+    for source, link in links:
+        link.parent.mkdir(parents=True, exist_ok=True)
+        link.symlink_to(source)
+    for runtime in (".claude", ".codex"):
+        (ready_home / runtime / superpowers).parent.mkdir(parents=True)
+        (ready_home / runtime / superpowers).write_text("stub")
+    source_text = checker.read_text()
+    temporary_list = [line for line in source_text.splitlines() if line.startswith("temporary = (")]
+    assert len(temporary_list) == 1, temporary_list
+    ready_checker = base / "check-setup-any-folder.sh"
+    ready_checker.write_text(source_text.replace(temporary_list[0], "temporary = ()"))
+    legacy = "For development work use the skad-squad skill; its triage decides which Superpowers skills apply."
+    current = ("For development work use the skad-squad skill, unless the first message assigns a role; "
+               "its triage decides which Superpowers skills apply.")
+    contents = {"no file": None, "missing": "Other instructions\n", "outdated": legacy + "\n", "current": current + "\n"}
+    precedence_results = []
+    for codex in (False, True):
+        if codex:
+            stub("codex")
+        else:
+            (bin_dir / "codex").unlink()
+        for changed, other_file in ((".codex/AGENTS.md", ".claude/CLAUDE.md"), (".claude/CLAUDE.md", ".codex/AGENTS.md")):
+            (ready_home / other_file).write_text(contents["current"])
+            for state, content in contents.items():
+                (ready_home / changed).unlink(missing_ok=True)
+                if content is not None:
+                    (ready_home / changed).write_text(content)
+                result, lines = run(ready_checker, ready_home)
+                precedence_results.append(result)
+                optional = changed == ".codex/AGENTS.md" and not codex
+                mark = "✓" if state == "current" else "⚠" if optional else "✗"
+                entry = next(line for line in lines if "Precedence in ~/" + changed in line)
+                check(entry.startswith(mark) and "✓ Precedence in ~/" + other_file in lines
+                      and ("Optional: only for Codex dispatch; " in entry) == (mark == "⚠")
+                      and ("Outdated line: replace it" in entry) == (state == "outdated")
+                      and failed_lines(lines) == ([entry] if mark == "✗" else [])
+                      and result.returncode == (1 if mark == "✗" else 0),
+                      f"{'with' if codex else 'without'} codex, {changed} {state} → {mark}, exit {1 if mark == '✗' else 0}")
+
+    results = (without, with_codex, without_claude, no_herdr, *(result for result, _ in versions.values()), *sandbox_results,
+               *precedence_results)
     check(all((result.returncode != 0) == bool(failed_lines(result.stdout.splitlines())) for result in results),
           "exit code is non-zero iff a ✗ line exists")
 

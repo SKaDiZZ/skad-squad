@@ -6,11 +6,14 @@ python3 -B - "$root" <<'PY'
 import json
 import os
 from pathlib import Path
+import resource
 import shutil
+import signal
 import stat
 import subprocess
 import sys
 import tempfile
+import time
 
 root = Path(sys.argv[1])
 script = root / "skills/skad-squad/scripts/squad"
@@ -149,7 +152,7 @@ with tempfile.TemporaryDirectory(prefix="squad-test-") as temporary, \
     # links to the tools squad needs.
     tools = base / "tools"
     tools.mkdir()
-    for tool in ("bash", "zsh", "git", "jq", "awk", "mktemp", "cat", "rm", "dirname", "basename", "sleep", "mkdir", "mv", "chmod", "find"):
+    for tool in ("bash", "zsh", "git", "jq", "awk", "mktemp", "cat", "rm", "dirname", "basename", "sleep", "mkdir", "mv", "chmod", "find", "grep", "head"):
         found = shutil.which(tool, path=os.pathsep.join(clean_path))
         if found:
             (tools / tool).symlink_to(found)
@@ -258,7 +261,7 @@ with tempfile.TemporaryDirectory(prefix="squad-test-") as temporary, \
     brief.write_text("Assignment: synthetic brief with spaces.\nCriteria: none.\n")
     commands = (("launch", "planner", "task-planner", str(worktree), str(brief)),
                 ("prompt", "task-planner", "hello"), ("wait", "task-planner"),
-                ("read", "task-planner"), ("status",), ("close", "task-planner"))
+                ("collect", "task-planner"), ("read", "task-planner"), ("status",), ("close", "task-planner"))
     outside = [run(*command, drop_env=("HERDR_ENV",)) for command in commands]
     check(all(r.returncode == 3 and "not inside a Herdr pane" in r.stderr and not c for r, c in outside),
           "outside Herdr refuses with exit 3 and no herdr calls")
@@ -273,12 +276,14 @@ with tempfile.TemporaryDirectory(prefix="squad-test-") as temporary, \
     result, calls = run("status", scenario={"status server": {"stdout": json.dumps({"status": "running", "compatible": False}), "code": 0}})
     check(result.returncode == 3, "incompatible server → exit 3")
 
-    # Herdr version: the protocol is tested with 0.8.x; other versions only warn.
-    result, calls = run("status", scenario={"--version": {"stdout": "herdr 0.9.0", "code": 0}})
-    check(result.returncode == 0 and "squad: warning: herdr 0.9.0 is outside the tested 0.8.x range" in result.stderr
-          and called(calls, "--version"), "herdr 0.9.0 warns on stderr, still exit 0")
-    result, calls = run("status", scenario={"--version": {"stdout": "herdr 0.8.5", "code": 0}})
-    check(result.returncode == 0 and "warning" not in result.stderr, "herdr 0.8.5 no warning")
+    # Herdr version: the protocol is tested with 0.8.x and 0.9.x; other versions only warn.
+    for version in ("0.10.0", "1.8.0", "0.7.5"):
+        result, calls = run("status", scenario={"--version": {"stdout": f"herdr {version}", "code": 0}})
+        check(result.returncode == 0 and f"squad: warning: herdr {version} is outside the tested 0.8.x and 0.9.x range" in result.stderr
+              and called(calls, "--version"), f"herdr {version} warns on stderr, still exit 0")
+    for version in ("0.8.5", "0.9.5"):
+        result, calls = run("status", scenario={"--version": {"stdout": f"herdr {version}", "code": 0}})
+        check(result.returncode == 0 and "warning" not in result.stderr, f"herdr {version} no warning")
     result, calls = run("status", scenario={"--version": {"stdout": "", "code": 1}})
     check(result.returncode == 0 and "squad: warning: herdr version unknown" in result.stderr,
           "unknown herdr version warns, still exit 0")
@@ -464,15 +469,15 @@ with tempfile.TemporaryDirectory(prefix="squad-test-") as temporary, \
 
     # --effort overrides the template's effort for claude, appends it when absent, refuses codex.
     _, reviewer_args, _ = template_parts("reviewer")
-    result, calls = run("launch", "reviewer", "task-reviewer", "--effort", "xhigh", str(worktree), str(brief))
+    result, calls = run("launch", "reviewer", "task-reviewer", "--effort", "medium", str(worktree), str(brief))
     start = called(calls, "agent", "start")
     expected = list(reviewer_args)
     if "--effort" in expected:
-        expected[expected.index("--effort") + 1] = "xhigh"
+        expected[expected.index("--effort") + 1] = "medium"
     rest, values = settings_split(start[0][start[0].index("--") + 1:] if start else [])
     check(result.returncode == 0 and "--effort" in reviewer_args and start
-          and rest == expected and len(values) == 1 and json.loads(result.stdout)["effort"] == "xhigh",
-          "launch --effort xhigh replaces the template's --effort in the argv and records it in the JSON")
+          and rest == expected and len(values) == 1 and json.loads(result.stdout)["effort"] == "medium",
+          "launch --effort medium replaces the template's --effort in the argv and records it in the JSON")
     no_effort = base / "no effort templates"
     no_effort.mkdir()
     planner_template_text = (templates_dir / f"{template_prefix}planner.md").read_text()
@@ -482,12 +487,12 @@ with tempfile.TemporaryDirectory(prefix="squad-test-") as temporary, \
     stripped_args = command[1:-1]
     (no_effort / f"{template_prefix}planner.md").write_text(planner_template_text.replace(
         planner_template_text.split("command: ", 1)[1].splitlines()[0], " ".join(command), 1))
-    result, calls = run("launch", "planner", "task-planner", str(worktree), str(brief), "--effort", "max",
+    result, calls = run("launch", "planner", "task-planner", str(worktree), str(brief), "--effort", "high",
                         extra_env={"SQUAD_TEMPLATES_DIR": str(no_effort)})
     start = called(calls, "agent", "start")
     rest, values = settings_split(start[0][start[0].index("--") + 1:] if start else [])
-    appended = (result.returncode == 0 and rest == stripped_args + ["--effort", "max"] and len(values) == 1
-                and json.loads(result.stdout)["effort"] == "max")
+    appended = (result.returncode == 0 and rest == stripped_args + ["--effort", "high"] and len(values) == 1
+                and json.loads(result.stdout)["effort"] == "high")
     result, calls = run("launch", "planner", "task-planner", str(worktree), str(brief),
                         extra_env={"SQUAD_TEMPLATES_DIR": str(no_effort)})
     start = called(calls, "agent", "start")
@@ -496,15 +501,16 @@ with tempfile.TemporaryDirectory(prefix="squad-test-") as temporary, \
           and json.loads(result.stdout)["effort"] == "",
           "launch --effort appends it when the template has none; without --effort the argv is unchanged and effort is empty")
     invalid_efforts = [run("launch", "reviewer", "task-reviewer", *option, str(worktree), str(brief))
-                       for option in (("--effort", "extreme"), ("--effort", "HIGH"), ("--effort", ""), ("--effort",))]
+                       for option in (("--effort", "xhigh"), ("--effort", "max"), ("--effort", "extreme"),
+                                      ("--effort", "HIGH"), ("--effort", ""), ("--effort",))]
     check(all(r.returncode == 2 and "squad: error:" in r.stderr and not called(c, "tab", "create")
               for r, c in invalid_efforts),
-          "launch --effort with an invalid or missing level → exit 2, no tab create")
+          "launch --effort with an invalid, capped or missing level → exit 2, no tab create")
     codex_templates = base / "codex templates"
     codex_templates.mkdir()
     (codex_templates / f"{template_prefix}reviewer.md").write_text(
         "---\nname: ss-reviewer\ncommand: codex --sandbox read-only --\n---\n\nReview.\n")
-    result, calls = run("launch", "reviewer", "task-reviewer", "--effort", "xhigh", str(worktree), str(brief),
+    result, calls = run("launch", "reviewer", "task-reviewer", "--effort", "medium", str(worktree), str(brief),
                         extra_env={"SQUAD_TEMPLATES_DIR": str(codex_templates)})
     refused_codex = result.returncode == 2 and "codex" in result.stderr and not called(calls, "tab", "create")
     result, calls = run("launch", "reviewer", "task-reviewer", str(worktree), str(brief),
@@ -673,7 +679,7 @@ with tempfile.TemporaryDirectory(prefix="squad-test-") as temporary, \
         result, calls = run("launch", "planner", "task-planner", str(worktree), str(spaced_brief),
                             extra_env={"HOME": str(spaced_home)})
         check(result.returncode == 3 and not called(calls, "tab", "create")
-              and os.path.realpath(spaced_home) in result.stderr
+              and str(spaced_home) in result.stderr
               and not list((spaced_home / ".config/skad-squad/sandbox").glob("*.json")),
               "a HOME whose sandbox settings path Herdr would type unquoted → exit 3 before any tab")
     finally:
@@ -845,6 +851,51 @@ exec "{real_git}" "$@"''')
     check(closed_tab and result.returncode == 1 and "could not close the tab" in result.stderr,
           "agent start failure → created tab closed (or reported if it cannot be), exit 1")
 
+    # A new tab's shell needs a moment before herdr can start an agent in it: agent_pane_busy is retried.
+    # `sleep` is stubbed to record its argument, so these cases take no real time.
+    sleep_bin, sleep_log = base / "sleep bin", base / "sleep.log"
+    sleep_bin.mkdir()
+    stub(sleep_bin / "sleep", 'printf "%s\\n" "$1" >>"$FAKE_SLEEP_LOG"')
+    busy = herdr_error("agent_pane_busy", "agent target pane w1:p9 is not an available shell")
+    def launch_starts(*starts, **scenario):
+        sleep_log.write_text("")
+        result, calls = run("launch", "planner", "task-planner", str(worktree), str(brief),
+                            scenario=dict(scenario, **{"agent start": list(starts)}),
+                            extra_env={"PATH": os.pathsep.join([str(sleep_bin), env["PATH"]]), "FAKE_SLEEP_LOG": str(sleep_log)})
+        return result, calls, [float(line) for line in sleep_log.read_text().splitlines()]
+    agent_started = ok({"type": "agent_started", "agent": {"name": "task-planner"}, "argv": []})
+    first, first_calls, first_sleeps = launch_starts(agent_started)
+    result, calls, sleeps = launch_starts(busy, busy, agent_started)
+    starts = called(calls, "agent", "start")
+    check(first.returncode == 0 and not first_sleeps and result.returncode == 0 and result.stdout == first.stdout
+          and len(starts) == 3 and [c for i, c in enumerate(calls) if c not in calls[:i]] == first_calls
+          and len(called(calls, "tab", "create")) == 1 and sleeps == [0.25, 0.25]
+          and len(result.stderr.splitlines()) <= len(first.stderr.splitlines()) + 1,
+          "agent_pane_busy, then started → same pane retried every 0.25 s, launch goes on as usual with one note at most")
+
+    result, calls, sleeps = launch_starts(busy)
+    closed_tab = (result.returncode == 1 and called(calls, "tab", "close") == [["tab", "close", "w1:t9"]]
+                  and "did not become ready" in result.stderr and "10 s" in result.stderr
+                  and "closed the tab" in result.stderr and not called(calls, "agent", "prompt"))
+    check(closed_tab and len(called(calls, "tab", "create")) == 1 and 9 <= sum(sleeps) <= 11
+          and len(called(calls, "agent", "start")) == len(sleeps) + 1,
+          "agent_pane_busy for about 10 s → tab closed, exit 1, says the shell did not become ready")
+    result, calls, sleeps = launch_starts(busy, **{"tab close": herdr_error("tab_busy")})
+    check(result.returncode == 1 and "did not become ready" in result.stderr and "could not close the tab" in result.stderr,
+          "agent_pane_busy to the end and the tab cannot be closed → reported, exit 1")
+
+    for before in ((), (busy, busy)):
+        label = f"after {len(before)} busy answers"
+        result, calls, sleeps = launch_starts(*before, herdr_error("agent_not_ready", "startup dialog"))
+        check(result.returncode == 6 and len(called(calls, "agent", "start")) == len(before) + 1
+              and not called(calls, "tab", "close") and not called(calls, "agent", "prompt"),
+              f"agent_not_ready {label} → not retried, exit 6, tab kept")
+        result, calls, sleeps = launch_starts(*before, herdr_error("agent_start_failed"))
+        check(result.returncode == 1 and len(called(calls, "agent", "start")) == len(before) + 1
+              and called(calls, "tab", "close") == [["tab", "close", "w1:t9"]] and "agent_start_failed" in result.stderr
+              and "did not become ready" not in result.stderr,
+              f"another start error {label} → not retried, tab closed, exit 1")
+
     result, calls = run("launch", "planner", "task-planner", str(worktree), str(brief), scenario={
         "tab create": ok({"type": "tab_created", "tab": {"tab_id": "w1:t9", "label": "task-planner"}, "root_pane": {}})})
     no_pane = (result.returncode == 1 and called(calls, "tab", "close") == [["tab", "close", "w1:t9"]]
@@ -990,6 +1041,291 @@ exec "{real_git}" "$@"''')
         tab("w1:t5", "task-planner"), after=[tab("w1:t5", "task-planner")]))
     check(result.returncode == 1 and called(calls, "tab", "close") == [["tab", "close", "w1:t5"]],
           "close fallback fails when the tab is still listed afterwards")
+
+    # --level: the model and effort of roles.md's table, for the roles that level uses.
+    def level_launch(role, *flags):
+        path = state / f"{role}-level-brief.md"
+        path.write_text("Brief.\n")
+        result, calls = run("launch", *flags, role, "task-level", str(worktree), str(path))
+        if result.returncode != 0:
+            return result.returncode, bool(called(calls, "tab", "create"))
+        argv = called(calls, "agent", "start")[0]
+        printed = json.loads(result.stdout)
+        used = (argv[argv.index("--model") + 1], argv[argv.index("--effort") + 1])
+        return used if used == (printed["model"], printed["effort"]) and argv.count("--model") == argv.count("--effort") == 1 else None
+    expected_levels = {
+        ("implementer-simple", "--level", "N1"): ("opus", "medium"),
+        ("implementer-simple", "--level", "N1", "--docs"): ("opus", "medium"),
+        ("implementer", "--level", "N2"): ("opus", "medium"),
+        ("implementer", "--level", "N2", "--docs"): ("sonnet", "high"),
+        ("reviewer", "--level", "N2"): ("opus", "high"),
+        ("reviewer", "--level", "N2", "--docs"): ("opus", "medium"),
+        ("planner", "--level", "N3"): ("opus", "high"),
+        ("implementer", "--level", "N3"): ("opus", "high"),
+        ("implementer-sensitive", "--level", "N3"): ("opus", "high"),
+        ("reviewer", "--level", "N3"): ("opus", "high"),
+        ("reviewer", "--level", "N2", "--delta"): ("opus", "medium"),
+        ("reviewer", "--level", "N3", "--delta"): ("opus", "medium"),
+        ("reviewer", "--level", "N3", "--delta", "--sensitive"): ("opus", "high"),
+        ("planner", "--level", "N3", "--effort", "medium"): ("opus", "medium"),
+        ("implementer", "--effort", "low", "--model", "haiku", "--level", "N2"): ("haiku", "low"),
+    }
+    wrong = {case: got for case, want in expected_levels.items() if (got := level_launch(*case)) != want}
+    check(not wrong, "launch --level picks the table's model and effort; explicit flags win" + (f": {wrong}" if wrong else ""))
+    refused_levels = [("planner", "--level", "N2"), ("implementer-sensitive", "--level", "N2"), ("reviewer", "--level", "N1"),
+                      ("implementer", "--level", "N1"), ("implementer-simple", "--level", "N2"), ("implementer", "--level", "N0"),
+                      ("implementer", "--level", "N3", "--docs"), ("implementer", "--level", "N2", "--delta"),
+                      ("reviewer", "--level", "N1", "--delta"), ("reviewer", "--level", "N3", "--docs", "--delta"),
+                      ("reviewer", "--level", "N2", "--delta", "--sensitive"), ("reviewer", "--level", "N3", "--sensitive"),
+                      ("reviewer", "--delta"), ("implementer", "--docs"), ("reviewer", "--level")]
+    wrong = {case: got for case in refused_levels if (got := level_launch(*case)) != (2, False)}
+    check(not wrong, "launch --level refuses levels, roles and flags that do not go together, before any tab" + (f": {wrong}" if wrong else ""))
+    codex_templates = base / "codex level templates"
+    codex_templates.mkdir()
+    (codex_templates / f"{template_prefix}implementer.md").write_text("---\nname: x\ncommand: codex --\n---\n\nBody.\n")
+    result, calls = run("launch", "--level", "N2", "implementer", "task-level", str(worktree), str(brief),
+                        extra_env={"SQUAD_TEMPLATES_DIR": str(codex_templates)})
+    check(result.returncode == 2 and "--level applies only to claude" in result.stderr and not called(calls, "tab", "create"),
+          "launch --level refuses a codex template before any tab")
+
+    # brief: a skeleton with the facts filled in; works outside Herdr and never overwrites.
+    head = subprocess.run(git + ["-C", str(worktree), "rev-parse", "HEAD"], env=env, check=True, text=True,
+                          capture_output=True).stdout.strip()
+    new_brief = state / "new folder" / "implementer-brief.md"
+    result, calls = run("brief", "--base", "main", "implementer", str(worktree), str(new_brief), drop_env=("HERDR_ENV",))
+    text = new_brief.read_text() if new_brief.is_file() else ""
+    marker = "<!-- squad: fill in -->"
+    check(result.returncode == 0 and result.stdout.strip() == os.path.realpath(new_brief) and not calls
+          and all(line in text for line in (f"# Brief: implementer\n", f"- Worktree: {worktree_real}\n", f"- Base: main ({head})\n",
+                                            f"- HEAD at briefing: {head}\n",
+                                            f"- Report: {os.path.realpath(new_brief.parent)}/implementer-report.md\n"))
+          and text.count(marker) == text.count("\n## ") == 5 and new_brief.stat().st_mode & 0o777 == 0o600,
+          "brief writes a private skeleton with worktree, base, SHA and report path, also outside Herdr")
+    result, calls = run("launch", "implementer", "task-level", str(worktree), str(new_brief))
+    unfilled = result.returncode == 2 and "fill in" in result.stderr and not called(calls, "tab", "create")
+    new_brief.write_text(text.replace(marker, "Done."))
+    result, calls = run("launch", "implementer", "task-level", str(worktree), str(new_brief))
+    check(unfilled and result.returncode == 0, "launch refuses a brief with sections still to fill in, and takes it once filled")
+    dangling, link_target = state / "link-brief.md", state / "link-target.md"
+    dangling.symlink_to(link_target)
+    bad_briefs = [run("brief", *args)[0].returncode for args in (
+        ("--base", "main", "implementer", str(worktree), str(new_brief)),
+        ("--base", "main", "implementer", str(worktree), str(dangling)),
+        ("--base", "main", "implementer", str(worktree), str(worktree / "x-brief.md")),
+        ("--base", "no-such-ref", "implementer", str(worktree), str(state / "a-brief.md")),
+        ("--base", "--all", "implementer", str(worktree), str(state / "a-brief.md")),
+        ("--base", "main", "tester", str(worktree), str(state / "a-brief.md")),
+        ("--base", "main", "implementer", str(base), str(state / "a-brief.md")),
+        ("implementer", str(worktree), str(state / "a-brief.md")))]
+    check(bad_briefs == [2] * 8 and "Done." in new_brief.read_text() and not link_target.exists()
+          and not (worktree / "x-brief.md").exists() and not (state / "a-brief.md").exists(),
+          f"brief never overwrites or follows a link, and refuses the worktree, bad refs, roles and usage: {bad_briefs}")
+
+    # collect: wait, then the report recorded by launch.
+    collect_brief = state / "collect-brief.md"
+    collect_brief.write_text("Brief.\n")
+    collect_report = state / "collect-report.md"
+    record = state_root / "dispatch" / "task-collect.json"
+    result, calls = run("launch", "implementer", "task-collect", str(worktree), str(collect_brief))
+    check(result.returncode == 0 and record.is_file() and json.loads(record.read_text()) == json.loads(result.stdout)
+          and record.stat().st_mode & 0o777 == 0o600, "launch records its JSON line privately for collect")
+    missing, _ = run("collect", "task-collect")
+    collect_report.write_text("")
+    empty, _ = run("collect", "task-collect")
+    collect_report.write_text("".join(f"line {n}\n" for n in range(1, 6)))
+    launched = record.stat().st_mtime
+    os.utime(collect_report, (launched - 60, launched - 60))
+    old, _ = run("collect", "task-collect")
+    check([r.returncode for r in (missing, empty, old)] == [8, 8, 8] and not (missing.stdout + empty.stdout + old.stdout)
+          and "squad read task-collect" in missing.stderr,
+          "collect exits 8 for a report that is missing, empty or older than the launch")
+    os.utime(collect_report, (launched + 1, launched + 1))
+    result, calls = run("collect", "task-collect")
+    short, _ = run("collect", "--lines", "2", "task-collect")
+    check(result.returncode == 0 and result.stdout == f"{os.path.realpath(collect_report)}\n\n" + collect_report.read_text()
+          and "more lines" not in result.stderr and called(calls, "agent", "wait") == [["agent", "wait", "task-collect", "--timeout", "540000"]]
+          and short.stdout.endswith("\n\nline 1\nline 2\n") and "3 more lines" in short.stderr,
+          "collect waits, prints the report's path and first lines, and says how many are left")
+    collected = {status: run("collect", "task-collect", scenario={"agent wait": ok({"type": "agent_info", "agent": {"agent_status": status}})})[0]
+                 for status in ("done", "blocked", "working", "unknown")}
+    timed_out, _ = run("collect", "--timeout", "2000", "task-collect", scenario={"agent wait": herdr_error("wait_timeout")})
+    gone, _ = run("collect", "task-collect", scenario={"agent wait": herdr_error("agent_not_found")})
+    check({s: r.returncode for s, r in collected.items()} == {"done": 0, "blocked": 6, "working": 124, "unknown": 124}
+          and collected["blocked"].stdout == "blocked\n" and (timed_out.returncode, timed_out.stdout) == (124, "working\n")
+          and gone.returncode == 5, "collect keeps wait's output and exit codes when the turn has not settled")
+    other_pane, _ = run("collect", "task-collect", scenario={"agent get": ok({"type": "agent_info", "agent": {
+        "name": "task-collect", "agent_status": "idle", "workspace_id": "w1", "tab_id": "w1:t7", "pane_id": "w1:p7"}})})
+    unrecorded, _ = run("collect", "never-launched")
+    check(other_pane.returncode == 4 and not other_pane.stdout and unrecorded.returncode == 5,
+          "collect refuses an agent in another pane than the launch, or without a record")
+    result, calls = run("close", "task-collect", scenario=close_scenario(label="task-collect"))
+    check(result.returncode == 0 and not record.exists() and collect_report.exists(),
+          "close removes the dispatch record and keeps the report")
+    record.mkdir()
+    collect_report.unlink()
+    result, calls = run("launch", "implementer", "task-collect", str(worktree), str(collect_brief))
+    check(result.returncode == 0 and "cannot write the dispatch record" in result.stderr and record.is_dir()
+          and not list(record.iterdir()) and called(calls, "agent", "prompt"),
+          "launch still sends the assignment when the record cannot be written, and says so")
+    record.rmdir()
+
+    # verify: run a command at a clean HEAD outside the sandbox and keep the evidence; works outside Herdr.
+    checked = base / "verify repo"
+    subprocess.run(git + ["init", "-q", str(checked)], env=env, check=True)
+    evidence = state / "verify"
+    no_commit = run("verify", str(checked), str(evidence / "no-commit.txt"), "--", "true", drop_env=("HERDR_ENV",))[0]
+    (checked / ".gitignore").write_text("ignored\n")
+    (checked / "tracked").write_text("one\n")
+    (checked / "folder").mkdir()
+    (checked / "folder/file").write_text("x\n")
+    subprocess.run(git + ["-C", str(checked), "add", "."], env=env, check=True)
+    subprocess.run(git + ["-C", str(checked), "commit", "-q", "-m", "init"], env=env, check=True)
+    (checked / "ignored").write_text("fine\n")
+    checked_real = os.path.realpath(checked)
+    def checked_git(*args):
+        return subprocess.run(git + ["-C", str(checked), *args], env=env, check=True, text=True, capture_output=True).stdout.strip()
+    checked_head = checked_git("rev-parse", "HEAD")
+    def verify(name, *command, options=(), **kwargs):
+        path = evidence / name
+        result, calls = run("verify", *options, str(checked), str(path), "--", *command, drop_env=("HERDR_ENV",), **kwargs)
+        return result, calls, path.read_text(errors="replace") if path.is_file() else ""
+    probe = ("import os, sys; print(os.getcwd()); print(sys.argv[1:]); print(repr(sys.stdin.read())); "
+             "sys.stdout.flush(); print('to stderr', file=sys.stderr)")
+    arguments = ["two words", "$(touch pwned)", "", "*", "a;b", "--lines"]
+    result, calls, text = verify("pass.txt", sys.executable, "-c", probe, *arguments)
+    out_lines = result.stdout.splitlines()
+    command_line = next((line for line in text.splitlines() if line.startswith("- Command: ")), "")
+    requoted = subprocess.run(["bash", "-c", 'eval "set -- $1"; printf "%s\\0" "$@"', "_", command_line[len("- Command: "):]],
+                              text=True, capture_output=True, cwd=base).stdout.split("\0")[:-1]
+    check(result.returncode == 0 and not calls and len(out_lines) == 2 and out_lines[0] == os.path.realpath(evidence / "pass.txt")
+          and "PASSED" in out_lines[1] and checked_head in out_lines[1] and "exit code 0" in out_lines[1],
+          "verify outside Herdr: exit 0, no herdr calls, and only the path and a one-line verdict on stdout")
+    check(f"{checked_real}\n{arguments!r}\n''\nto stderr\n" in text and not (checked / "pwned").exists(),
+          "verify runs the argv unchanged, without a shell, in the worktree, with an empty stdin, and keeps stdout and stderr")
+    check(all(line in text for line in (f"- Worktree: {checked_real}\n", f"- HEAD: {checked_head}\n", "- Exit code: 0\n", "- Duration: "))
+          and requoted == [sys.executable, "-c", probe, *arguments] and text.splitlines()[-1].endswith(": " + out_lines[1])
+          and (evidence / "pass.txt").stat().st_mode & 0o777 == 0o600,
+          "verify's private file holds worktree, SHA, unambiguous command, exit code, duration and, last, the verdict")
+
+    many = "import sys; [print('row', n) for n in range(1, 101)]; sys.exit(3)"
+    result, calls, text = verify("fail.txt", sys.executable, "-c", many)
+    short, _, _ = verify("fail-short.txt", sys.executable, "-c", many, options=("--lines", "2"))
+    rows = [f"row {n}" for n in range(1, 101)]
+    check(result.returncode == short.returncode == 9 and "FAILED" in result.stdout.splitlines()[1]
+          and "exit code 3" in result.stdout.splitlines()[1] and result.stdout.splitlines()[2:] == rows[-40:]
+          and short.stdout.splitlines()[2:] == rows[-2:] and "\n".join(rows) in text and "- Exit code: 3\n" in text,
+          "verify exits 9 for a failed command, prints its last lines (40, or --lines) and keeps its code and full output in the file")
+    quiet, _, quiet_text = verify("quiet.txt", "false")
+    codes = {code: verify(f"code-{code}.txt", "sh", "-c", f"exit {code}")[0].returncode for code in (2, 8, 124)}
+    unstarted, _, unstarted_text = verify("unstarted.txt", "no-such-command-here")
+    check(quiet.returncode == 9 and len(quiet.stdout.splitlines()) == 2 and "Exit code: 1\n" in quiet_text
+          and set(codes.values()) == {9} and unstarted.returncode == 9 and "- Exit code: 127\n" in unstarted_text
+          and "FAILED" in unstarted_text and "no-such-command-here" in unstarted.stdout,
+          f"verify: the command's own code never becomes squad's, and one that cannot start is a failure: {codes}")
+
+    # A run that leaves another tree or HEAD is no evidence for the SHA, even when the command passes.
+    def invalid(name, *command):
+        result, _, text = verify(name, *command)
+        checked_git("reset", "-q", "--hard", checked_head)
+        checked_git("clean", "-fdq")
+        return (result.returncode == 9 and "NOT VALID" in result.stdout.splitlines()[1] and "not valid" in result.stderr.lower()
+                and "NOT VALID" in text.splitlines()[-1] and "PASSED" not in result.stdout + text)
+    commit = "git -c user.name=t -c user.email=t -c commit.gpgsign=false commit -q --allow-empty -m moved"
+    checked_git("config", "status.showUntrackedFiles", "no")
+    changed = {"edited": invalid("edited.txt", "sh", "-c", "echo two > tracked"),
+               "untracked": invalid("untracked.txt", "touch", "new file"),
+               "moved": invalid("moved.txt", "sh", "-c", commit),
+               "failed and edited": invalid("both.txt", "sh", "-c", "echo two > tracked; exit 1")}
+    check(all(changed.values()), f"verify says the evidence is not valid when the tree or HEAD changed: {changed}")
+    lost, _, _ = verify("lost.txt", "rm", str(evidence / "lost.txt"))
+    check(lost.returncode == 9 and "NOT VALID" in lost.stdout, "verify does not pass when the command removed the evidence file")
+
+    # Refusals: exit 2 and the command never runs.
+    ran = base / "verify-ran"
+    touch = ("touch", str(ran))
+    taken, link, link_to = evidence / "taken.txt", evidence / "link.txt", evidence / "link-to.txt"
+    evidence.mkdir(exist_ok=True)
+    taken.write_text("keep\n")
+    link.symlink_to(link_to)
+    os.mkfifo(evidence / "fifo")
+    into_tree = evidence / "into-tree"
+    into_tree.symlink_to(checked)
+    free = str(evidence / "free.txt")
+    refused_runs = [no_commit.returncode] + [run("verify", *args)[0].returncode for args in (
+        (str(base), free, "--", *touch), (str(base / "missing"), free, "--", *touch), (str(checked / "folder"), free, "--", *touch),
+        (str(checked), str(checked / "out.txt"), "--", *touch), (str(checked), str(into_tree / "ignored-out"), "--", *touch),
+        (str(checked), str(taken), "--", *touch), (str(checked), str(link), "--", *touch),
+        (str(checked), str(evidence / "fifo"), "--", *touch), (str(checked), str(evidence), "--", *touch),
+        (str(checked), free, "--"), (str(checked), free), (str(checked), free, "--", ""), (str(checked), free, *touch),
+        (str(checked), "--", *touch), ("--lines", "0", str(checked), free, "--", *touch),
+        ("--bogus", str(checked), free, "--", *touch))]
+    for change in ("tracked", "untracked"):
+        (checked / change).write_text("changed\n")
+        refused_runs.append(run("verify", str(checked), free, "--", *touch)[0].returncode)
+        checked_git("reset", "-q", "--hard")
+        checked_git("clean", "-fdq")
+    check(set(refused_runs) == {2} and not ran.exists() and not os.path.lexists(free) and not link_to.exists()
+          and taken.read_text() == "keep\n" and not (evidence / "no-commit.txt").exists(),
+          f"verify refuses bad trees, changes, output paths and usage without running the command: {refused_runs}")
+    result, _, _ = verify("git-env.txt", "true", extra_env={"GIT_DIR": str(repo / ".git"), "GIT_WORK_TREE": str(repo)})
+    check(result.returncode == 0 and checked_head in result.stdout, "verify checks the given worktree whatever GIT_DIR says")
+
+    # An empty or missing worktree argument must not fall back to the caller's own repository.
+    fallback = [subprocess.run([str(script), "verify", argument, free, "--", *touch], env=env, cwd=checked, text=True,
+                               capture_output=True).returncode for argument in ("", str(checked / "tracked"))]
+    check(fallback == [2, 2] and not ran.exists() and not os.path.lexists(free),
+          f"verify refuses an empty or non-directory worktree, even from inside a clean repository: {fallback}")
+
+    # What git says on stderr is not a change (GIT_TRACE makes it talk on every call), but the user still sees it.
+    result, _, text = verify("git-warning.txt", "true", extra_env={"GIT_TRACE": "1"})
+    check(result.returncode == 0 and "PASSED" in text.splitlines()[-1] and "git status after" not in text
+          and "status --porcelain" in result.stderr, "verify: a git warning is not a changed tree, and it reaches stderr")
+
+    # The command never holds the evidence file itself: on Linux, reopening /dev/stdout would truncate or overwrite it.
+    reopen = "echo one; echo two > /dev/stderr; echo three >> /dev/stdout; echo four; (sleep 1; echo five) &"
+    result, _, text = verify("reopened.txt", "sh", "-c", reopen)
+    kinds, _, kinds_text = verify("kinds.txt", sys.executable, "-c",
+                                  "import os, stat; print([stat.S_ISREG(os.fstat(fd).st_mode) for fd in (1, 2)])")
+    check(result.returncode == kinds.returncode == 0 and "\none\ntwo\nthree\nfour\nfive\n" in text
+          and "PASSED" in text.splitlines()[-1] and "\n[False, False]\n" in kinds_text,
+          "verify keeps all output, in order, when the command reopens /dev/stdout or leaves a background writer")
+
+    # A file that cannot take all the output (here a size limit, like a full disk) is no evidence of a pass.
+    # Ignoring SIGXFSZ turns the limit into a write error; Python already ignores it, restore_signals would undo that.
+    capped = evidence / "capped.txt"
+    result = subprocess.run([str(script), "verify", str(checked), str(capped), "--", sys.executable, "-c", "print('x' * 9000)"],
+                            env=env, text=True, capture_output=True, restore_signals=False,
+                            preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_FSIZE, (4096, 4096)))
+    check(result.returncode == 9 and "NOT VALID" in result.stdout and "PASSED" not in result.stdout + capped.read_text()
+          and "not valid" in result.stderr, f"verify never passes when the evidence could not be written: {result.returncode}")
+
+    # The same folder in another letter case is still the worktree (macOS default file systems).
+    other_case = base / "VERIFY REPO"
+    if other_case.is_dir():
+        inside = [run("verify", str(checked), str(other_case / name), "--", *touch)[0].returncode for name in ("folder/ignored", "new/ignored")]
+        check(inside == [2, 2] and not ran.exists() and not (checked / "folder/ignored").exists() and not (checked / "new").exists(),
+              f"verify refuses an output file inside the worktree under another letter case: {inside}")
+    else:
+        print("SKIP verify output under another letter case: case-sensitive file system")
+
+    # Interrupted: killed, or Ctrl-C with a command that handles it and exits 0; neither leaves a verdict.
+    # make test starts the suites with &, so they inherit an ignored SIGINT: restore it, as in a terminal.
+    interrupted = {}
+    for name, number, body in (("killed", signal.SIGKILL, "echo started; sleep 2"),
+                               ("ctrl-c", signal.SIGINT, "trap 'exit 0' INT; echo started; sleep 2 & wait")):
+        path = evidence / f"{name}.txt"
+        process = subprocess.Popen([str(script), "verify", str(checked), str(path), "--", "sh", "-c", body], env=env,
+                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True,
+                                   preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL))
+        deadline = time.time() + 20
+        while time.time() < deadline and not (path.is_file() and "\nstarted\n" in path.read_text()):
+            time.sleep(0.05)
+        os.killpg(process.pid, number)
+        output, _ = process.communicate(timeout=20)
+        text = path.read_text() if path.is_file() else ""
+        interrupted[name] = (process.returncode not in (0, 9) and "\nstarted\n" in text and "interrupted" in text
+                             and not any(word in text + output for word in ("PASSED", "FAILED", "NOT VALID", "- Exit code:")))
+    check(all(interrupted.values()), f"verify leaves no verdict when interrupted, and the file says what that means: {interrupted}")
 
     # Invocation from other shells.
     for shell in ("bash", "zsh"):

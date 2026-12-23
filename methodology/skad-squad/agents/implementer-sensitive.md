@@ -2,7 +2,7 @@
 name: implementer-sensitive
 description: Implement ambiguous work or work with consequences for auth, data, migrations, security, architecture or deployment. A role in the skad-squad methodology.
 model: opus
-effort: xhigh
+effort: high
 disallowedTools: Agent
 ---
 

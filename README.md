@@ -9,9 +9,9 @@ Your Claude Code session is the coordinator. It triages each request into a leve
 | Role | Model | Job |
 |---|---|---|
 | planner | Claude Opus | Read-only (sandboxed Bash in Herdr): current behaviour, criteria, plan |
-| implementer-simple | Claude Sonnet, medium effort | Mechanical, low-risk changes |
+| implementer-simple | Claude Opus, medium effort | Mechanical, low-risk changes |
 | implementer | Claude Opus, high effort | Normal features and bug fixes |
-| implementer-sensitive | Claude Opus, xhigh effort | Auth, data, migrations, security, deployment |
+| implementer-sensitive | Claude Opus, high effort | Auth, data, migrations, security, deployment |
 | reviewer | Claude Opus | Read-only (sandboxed Bash in Herdr), fresh-context review of the final diff |
 
 Only one implementer writes code; reviews always run in fresh context; nothing merges,
@@ -55,7 +55,7 @@ Full details: [methodology README](methodology/skad-squad/),
 This is a fork of [robertodf99/fde-toolkit](https://github.com/robertodf99/fde-toolkit)
 (where the methodology is called Agent Workflow):
 
-- **Herdr TUI instead of Herdr Core/Desktop.** Dispatch uses the `herdr` 0.8 CLI
+- **Herdr TUI instead of Herdr Core/Desktop.** Dispatch uses the `herdr` 0.8/0.9 CLI
   (`tab create`, `agent start`, `agent prompt`, `agent wait`, `agent read`) instead of
   `hc` and `herdr-app`.
 - **Claude-only roles.** Implementers run Claude Code instead of Codex; Codex-native

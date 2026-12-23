@@ -85,7 +85,7 @@ widening = [key for key in ('sandbox.excludedCommands', 'sandbox.filesystem.allo
                             'sandbox.enableWeakerNetworkIsolation', 'sandbox.network.allowMachLookup') if setting(key)]
 report(not widening, 'User settings leave the planner and reviewer sandbox closed',
        'Optional: ~/.claude/settings.json sets ' + ', '.join(widening) + ', which also applies to the sandboxed planner '
-       'and reviewer (they load user settings); see methodology/skad-squad/skills/skad-squad/references/roles.md',
+       'and reviewer (they load user settings); see methodology/skad-squad/skills/skad-squad/references/sandbox.md',
        optional=True)
 for runtime in ('claude', 'codex'):
     cache = home / ('.' + runtime) / 'plugins/cache'
@@ -133,7 +133,9 @@ for name in ('.claude/CLAUDE.md', '.codex/AGENTS.md'):
     outdated = any(legacy in lines for legacy in legacy_lines)
     action = ('Outdated line: replace it with the current line in INSTALL.md, step 4 (it removes the old one)'
               if outdated else 'Ask permission to add the line in INSTALL.md, step 4')
-    report(line in lines and not outdated, 'Precedence in ~/' + name, action)
+    optional = name == '.codex/AGENTS.md' and not shutil.which('codex')
+    report(line in lines and not outdated, 'Precedence in ~/' + name,
+           ('Optional: only for Codex dispatch; ' if optional else '') + action, optional=optional)
 result = read_command('herdr', 'status', 'server', '--json')
 try:
     server = json.loads(result.stdout) if result and result.returncode == 0 else {}
@@ -143,15 +145,15 @@ except (ValueError, AttributeError):
     ready = False
 report(ready, 'Herdr server running and compatible', 'Start Herdr (run `herdr` in a terminal); see INSTALL.md, step 5')
 if shutil.which('herdr'):
-    # The dispatch protocol is tested with herdr 0.8.x; other versions only warn.
+    # The dispatch protocol is tested with herdr 0.8.x and 0.9.x; other versions only warn.
     result = read_command('herdr', '--version')
     match = re.search(r'(\d+)\.(\d+)\.(\d+)', result.stdout if result and result.returncode == 0 else '')
     if not match:
-        print('⚠ Herdr version unknown — the protocol is tested with 0.8.x; check `herdr --version`', flush=True)
-    elif (int(match[1]), int(match[2])) == (0, 8):
-        print('✓ Herdr ' + match[0] + ' (protocol tested with 0.8.x)', flush=True)
+        print('⚠ Herdr version unknown — the protocol is tested with 0.8.x and 0.9.x; check `herdr --version`', flush=True)
+    elif (int(match[1]), int(match[2])) in ((0, 8), (0, 9)):
+        print('✓ Herdr ' + match[0] + ' (protocol tested with 0.8.x and 0.9.x)', flush=True)
     else:
-        print('⚠ Herdr ' + match[0] + ' is outside the tested 0.8.x range — dispatch may behave differently; '
+        print('⚠ Herdr ' + match[0] + ' is outside the tested 0.8.x and 0.9.x range — dispatch may behave differently; '
               'see methodology/skad-squad/skills/skad-squad/references/herdr.md', flush=True)
 print('Detection only: confirm `claude plugin list` and, if you use Codex, `codex plugin list` show Superpowers enabled; no login or agent was started.')
 sys.exit(1 if failed else 0)

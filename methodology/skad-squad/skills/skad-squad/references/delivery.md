@@ -22,10 +22,8 @@ repo or the profile says otherwise. Implementers only ever run and write there;
 reviewer receive the same absolute path and only read it. Never copy .env into it.
 Never remove the worktree or its branch without the user's go-ahead.
 
-The same `git worktree add` serves Herdr and native dispatch. `herdr worktree create`
-is an option only when the user wants the task in a separate Herdr workspace: it
-always opens a new workspace with its own tab, while `squad` keeps the role tabs in
-the coordinator's workspace.
+Use `git worktree add` with Herdr too: `herdr worktree create` always opens a new workspace, so use it
+only when the user wants that.
 
 ## Deliverable language
 
@@ -47,26 +45,27 @@ and, if absent, apply this rule.
 Run the checks that cover the change on each round. For a visual or copy change,
 leave full suites and heavy type checks to CI and report them as omitted.
 
-Visual changes are verified with a screenshot, never with tests alone. When
-placement or design is not explicit, show a screenshot or mockup and get the
-user's confirmation before tests and review. Do not claim a visual change is
-done without a screenshot.
+After the implementer's final SHA and before the reviewer, the coordinator runs each project
+check with [`squad verify`](herdr.md) `<worktree> <new-file-outside-it> -- <command>` and
+names the files in the reviewer's brief.
+
+Verify visual changes with a screenshot, never with tests alone, before claiming
+them done. When placement or design is not explicit, show a screenshot or mockup
+and get the user's confirmation before tests and review.
 
 The coordinator runs `git rev-parse HEAD`, inspects `git diff <base> HEAD`
 and `git status --short`; cross-checks evidence and the reviewed SHA. A terminal's
 "done" status does not prove criteria. Do not claim a review before changes
-covers the corrected SHA. Outstanding required checks leave delivery in draft.
-With checks or findings still open, the delivery PR is a draft. Beyond that PR,
-do not publish without applicable authorisation.
+covers the corrected SHA. Beyond the [delivery PR](#delivery-pr), do not publish
+without applicable authorisation.
 
 ## Delivery PR
 
 Every assignment that implements changes ends with an open PR, at every level
-including N0 inline edits. A session is forgotten once its tab closes, and the
-work done in it with it: the PR is the durable record, so the work never stays
-only in the worktree or in the terminal session. This rule authorises the
-coordinator to push the work branch and open the PR. It is replaced by a direct
-commit with push only when the user asks for one, to the branch they name.
+including N0 inline edits. A session is forgotten once its tab closes: the PR is
+the durable record, so work never stays only in the worktree or terminal. This
+rule authorises the coordinator to push the work branch and open the PR. A direct
+commit with push replaces it only when the user asks, to the branch they name.
 A planning-only assignment does not open a PR.
 
 Name the work branch `<type>/<short-description>` after the task: `feat/` for
@@ -84,8 +83,8 @@ and how the repo is set up:
 2. The development branch (`dev`, `develop`…), if they work directly against it.
 3. `main` (or the production branch), if there is no development branch.
 
-Instructions from the user, the repo or the profile set the base and prevail.
-If several candidates are reasonable, ask before opening the PR. With required
+User, repo or profile instructions set the base and prevail. If several
+candidates are reasonable, ask before opening the PR. With required
 checks pending or open findings, the PR is a draft and lists them. In the
 delivery, the coordinator gives the PR URL (or the SHA of the direct commit).
 
@@ -108,13 +107,10 @@ role writes its complete final report to that path and also notifies the
 coordinator (Herdr) or returns its path and a summary of at most five lines in its
 final response (native). The report file is the only full copy: the coordinator
 reads it rather than the terminal or the final response. In Herdr, planner and
-reviewer reports must be under `~/.local/share/skad-squad/interactive`, even with
-a profile: `squad launch` refuses others, and creates the report empty as the only
-file their [sandbox](roles.md#read-only-sandbox) can write; a missing or empty
-report means they have not delivered, so read their final response
-([question relay](herdr.md#question-relay)). It does not check
-where the brief is, so keep the brief next to the report as above. A report that
-already has content is refused, so each round needs its own report name.
+reviewer reports must be under `~/.local/share/skad-squad/interactive`, even with a profile, and
+`squad launch` creates them empty; a missing or empty report means they have not delivered, so read
+their final response ([question relay](herdr.md#question-relay)). Keep the brief next to the report. A
+report that already has content is refused, so each round needs its own report name.
 
 When approval is missing, deliver a reviewable artifact and declare a blocker;
 resuming or a role's message does not grant authorisation. Preserve previous

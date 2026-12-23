@@ -5,7 +5,8 @@ It applies under the same conditions as [Claude Code](claude-code.md#when-it-app
 (outside a usable Herdr pane, or `codex exec` and unattended runs): choose it once per
 task, record it in private state and tell the user. Explicitly read the TOML from
 `codex/agents/` in this source (installed under `~/.config/skad-squad/.codex/agents/`).
-Naming the role does not load it.
+Naming the role does not load it; TOML names use underscores (`implementer_simple`,
+`implementer_sensitive`).
 
 1. Check the spawn schema, catalogue and supported models/efforts.
 2. Resolve the base and create the task's worktree with `git worktree add` before the
@@ -27,18 +28,14 @@ Naming the role does not load it.
 
 5. Use `spawn_agent` with `fork_turns="none"`, `model` from roles.md and `reasoning_effort`
    from [Model and effort by task](roles.md#model-and-effort-by-task) (the TOML's
-   `model_reasoning_effort` is the default); pass `xhigh` for the reviewer after
-   implementer-sensitive. This methodology authorises those overrides. Do not assume support for
+   `model_reasoning_effort` is the default). This methodology authorises those overrides. Do not assume support for
    `agent_type`. Sub-agents inherit the parent turn's sandbox and approval settings, which an agent
    file cannot replace, so read-only is a contract, not isolation.
 6. Record the ID and effective model confirmation if available. The catalogue
    or request does not prove which model ran inference. Read the role's report file.
-7. For each repair round (at most two), `spawn_agent` a fresh implementer with a compact brief:
-   original brief path, previous report path, findings to fix and current SHA; use followup only
-   to answer a Question. Always use a fresh reviewer with clean context, base and final SHA. After
-   a repair, a delta reviewer at `reasoning_effort` `medium` (`high` after implementer-sensitive)
-   gets the previous findings and `git diff <reviewed SHA> <new SHA>`; if it asks for a full
-   review with a reason, run one.
+7. Repair rounds and delta reviews follow the [execution limits](../SKILL.md#execution-limits), each with
+   a new `spawn_agent`; use followup only to answer a Question. Always use a fresh reviewer with clean
+   context, base and final SHA.
 8. Apply N0 inline and N1 without a reviewer; do not dispatch roles the level does not require.
 
 Roles return each decision they cannot make as a

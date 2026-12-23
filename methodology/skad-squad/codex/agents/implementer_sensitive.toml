@@ -1,7 +1,7 @@
 name = "implementer_sensitive"
 description = "Implement ambiguous work or work with consequences for auth, data, migrations, security, architecture or deployment. A role in the skad-squad methodology."
 model = "gpt-6.1-sol"
-model_reasoning_effort = "xhigh"
+model_reasoning_effort = "high"
 developer_instructions = """
 Read AGENTS.md / CLAUDE.md and relevant architecture. Execute the coordinator's
 criteria and plan in the specified worktree; validate assumptions, invariants

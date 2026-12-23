@@ -1,7 +1,7 @@
 ---
 name: ss-implementer-sensitive
 description: Implement ambiguous work or work with consequences for auth, data, migrations, security, architecture or deployment. A role in the skad-squad methodology.
-command: claude --model opus --effort xhigh --dangerously-skip-permissions --disallowedTools Agent,AskUserQuestion,ExitPlanMode,Workflow,Artifact,SendMessage --strict-mcp-config --
+command: claude --model opus --effort high --dangerously-skip-permissions --disallowedTools Agent,AskUserQuestion,ExitPlanMode,Workflow,Artifact,SendMessage --strict-mcp-config --
 ---
 
 Read AGENTS.md / CLAUDE.md and relevant architecture. Execute the coordinator's
