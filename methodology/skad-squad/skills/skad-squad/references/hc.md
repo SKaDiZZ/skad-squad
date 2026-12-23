@@ -24,8 +24,11 @@ pass there.
   the user, who can read or close them in herdr-app.
 - **Roles outlive the coordinator.** Closing its terminal does not end them, as with Herdr tabs. Close
   each role with `squad close`; a forgotten one keeps running.
-- **Files.** Sandbox settings are `~/.config/skad-squad/sandbox/<name>.hc.json` and launch records
-  `~/.local/share/skad-squad/dispatch/<name>.hc.json`, so a role in Herdr with the same name keeps its own.
+- **Files.** Sandbox settings are `~/.config/skad-squad/sandbox/<name>.<random>.hc.json`, one per launch, and
+  launch records `~/.local/share/skad-squad/dispatch/<name>.<session>.hc.json` (`<name>.hc.json` when
+  `HC_SESSION` is not set). So a role with the same name in Herdr, or in another hc session, keeps its own.
+  Without a record of the session, `squad` also reads an older role's `<name>.hc.json`. Two cores that
+  differ only in `HC_SOCKET` are not told apart.
 - **Ended programs.** hc keeps the terminal and its output. `wait`, `collect`, `prompt` and `status <name>`
   exit 5, `read` still works, and the name stays taken (exit 4) until `squad close`.
 - **`error` status.** The role's turn failed. `wait`, `collect` and `prompt --wait` print `error` and exit 6:
@@ -47,7 +50,8 @@ pass there.
 - **`launch` was cut by the tool's time limit.** It can wait about 60 s for the role to be ready, 60 s for hc
   to accept the text and 30 s for the turn to start. Follow [Launching](herdr.md#launching). If
   `squad close` refuses because no address was recorded, ask the user before running `hc kill <id>` and
-  `hc rm <id>` on the ID that `squad status` shows.
+  `hc rm <id>` on the ID that `squad status` shows. That happens when `launch` was killed between starting
+  the terminal and recording it: until then the terminal keeps the name.
 - **`launch` says the terminal is not the program it asked for.** It sent nothing, and closed the
   terminal unless the message says otherwise. Look for an hc template that replaces the command.
 - **`hc run` failed.** The role may be running all the same: check `hc ls --all` before launching again.
