@@ -449,7 +449,7 @@ with tempfile.TemporaryDirectory(prefix="squad-test-") as temporary, \
                                "report": os.path.realpath(state / f"{role}-report.md"), "coordinator": "w1:p1",
                                "model": args[args.index("--model") + 1] if "--model" in args else "",
                                "effort": args[args.index("--effort") + 1] if "--effort" in args else "",
-                               "sandbox_settings": settings_path if sandboxed else ""},
+                               "sandbox_settings": settings_path if sandboxed else "", "session": ""},
               f"launch {role} records tab create, agent start argv equal to template args minus `--`"
               + (" plus one --settings" if sandboxed else ", unchanged")
               + ", prompt containing body and brief file"
@@ -1006,6 +1006,12 @@ exec "{real_git}" "$@"''')
           and "w1:t9" in result.stderr and "w1:p9" in result.stderr and "squad close task-planner" in result.stderr
           and [str(path) for path in Path(sandbox_real).iterdir()] == [recorded.get("sandbox_settings")],
           "agent_not_ready → exit 6, tab kept (no tab close), its settings file kept and recorded")
+    nobody, calls = run("launch", "planner", "task-planner", str(worktree), str(brief),
+                        scenario=dict(not_ready, **{"agent get": herdr_error("agent_not_found")}))
+    check(nobody.returncode == 6 and not called(calls, "tab", "close")
+          and json.loads(planner_record.read_text())["sandbox_settings"] != recorded.get("sandbox_settings"),
+          "agent_not_ready and no live agent of that name → exit 6, tab kept, and the launch replaces an older record")
+    Path(recorded.get("sandbox_settings") or os.devnull + "/none").unlink(missing_ok=True)
     collected, _ = run("collect", "task-planner", scenario={"agent wait": ok({"type": "agent_info", "agent": {"agent_status": "blocked"}})})
     result, calls = run("close", "task-planner", scenario=dict(close_fallback, **{"tab list": [
         ok({"type": "tab_list", "tabs": [dict(labelled, tab_id="w1:t9")]}), ok({"type": "tab_list", "tabs": []})]}))
@@ -1565,14 +1571,14 @@ exec "{real_git}" "$@"''')
         if app == "hc":
             return {"states": ["working"]}
         return {"tab get": ok({"type": "tab_info", "tab": {"tab_id": tab, "label": "task-race"}})}
-    def race(app, on, first_wins, refused="agent_name_taken"):
+    def race(app, on, first_wins, refused="agent_name_taken", **answers):
         """L starts; at its first call of kind `on` a whole launch W of the same name runs. The app starts
         only one of them and refuses the other's name. Returns the winner, the loser and what they said."""
         race_home = Path(tempfile.mkdtemp(prefix="race-", dir=home))
         winner, loser = Side(app, race_home, "winner", rival), Side(app, race_home, "loser", worktree)
         refusal = {"run": hc_error("name_taken", 1)} if app == "hc" else {
             "tab create": ok({"type": "tab_created", "tab": {"tab_id": "w1:t7", "label": "x"}, "root_pane": {"pane_id": "w1:p7"}}),
-            "agent start": herdr_error(refused)}
+            "agent start": herdr_error(refused), **answers}
         scenarios = {winner: {"states": hc_running}, loser: refusal}
         first, second = (winner, loser) if first_wins else (loser, winner)
         second.scenario.write_text(json.dumps(dict({"name": "task-race"}, **scenarios[second])))
@@ -1590,12 +1596,14 @@ exec "{real_git}" "$@"''')
         facts["left"] = [path for folder in (".config/skad-squad/sandbox", ".local/share/skad-squad/dispatch")
                          for path in (race_home / folder).iterdir()]
         return winner, facts
-    def two_cores():
+    def two_cores(*sessions):
         """One name and one HOME in two hc cores: the launches need not even overlap."""
         race_home = Path(tempfile.mkdtemp(prefix="race-", dir=home))
         sides = [Side("hc", race_home, label, tree, {"HC_SESSION": session})
-                 for label, tree, session in (("one", rival, "core.a"), ("two", worktree, "core-a"))]
+                 for label, tree, session in zip(("one", "two"), (rival, worktree), sessions)]
         codes = [side.squad(*side.launch[1:], states=hc_running)[0] for side in sides]
+        # Also where the file system, unlike the one the tests run on, ignores case.
+        names = {path.name.lower() for path in (race_home / ".local/share/skad-squad/dispatch").iterdir()}
         confined = [side.confined() for side in sides]
         def collected(side):
             side.report.write_text("report of " + side.brief.parent.name + "\n")
@@ -1603,7 +1611,7 @@ exec "{real_git}" "$@"''')
             return side.squad("collect", "task-race", states=["done:1"])[1].splitlines()
         reports = [collected(side)[-1:] for side in sides]
         closed = sides[0].squad("close", "task-race", **close_answers("hc"))[0]
-        return {"codes": codes, "confined": confined, "reports": reports, "closed": closed, "other": sides[1].confined(),
+        return {"codes": codes, "records": len(names), "confined": confined, "reports": reports, "closed": closed, "other": sides[1].confined(),
                 "status": sides[1].squad("status", "task-race", states=["working"])[0],
                 "closed too": sides[1].squad("close", "task-race", **close_answers("hc"))[0]}
     def sandbox_files(race_home):
@@ -1647,7 +1655,9 @@ exec "{real_git}" "$@"''')
             ("herdr", "while the winner opens its tab", "tab create", True),
             ("hc", "while the loser checks the name", "ls", False),
             ("hc", "while the winner starts its terminal", "run", True))}
-        cores = racing.submit(two_cores)
+        unknown = {label: racing.submit(race, "herdr", "agent list", False, "agent_not_ready", **{"agent get": answer})
+                   for label, answer in (("an error", herdr_error("server_busy")), ("no pane", ok({"type": "agent_info", "agent": {}})))}
+        cores = {sessions: racing.submit(two_cores, *sessions) for sessions in (("core.a", "core-a"), ("Core", "core"))}
         for (app, order), future in races.items():
             winner, facts = future.result()
             case = f"{app} race, the other launch runs {order}"
@@ -1660,6 +1670,15 @@ exec "{real_git}" "$@"''')
                   f"{case}: the loser exits 4, names the role, ends only what it opened and leaves no settings file "
                   f"(exit {facts['lost'][0]}, {len(facts['files'])} files)")
             check(facts["closed"][0] == 0 and not facts["left"], f"{case}: closing the winner removes its settings file and record")
+        # Only not_found says that nobody else has the name: after any other answer the winner's record must stay.
+        for label, future in unknown.items():
+            winner, facts = future.result()
+            check(facts["won"][0] == 0 and facts["records"] == [json.loads(facts["won"][1] or "null")] and not facts["winner_ended"]
+                  and facts["lost"][0] == 1 and not facts["lost"][1] and "agent get" in facts["lost"][2] and "task-race" in facts["lost"][2]
+                  and facts["loser_ended"] == [["tab", "close", "w1:t7"]] and facts["files"] == [winner.settings()]
+                  and facts["closed"][0] == 0 and not facts["left"],
+                  f"herdr race, the loser stops at a dialog and agent get answers with {label}: it exits 1, closes its own tab and "
+                  f"leaves the winner's record and settings file (exit {facts['lost'][0]}, {len(facts['files'])} files)")
         reuses = {app: future.result() for app, future in reuses.items()}
         check(all(facts == {"launched": 0, "closed": 0, "new": 0, "confined": True, "record": True, "files": True} for facts in reuses.values()),
               f"a launch that takes the name during a close keeps its settings file and record; the closed role's go: {reuses}")
@@ -1669,10 +1688,12 @@ exec "{real_git}" "$@"''')
                        ("hc", "run", "SIGTERM"): (-15, 1, True), ("hc", "run", "SIGKILL"): (-9, 1, True)},
               "a launch cut before the role starts removes its settings file (kill -9 leaves it), one cut later keeps it, "
               f"and the next launch of the name works: {cuts}")
-        cores = cores.result()
-        check(cores == {"codes": [0, 0], "confined": [True, True], "reports": [["report of one"], ["report of two"]], "closed": 0,
-                        "other": True, "status": 0, "closed too": 0},
-              f"one name in two hc cores: each role keeps its own settings and record, also when the other is closed: {cores}")
+        for sessions, future in cores.items():
+            facts = future.result()
+            check(facts == {"codes": [0, 0], "records": 2, "confined": [True, True], "reports": [["report of one"], ["report of two"]],
+                            "closed": 0, "other": True, "status": 0, "closed too": 0},
+                  f"one name in two hc cores, {' and '.join(sessions)}: each role keeps its own settings and record, also when "
+                  f"the other is closed: {facts}")
 
     class HC:
         """One squad call under hc. record: the address launch recorded for the role; None for no record."""
@@ -1847,7 +1868,7 @@ exec "{real_git}" "$@"''')
         expected_json = {"name": "task-role", "role": role, "kind": "claude", "workspace": "hc", "tab": "t9", "pane": "t9",
                          "worktree": worktree_real, "brief": os.path.realpath(case.brief), "report": os.path.realpath(case.report),
                          "coordinator": "t1", "model": args[args.index("--model") + 1], "effort": args[args.index("--effort") + 1],
-                         "sandbox_settings": os.path.realpath(case.settings) if sandboxed else ""}
+                         "sandbox_settings": os.path.realpath(case.settings) if sandboxed else "", "session": hc_env["HC_SESSION"]}
         check(case.code == 0 and not case.herdr and settings_ok
               and runs == [["run", "--bg", "--json", "--name", "task-role", "--cwd", worktree_real, "--no-notify", "--outlive-parent",
                             "--label", "squad-coordinator=t1", "--", *program]]
@@ -2074,27 +2095,33 @@ exec "{real_git}" "$@"''')
           f"hc close ends and removes the terminal, retries hc rm, and drops the role's files only when it is gone: {codes(d)}")
     check(all(path.read_text() == "herdr's\n" for paths in herdr_files.values() for path in paths) and len(herdr_files) == 10,
           "hc close leaves the files of a Herdr role with the same name alone")
-    # A role launched before the records had the session in their name; and a newer record of a core without a
-    # session, which names a settings file of its own launch and is not this core's.
-    def under_old_name(settings):
+    # A role launched before the records had the session, in their name and as a field; and a live role of a core without
+    # a session, whose record has the same file name but an empty session. An implementer's names no settings file.
+    def under_old_name(settings, **fields):
         def move(case):
             reported(case)
             case.settings.parent.mkdir(parents=True)
-            case.settings = case.settings.with_name(settings)
+            case.settings = case.settings.with_name("task-role.hc.json")
             case.settings.write_text("{}")
             old = case.record.with_name("task-role.hc.json")
-            old.write_text(json.dumps(dict(json.loads(case.record.read_text()), sandbox_settings=os.path.realpath(case.settings))))
+            old.write_text(json.dumps(dict(json.loads(case.record.read_text()),
+                                           sandbox_settings=os.path.realpath(case.settings) if settings else "", **fields)))
             case.record.unlink()
             case.record = old
         return move
     old_calls = dict(status=(one, ["idle"]), read=(("read", "task-role"), ["idle"]), wait=(wait_call, ["done:1"]),
                      collect=(collect_call, ["done:1"]), prompt=(prompt_call, ["idle", "working"]), close=(close_call, ["idle"]))
-    old_role = hc_cases(**{label: (call, dict(states=states, setup=under_old_name("task-role.hc.json"))) for label, (call, states) in old_calls.items()})
-    other_core = hc_cases(**{label: (call, dict(states=states, setup=under_old_name("task-role.Zz99Zz.hc.json"))) for label, (call, states) in old_calls.items()})
-    check(set(codes(old_role).values()) == {0} and not old_role["close"].record.exists() and not old_role["close"].settings.exists()
-          and codes(other_core) == dict(status=4, read=4, wait=4, collect=5, prompt=4, close=4)
-          and all(case.record.exists() and case.settings.exists() and not case.acted() for case in other_core.values()),
-          f"hc with a session still finds a role recorded under the old name, but not a newer record of a core without one: {codes(old_role)}, {codes(other_core)}")
+    for role, settings in (("reviewer", True), ("implementer", False)):
+        def called_with(extra=None, **fields):
+            return hc_cases(**{label: (call, dict(states=states, setup=under_old_name(settings, **fields), extra=extra))
+                               for label, (call, states) in old_calls.items()})
+        old_role, capitals, other_core = called_with(), called_with({"HC_SESSION": "Never-A-Real-Core"}), called_with(session="")
+        check(all(set(codes(cases).values()) == {0} and not cases["close"].record.exists()
+                  and cases["close"].settings.exists() != settings for cases in (old_role, capitals)),
+              f"hc with a session still finds an old {role}, whose record has none: {codes(old_role)}, {codes(capitals)}")
+        check(codes(other_core) == dict(status=4, read=4, wait=4, collect=5, prompt=4, close=4)
+              and all(case.record.exists() and case.settings.exists() and not case.acted() for case in other_core.values()),
+              f"hc with a session never takes the record of a live {role} in a core without one: {codes(other_core)}")
     d = hc_cases(own=(close_call, dict(address="t1", record="t1")), missing=(close_call, dict(states=["missing"])))
     check(codes(d) == dict(own=4, missing=5) and not any(case.acted() for case in d.values()),
           f"hc close refuses the coordinator's own terminal, and exits 5 without a terminal of that name: {codes(d)}")
