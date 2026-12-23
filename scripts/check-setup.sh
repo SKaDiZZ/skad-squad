@@ -106,7 +106,9 @@ for name in ('.claude/CLAUDE.md', '.codex/AGENTS.md'):
     outdated = any(legacy in lines for legacy in legacy_lines)
     action = ('Outdated line: replace it with the current line in INSTALL.md, step 4 (it removes the old one)'
               if outdated else 'Ask permission to add the line in INSTALL.md, step 4')
-    report(line in lines and not outdated, 'Precedence in ~/' + name, action)
+    optional = name == '.codex/AGENTS.md' and not shutil.which('codex')
+    report(line in lines and not outdated, 'Precedence in ~/' + name,
+           ('Optional: only for Codex dispatch; ' if optional else '') + action, optional=optional)
 result = read_command('herdr', 'status', 'server', '--json')
 try:
     server = json.loads(result.stdout) if result and result.returncode == 0 else {}

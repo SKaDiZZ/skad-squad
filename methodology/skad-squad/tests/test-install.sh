@@ -398,16 +398,23 @@ Path.rename, Path.symlink_to = fail_rename, fail_symlink
         for path in precedence_files:
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text("Other instructions\n" + fixture + "\n")
-        result = subprocess.run(["/bin/bash", str(checker)], env=setup_env, text=True, capture_output=True)
-        reports = [entry for entry in result.stdout.splitlines() if "Precedence in ~/" in entry]
-        assert len(reports) == 2, (result.stdout, result.stderr)
-        if any(legacy in fixture.splitlines() for legacy in legacy_lines):
-            assert all("outdated" in entry.lower() and "replace" in entry.lower() and entry.startswith("✗")
-                       for entry in reports), reports
-        elif line in fixture:
-            assert all(entry.startswith("✓") for entry in reports), reports
-        else:
-            assert all("add" in entry.lower() and entry.startswith("✗") for entry in reports), reports
+        for codex_marks in ("✗⚠", "✗✗"):  # CLAUDE.md, AGENTS.md: without codex on PATH, then with it.
+            codex_stub = isolated_bin / "codex"
+            codex_stub.unlink(missing_ok=True)
+            if codex_marks == "✗✗":
+                codex_stub.write_text("#!/bin/sh\n")
+                codex_stub.chmod(0o755)
+            result = subprocess.run(["/bin/bash", str(checker)], env=setup_env, text=True, capture_output=True)
+            reports = [entry for entry in result.stdout.splitlines() if "Precedence in ~/" in entry]
+            assert len(reports) == 2, (result.stdout, result.stderr)
+            marks = "".join(entry[0] for entry in reports)
+            if any(legacy in fixture.splitlines() for legacy in legacy_lines):
+                assert marks == codex_marks and all("outdated" in entry.lower() and "replace" in entry.lower()
+                                                    for entry in reports), reports
+            elif line in fixture:
+                assert marks == "✓✓", reports
+            else:
+                assert marks == codex_marks and all("add" in entry.lower() for entry in reports), reports
         for _ in range(2):  # Migration is idempotent and preserves other instructions.
             result = subprocess.run(["/bin/bash", "-c", migration], env=env, text=True, capture_output=True)
             assert result.returncode == 0, (result.stdout, result.stderr)
