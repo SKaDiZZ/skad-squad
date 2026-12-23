@@ -15,7 +15,7 @@ The coordinator is the user's session. Planner and reviewer use **Claude Opus**,
 dispatch's model and effort from [roles.md](references/roles.md#model-and-effort-by-task). Run the roles
 required by triage in order, one per phase, waiting for each result before the next. If `scripts/squad status`
 exits 0 (`HERDR_ENV=1`, or herdr-app, which "Herdr" includes here), dispatch through [Herdr](references/herdr.md).
-If 3 ([ask if it names both apps](references/herdr.md#before-launching)), and always in `claude -p`, `codex exec`
+If 3 ([ask if both are present](references/herdr.md#before-launching)), and always in `claude -p`, `codex exec`
 or unattended mode, dispatch the same roles as native sub-agents ([Claude Code](references/claude-code.md), [Codex](references/codex.md)), say so, and keep triage, gates and delivery.
 
 In Claude Code, the coordinator asks the user only with AskUserQuestion; plan approval offers

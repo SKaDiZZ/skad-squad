@@ -10,8 +10,9 @@ the five roles keep the same body in all three formats.
 
 Your session is the coordinator: it triages the request, then dispatches only the
 roles that level needs, one at a time, waiting for each result. Inside a Herdr pane
-roles run as background Herdr tabs; outside Herdr, or when its server is down, the
-coordinator says so and dispatches the same roles as native sub-agents
+roles run as background Herdr tabs and, as a preview, in herdr-app as its terminals;
+outside both, or when that app's server is down, the coordinator says so and
+dispatches the same roles as native sub-agents
 ([Claude Code](skills/skad-squad/references/claude-code.md)), with the same triage,
 gates and delivery. Models shown are the Herdr defaults; native dispatch uses the
 ones in [roles.md](skills/skad-squad/references/roles.md).

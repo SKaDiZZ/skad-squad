@@ -140,8 +140,16 @@ esac''')
     hc_only, hc_only_lines = run_hc()
     stub("herdr", "exit 1")
     hc_stopped, hc_stopped_lines = run_hc()
-    (bin_dir / "hc").rename(base / "hc-parked")
+    (bin_dir / "hc").unlink()
     stopped, stopped_lines = run()
+    # Only herdr-app's hc counts: it must succeed and print `hc <version>`.
+    wrong_hc = {}
+    for kind, body in (("another program", "echo 'othertool_cli 0.1.7'"), ("a name that ends in hc", "echo 'xhc 0.1.23'"),
+                       ("no version", "echo hc"), ("a failing command", "echo 'hc 0.1.23'; exit 2"),
+                       ("undecodable output", "printf 'hc 0.1.23 \\377\\376\\n'")):
+        stub("hc", body)
+        wrong_hc[kind] = run()
+    (bin_dir / "hc").unlink()
     (base / "herdr-parked").rename(bin_dir / "herdr")
     check([line[0] for line in herdr_missing(hc_only_lines)] == ["⚠", "⚠"]
           and all("Optional" in line for line in herdr_missing(hc_only_lines))
@@ -151,8 +159,12 @@ esac''')
           and failed_lines(hc_stopped_lines) == failed_lines(with_lines)
           and [line[0] for line in herdr_missing(stopped_lines)] == ["✓", "✗"],
           "a stopped Herdr server is ⚠ with hc and ✗ without it")
+    for kind, (result, lines) in wrong_hc.items():
+        check([line for line in lines if line not in hc_lines(lines)] == stopped_lines
+              and [line[0] for line in hc_lines(lines)] == ["⚠"] and result.returncode == stopped.returncode == 1,
+              f"hc on PATH ({kind}) counts as absent: one ⚠, and a stopped Herdr server stays ✗")
     check(set(hc_log.read_text().splitlines()) == {"--version"}, "the checker runs only `hc --version`")
-    hc_results = [both, hc_only, hc_stopped, stopped, *(result for result, _ in hc_versions.values())]
+    hc_results = [both, hc_only, hc_stopped, stopped, *(result for result, _ in wrong_hc.values()), *(result for result, _ in hc_versions.values())]
 
     # Sandbox for planner and reviewer: bubblewrap and socat on Linux, sandbox-exec on macOS.
     def sandbox_lines(lines):

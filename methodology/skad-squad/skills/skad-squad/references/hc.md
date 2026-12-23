@@ -40,8 +40,10 @@ pass there.
 
 - **The role lacks an environment variable.** hc starts programs without your interactive shell,
   so exports only in `~/.zshrc` are missing. Per its manual, a core takes them from the login shell when it
-  starts (`~/.zprofile` on macOS) and keeps them. A running core needs a restart to see a change; that
-  affects every terminal, so it is the user's decision.
+  starts (`~/.zprofile` on macOS) and keeps them, also after a plain `hc server restart`. To change them, the
+  user runs `hc server restart --fresh` from a terminal outside herdr-app, whose shell has the variable. It affects
+  every terminal, so it is the user's decision. Running programs keep their old environment: close the role
+  and launch it again.
 - **`launch` was cut by the tool's time limit.** It can wait about 60 s for the role to be ready, 60 s for hc
   to accept the text and 30 s for the turn to start. Follow [Launching](herdr.md#launching). If
   `squad close` refuses because no address was recorded, ask the user before running `hc kill <id>` and

@@ -13,7 +13,7 @@ lists options, checks and exit codes.
 ## Before launching
 
 1. Run `squad status`. On exit 3 use native dispatch ([claude-code.md](claude-code.md)) and say so; but
-   if it names both apps, ask the user which window shows this session and start every `squad` call with
+   if it says both are present, ask the user which window shows this session and start every `squad` call with
    `SQUAD_BACKEND=herdr` or `=hc`. Never control the user's session from outside.
 2. Create the task's [worktree](delivery.md#worktree) before the first role. Implementers run only there
    (`squad launch` refuses the main checkout); planner and reviewer read the same path. Do not create

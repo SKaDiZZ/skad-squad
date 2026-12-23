@@ -7,8 +7,10 @@ Dispatch and precedence: [SKILL.md](../SKILL.md#default-assignment).
 Native dispatch is the fallback when `squad status` ([path](herdr.md)) exits 3: the
 coordinator is in neither a Herdr pane (`HERDR_ENV=1`) nor a herdr-app terminal
 (`HC_TERMINAL_ID`), or that app's command or server does not answer. Its message gives the
-reason. If it names both apps, do not fall back yet: ask the user which window shows this
-session ([Before launching](herdr.md#before-launching)).
+reason. Only if it says both apps are present, do not fall back yet: ask the user which window
+shows this session ([Before launching](herdr.md#before-launching)). Any exit code other than 0
+and 3 (such as 1, the app's list command failed, or 127, `squad` is not installed) is a problem
+to report, not a reason to switch dispatch.
 Non-interactive runs (`claude -p`, unattended mode) are always native.
 Below, Herdr includes herdr-app.
 Choose the dispatch once, before the first role of a task, and record it in
