@@ -3,7 +3,7 @@
 Tell your agent: **“Follow https://github.com/SKaDiZZ/skad-squad/blob/main/INSTALL.md”.**
 
 Set up Skad Squad, the shared methodology for working with agents in Claude Code
-(Codex optional), with roles dispatched through Herdr.
+(Codex optional), with roles dispatched through Herdr or, as a preview, herdr-app.
 
 **Agent rules:** ask before installing software or changing user configuration;
 show proposed changes first. Never read, paste or use credentials, buy a plan,
@@ -152,8 +152,14 @@ the Linux permissions model), and run Claude Code and Herdr inside WSL.
    Codex) inside a Herdr pane opened in the target project, so `HERDR_ENV=1`. Roles open as
    background tabs in that workspace. Details: [Herdr protocol](methodology/skad-squad/skills/skad-squad/references/herdr.md).
 
+   **herdr-app (preview):** the desktop app, with its `hc` command, can be used instead. Start the
+   coordinator (Claude Code; Codex is untested there) in one of its terminals, opened in the target
+   project; roles open as terminals of the app. It has been checked live on macOS only (hc 0.1.23); on Linux and WSL2 use Herdr.
+   With `hc` on PATH, the checker reports a missing or stopped Herdr as ⚠, not ✗.
+   [Differences and open checks](methodology/skad-squad/skills/skad-squad/references/hc.md).
+
 6. **Verify:** `bash "$HOME/skad-squad/scripts/check-setup.sh"` (offline, read-only).
-   Fix each ✗ (⚠ marks optional parts, such as Codex); confirm `claude plugin list`
+   Fix each ✗ (⚠ marks optional parts, such as Codex, or Herdr when `hc` is installed); confirm `claude plugin list`
    and, if you use Codex, `codex plugin list` show Superpowers enabled. For a smoke
    test, prepare a disposable project's **own Herdr space using step 5**, then ask:
    “use the Skad Squad methodology to fix these two specific typos

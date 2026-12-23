@@ -24,13 +24,19 @@ def report(ready, label, action, optional=False):
 def read_command(*args):
     try:
         return subprocess.run(args, capture_output=True, text=True, timeout=10, stdin=subprocess.DEVNULL)
-    except (OSError, subprocess.TimeoutExpired):
+    except (OSError, ValueError, subprocess.TimeoutExpired):  # ValueError: undecodable output
         return None
 
+# Roles can also run in herdr-app, through its hc command: with it, Herdr is optional. Another program called hc
+# does not count. Only --version: most other hc commands start a stopped core, and this check must change nothing.
+result = read_command('hc', '--version')
+hc = re.search(r'^hc (\d+)\.(\d+)\.(\d+)', result.stdout if result and result.returncode == 0 else '', re.M)
 report(sys.version_info >= (3, 9), 'Python 3.9+', 'See INSTALL.md, step 1')
 for tool in ('git', 'claude', 'codex', 'herdr', 'jq'):
     if tool == 'codex':
         report(bool(shutil.which(tool)), tool + ' on PATH', 'Optional: only for Codex dispatch; see INSTALL.md, step 2', optional=True)
+    elif tool == 'herdr' and hc:
+        report(bool(shutil.which(tool)), tool + ' on PATH', 'Optional: hc (herdr-app) is on PATH; needed only to run roles in Herdr; see INSTALL.md, step 5', optional=True)
     else:
         report(bool(shutil.which(tool)), tool + ' on PATH', 'Install it or fix PATH; see INSTALL.md, step 1')
 # Planner and reviewer run Bash in Claude Code's OS sandbox; without it squad refuses to launch them.
@@ -143,7 +149,9 @@ try:
     ready = server.get('status') == 'running' and server.get('compatible') in (True, 'yes')
 except (ValueError, AttributeError):
     ready = False
-report(ready, 'Herdr server running and compatible', 'Start Herdr (run `herdr` in a terminal); see INSTALL.md, step 5')
+report(ready, 'Herdr server running and compatible',
+       ('Optional: hc (herdr-app) is on PATH; to run roles in Herdr, start it' if hc else 'Start Herdr')
+       + ' (run `herdr` in a terminal); see INSTALL.md, step 5', optional=hc)
 if shutil.which('herdr'):
     # The dispatch protocol is tested with herdr 0.8.x and 0.9.x; other versions only warn.
     result = read_command('herdr', '--version')
@@ -155,6 +163,13 @@ if shutil.which('herdr'):
     else:
         print('⚠ Herdr ' + match[0] + ' is outside the tested 0.8.x and 0.9.x range — dispatch may behave differently; '
               'see methodology/skad-squad/skills/skad-squad/references/herdr.md', flush=True)
+if hc and (int(hc[1]), int(hc[2])) == (0, 1):
+    print('✓ ' + hc[0] + ' (herdr-app, preview; protocol tested with 0.1.x)', flush=True)
+elif hc:
+    print('⚠ ' + hc[0] + ' is outside the tested 0.1.x range — dispatch may behave differently; '
+          'see methodology/skad-squad/skills/skad-squad/references/hc.md', flush=True)
+elif shutil.which('hc'):
+    print('⚠ hc version unknown — not counted as herdr-app: `hc --version` must succeed and print `hc <version>`', flush=True)
 print('Detection only: confirm `claude plugin list` and, if you use Codex, `codex plugin list` show Superpowers enabled; no login or agent was started.')
 sys.exit(1 if failed else 0)
 PY

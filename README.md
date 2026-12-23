@@ -21,7 +21,7 @@ deploys or touches your tracker without you.
 
 Requirements: Linux or WSL2 (with bubblewrap and socat) or macOS, Git, Python 3.9+, `jq`, [Claude Code](https://code.claude.com/docs/en/setup),
 the [Superpowers](https://github.com/obra/superpowers#installation) plugin and
-[Herdr](https://herdr.dev) 0.8+.
+[Herdr](https://herdr.dev) 0.8+ (or herdr-app, [as a preview](#herdr-app-preview)).
 
 ```sh
 git clone https://github.com/SKaDiZZ/skad-squad ~/skad-squad
@@ -43,21 +43,28 @@ Then run `herdr`, open a pane in your project, start `claude` and ask, for examp
 Roles appear as background tabs named `<task>-<role>` in the same Herdr workspace.
 Implementers report back to your coordinator pane; sandboxed planners and reviewers send
 nothing and write only their report file, which the coordinator collects with `squad wait`
-and `squad read`. Outside Herdr (or when its server is down) the
+and `squad read`. Outside Herdr and herdr-app (or when their server is down) the
 coordinator says so and dispatches the same roles as
 [native Claude Code sub-agents](methodology/skad-squad/skills/skad-squad/references/claude-code.md).
 Full details: [methodology README](methodology/skad-squad/),
 [Herdr protocol](methodology/skad-squad/skills/skad-squad/references/herdr.md) and
 [INSTALL.md](INSTALL.md). To remove everything: `install.sh --uninstall --yes`.
 
+### herdr-app (preview)
+
+Roles can also run in the Herdr desktop app, through its `hc` command: start `claude` in a herdr-app
+terminal instead of a Herdr pane and ask in the same way. This is a preview, checked live on macOS only
+(hc 0.1.23); Linux and WSL2 still need live checks, so use Herdr there. Differences, problems and the open
+checks: [hc.md](methodology/skad-squad/skills/skad-squad/references/hc.md).
+
 ## What's different from upstream
 
 This is a fork of [robertodf99/fde-toolkit](https://github.com/robertodf99/fde-toolkit)
 (where the methodology is called Agent Workflow):
 
-- **Herdr TUI instead of Herdr Core/Desktop.** Dispatch uses the `herdr` 0.8/0.9 CLI
-  (`tab create`, `agent start`, `agent prompt`, `agent wait`, `agent read`) instead of
-  `hc` and `herdr-app`.
+- **Herdr TUI first.** Dispatch uses the `herdr` 0.8/0.9 CLI (`tab create`, `agent start`,
+  `agent prompt`, `agent wait`, `agent read`). Upstream uses `hc` and herdr-app, which this fork
+  offers only [as a preview](#herdr-app-preview), through the same `squad` helper.
 - **Claude-only roles.** Implementers run Claude Code instead of Codex; Codex-native
   dispatch files are kept but optional.
 - **Renamed** to Skad Squad (skill `skad-squad`, config in `~/.config/skad-squad`).

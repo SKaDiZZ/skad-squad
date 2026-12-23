@@ -2,7 +2,7 @@
 
 Dispatch and precedence: [SKILL.md](../SKILL.md#default-assignment).
 It applies under the same conditions as [Claude Code](claude-code.md#when-it-applies)
-(outside a usable Herdr pane, or `codex exec` and unattended runs): choose it once per
+(`squad status` exits 3, or `codex exec` and unattended runs): choose it once per
 task, record it in private state and tell the user. Explicitly read the TOML from
 `codex/agents/` in this source (installed under `~/.config/skad-squad/.codex/agents/`).
 Naming the role does not load it; TOML names use underscores (`implementer_simple`,

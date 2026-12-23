@@ -1,26 +1,23 @@
 # Herdr
 
 Dispatch and precedence: [SKILL.md](../SKILL.md#default-assignment).
-Protocol for the Herdr terminal workspace manager 0.8.x and 0.9.x (`herdr` CLI); other versions
-only print a warning. Models, flags and permissions: [roles.md](roles.md); optional private
-overrides in `~/.config/skad-squad/HERDR.md`. Never run bare `herdr` (it attaches the TUI) and never
-omit arguments of a mutating command to probe it; `herdr <group>` prints usage.
+Protocol for Herdr 0.8.x and 0.9.x (`herdr` CLI) and, as a preview, herdr-app (`hc` CLI 0.1.x; for
+problems, [hc.md](hc.md)); other versions only print a warning. `squad` works the same in both. Models,
+flags and permissions: [roles.md](roles.md). Never run bare `herdr` (it attaches the TUI) or omit
+arguments of a mutating command to probe it; `herdr <group>` prints usage.
 
-Dispatch through the `squad` helper installed with the skill. Below, `squad` stands for
-`~/.claude/skills/skad-squad/scripts/squad` (Codex: `~/.codex/skills/skad-squad/scripts/squad`); call it
-by that path, because shell variables and functions may not persist between tool calls. `squad help`
-is the reference for options, checks and exit codes.
+Below, `squad` is the skill's helper, `~/.claude/skills/skad-squad/scripts/squad` (Codex: the same path
+under `~/.codex`); call it by that path, as shell variables may not persist between calls. `squad help`
+lists options, checks and exit codes.
 
 ## Before launching
 
-1. The coordinator must run inside a Herdr pane (`test "${HERDR_ENV:-}" = 1`) and
-   `herdr status server --json` must report the server running and compatible. Otherwise use native
-   dispatch ([claude-code.md](claude-code.md)) and say so; never control the user's session from
-   outside Herdr.
-2. Create the task's worktree with `git worktree add` before the first role
-   ([Worktree](delivery.md#worktree)). Implementers run only there (`squad launch` refuses the main
-   checkout); planner and reviewer read the same path. Roles open in the coordinator's workspace; do
-   not create workspaces unless the user asks for one.
+1. Run `squad status`. On exit 3 use native dispatch ([claude-code.md](claude-code.md)) and say so; but
+   if it says both are present, ask the user which window shows this session and start every `squad` call with
+   `SQUAD_BACKEND=herdr` or `=hc`. Never control the user's session from outside.
+2. Create the task's [worktree](delivery.md#worktree) before the first role. Implementers run only there
+   (`squad launch` refuses the main checkout); planner and reviewer read the same path. Do not create
+   workspaces unless the user asks.
 3. Name each role `<slug>-<role>`, matching `[a-z][a-z0-9_-]{0,31}`; shorten the slug if needed. Check
    the record and `squad status` first. Retire an earlier agent only if yours; if several
    match, resolve identity first.
@@ -41,17 +38,19 @@ is the reference for options, checks and exit codes.
    implementer-sensitive).
 
    It opens a background tab and sends the role body and paths. The report is `<role>-report.md` next to
-   the brief. It returns once the role's turn starts, so a wait right after it settles only when that
-   turn ends.
+   the brief. It returns once the role's turn starts, so a wait settles only when that turn ends.
+   This can take over two minutes: give the tool call at least 200 s. If it was cut, run `squad status`
+   and `squad read "$name"` before launching again: wait if it is `working`; if it never got the
+   assignment, `squad close` it first.
    Record the JSON line it prints (tab, pane, report, `model`, `effort`…).
-   Implementers also get your pane as `Coordinator ID` and report with `herdr agent prompt`. Planner
-   and reviewer run in a [read-only sandbox](sandbox.md#read-only-sandbox) that cannot reach Herdr:
-   they get no ID and send nothing, and `launch` creates their report empty as the only file they can write.
+   Implementers also get your pane as `Coordinator ID` and report with `herdr agent prompt` (`hc send`).
+   Planner and reviewer run in a [read-only sandbox](sandbox.md#read-only-sandbox) that cannot reach
+   Herdr: they get no ID and can write only their report.
 3. Exit codes that need action:
    - 2: usage, a brief with unfilled sections, or a planner or reviewer report outside
      `~/.local/share/skad-squad/interactive` or with content; give each round its own name.
    - 3 for planner or reviewer: no safe sandbox ([causes](sandbox.md#read-only-sandbox)). Report it to the
-     user; never launch them unsandboxed or edit the template to get past it. Installing the tools
+     user; never launch them unsandboxed or edit the template to get past it. Installing tools
      needs consent ([INSTALL.md](../../../../../INSTALL.md), step 1).
    - 4: the name is taken. Reuse your own agent for the same assignment and turn with
      `squad prompt`. For a repair round, `squad close` the previous implementer first.
@@ -101,5 +100,5 @@ A role idle after a Question is not delivery: do not record it as delivered or r
    only before its next round or after delivery. `close` refuses (exit 4) a tab outside the
    coordinator's workspace or not labelled `$name`. It closes the whole tab, including any pane the user
    split into it, and cannot tell apart two coordinators in one workspace using the same name.
-   **Never close, restart or relaunch workspaces, tabs or panes outside your dispatch, and never run
-   `herdr server stop`.**
+   **Never close, restart or relaunch workspaces, tabs, panes or terminals outside your dispatch, and
+   never run `herdr server stop` or `hc server stop`.**
